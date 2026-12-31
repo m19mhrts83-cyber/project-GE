@@ -19,6 +19,7 @@ import {
   viewRows,
   unreadText,
 } from "@/lib/aiUsage";
+import { boardCounts, loadPartnerBoard } from "./partnerMattersServer";
 import changesData from "@/data/agentTeamChanges.json";
 import {
   BACKUP_TARGETS,
@@ -891,6 +892,38 @@ export async function loadKpi() {
       source: "Supabase integrity_checks の diary:〈日〉:mac／:drive（scripts/jarvis_record_health_watch.py）",
       definition:
         "Mac＝Obsidian の保管庫に日記ファイルがある（Obsidian に入った）。iPhone で見られる＝Google Drive 同期（OGD）の索引に載っている。点検の行が無い日は「ログ無し」で平均に入れない。大きい数字は日ごとの点（両方=100%・片方=50%・どちらも無し=0%）の直近14日の平均。話したのに残らなかった日と、話していない日はまだ区別できない。",
+    });
+  }
+
+  /* パートナーの止まり（アイテム826）。/partners と同じ読み出し・同じ数え方 */
+  {
+    const board = await loadPartnerBoard(now).catch(() => null);
+    const ok = !!board?.mattersOk;
+    const n = board && ok ? boardCounts(board) : null;
+    const unread = board?.unread ? `未返信 ${board.unread.length}件` : "未返信を読めません";
+    cards.push({
+      id: "partner_stall",
+      name: "パートナーの止まり",
+      value: n ? `${n.stalled}件` : "読めません",
+      valueLabel: n ? `追っている用件 ${n.open}件のうち止まっている物・${unread}` : undefined,
+      num: n ? n.stalled : null,
+      unit: "件",
+      digits: 0,
+      better: "down",
+      goal: 0,
+      detail: n ? `資料待ち ${n.waits.docs}・相手待ち ${n.waits.them}・本人の判断待ち ${n.waits.owner}。期限切れ ${n.overdue}・待ちが長い ${n.long}` : undefined,
+      target: "期限切れ・長い待ち・判断待ちを残さない（0件）",
+      draft: true,
+      // 1件も登録が無い時の0件を「達成」と見せない
+      state: !n ? "unconnected" : !board?.matters.length ? "preparing" : n.stalled ? "behind" : "ok",
+      needsOwner: n?.owner ? `本人の判断待ち ${n.owner}件` : null,
+      delta: null,
+      spark: [],
+      freshness: board?.watchedAt ? `見張り ${board.watchedAt.slice(0, 10)}` : "見張り 未確認",
+      source: "Supabase comm_items（payload.matter・work_status・due_on）と triage_items。見張りは scripts/jarvis_record_health_watch.py（毎朝 7:10）",
+      definition:
+        "止まり＝期限を過ぎた用件、期限の無い資料待ち・相手待ちが7日以上の用件、本人の判断待ちの用件（重なっても1件）。用件は試しに2社だけ登録しているので、ほかの社の残りは数えていない。未返信は判断デスクのパートナーの未処理の数。",
+      href: "/partners",
     });
   }
 

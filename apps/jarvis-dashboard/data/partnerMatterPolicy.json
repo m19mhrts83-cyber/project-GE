@@ -1,0 +1,6 @@
+{
+  "longWaitDays": 7,
+  "todoistFreshHours": 36,
+  "remindAfterDays": 2,
+  "trialMaxMatters": 2
+}

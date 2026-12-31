@@ -19,10 +19,12 @@ import {
 const ITEM_COLS = "id,party_id,channel,direction,occurred_at,subject,summary,body_text";
 
 async function loadParties(sb: NonNullable<ReturnType<typeof createServiceClient>>): Promise<CommParty[]> {
-  const { data } = await sb
+  const { data, error } = await sb
     .from("comm_parties")
     .select("party_id,name,partner_folder,emails,email_domains")
     .eq("active", true);
+  // 読めなかったのを「相手がいない」と同じに見せない
+  if (error) throw new Error(`名簿を読めません: ${error.message}`);
   return (data || []) as CommParty[];
 }
 
@@ -31,8 +33,8 @@ export async function loadPartySummaries(opts: { scan?: number; perParty?: numbe
 > {
   const sb = createServiceClient();
   if (!sb) return { ok: false, error: "Supabase が未設定です" };
-  const [parties, items] = await Promise.all([
-    loadParties(sb),
+  const [partiesRes, items] = await Promise.all([
+    loadParties(sb).then((v) => ({ v, e: "" }), (e: Error) => ({ v: [] as CommParty[], e: e.message })),
     sb
       .from("comm_items")
       .select("id,party_id,channel,direction,occurred_at,subject,summary")
@@ -42,8 +44,9 @@ export async function loadPartySummaries(opts: { scan?: number; perParty?: numbe
       .order("occurred_at", { ascending: false })
       .limit(opts.scan ?? 1500),
   ]);
+  if (partiesRes.e) return { ok: false, error: partiesRes.e };
   if (items.error) return { ok: false, error: items.error.message };
-  return { ok: true, parties: summarizeByParty(parties, (items.data || []) as CommItem[], new Date(), opts.perParty ?? 3) };
+  return { ok: true, parties: summarizeByParty(partiesRes.v, (items.data || []) as CommItem[], new Date(), opts.perParty ?? 3) };
 }
 
 export type PendingReply = {
@@ -64,14 +67,19 @@ export async function loadPartyTimeline(
   name: string,
   limit = 40,
 ): Promise<
-  { ok: true; party: CommParty | null; items: CommItem[]; pending: PendingReply[] } | { ok: false; error: string }
+  { ok: true; party: CommParty | null; items: CommItem[]; pending: PendingReply[]; pendingError: string | null } | { ok: false; error: string }
 > {
   const sb = createServiceClient();
   if (!sb) return { ok: false, error: "Supabase が未設定です" };
-  const parties = await loadParties(sb);
+  let parties: CommParty[];
+  try {
+    parties = await loadParties(sb);
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
   const same = parties.filter((p) => p.name === name);
-  if (same.length === 0) return { ok: true, party: null, items: [], pending: [] };
-  // 返信待ち（判断デスクのカードと同じ triage_items）。フォルダは P 付き・無しの両方で拾う
+  if (same.length === 0) return { ok: true, party: null, items: [], pending: [], pendingError: null };
+  // 未返信（こちらが返す。判断デスクのカードと同じ triage_items）。フォルダは P 付き・無しの両方で拾う
   const folders = new Set<string>();
   for (const p of same) {
     const f = normFolder(p.partner_folder);
@@ -103,7 +111,7 @@ export async function loadPartyTimeline(
     .limit(limit);
   if (error) return { ok: false, error: error.message };
   const party = same.find((p) => /^P\d/.test(p.partner_folder || "")) || same[0];
-  return { ok: true, party, items: (data || []) as CommItem[], pending: (pendingRes.data || []) as PendingReply[] };
+  return { ok: true, party, items: (data || []) as CommItem[], pending: (pendingRes.data || []) as PendingReply[], pendingError: pendingRes.error?.message ?? null };
 }
 
 /**
