@@ -164,3 +164,12 @@ Vault正本は `~/Documents/500_Obsidian_r1`。Google DriveはOGD同期ハブ、
 - 入れる順番: ①migration `20270105_obsidian_review_receipt.sql` を適用 → ②マージ（Vercel へ反映）→ ③Mac の実行用コピーの worker を入れ替えてハッシュを照合 → ④ChatGPT の Site plugin に `get_review_status` を足す。**①より先に②をすると受付が失敗する**
 - ②と③の間に保存された分は「読み戻しの照合は済んでいません」と出る（古い worker は読み戻しの値を送らないため）
 - 戻す時: コードを戻してから `supabase/rollback/20270105_obsidian_review_receipt_drop.sql`
+
+## 2026-12-31 「書いたのに届かない」を調べる手がかり（アイテム790）
+
+12/23〜12/30 の日記が1件も届いていなかった。Supabase の API ログ（約7日残る）では、12/24 13:28 以降に受付の表への書き込みの試みが0件で、受付より手前で止まっていた。入口で断った送信は跡が残らず、断られたのか送られていないのかを後から分けられなかった。
+
+- 入口（MCP・submit API）で断った時は、`obsidian_review_rejected {"via","reason"}` を Vercel のログに残す。reason は `key_missing`・`key_mismatch`・本文の検査の結果・`review_id_conflict` など。本文・鍵・番号は書かない
+- 調べる順番: ①Vercel の runtime errors（7日分）に `obsidian_review_rejected` があるか → ②Supabase の `edge_logs` に `/rest/v1/obsidian_review_inbox` への POST があるか → ③どちらも無ければ、ChatGPT から送られていない（道具が呼ばれていない・プラグインが外れている）
+- 続けて届かない日数が3日になった朝に「記録の健康」が知らせる
+- 読み戻しの限界: 生ログの本文の中に `## 戦術レビュー` と同じ見出しがあると、見出しを指定した読み戻しはそこで区切る（保存したノートは欠けない。見出しを付けずに読めば全部返る）

@@ -300,10 +300,18 @@ class DiaryMatchTest(unittest.TestCase):
         with patch.object(watch.subprocess, "run", side_effect=watch.subprocess.TimeoutExpired("x", 1)):
             self.assertEqual(watch.diary_match_check(self.ROWS).status, "miss")
 
-    def test_week_lists_days_and_is_never_red(self):
+    def test_week_lists_days(self):
         c = watch.diary_week_check(self.ROWS, date(2026, 12, 30))
         self.assertEqual((c.status, c.metrics["received"]), ("ok", ["2026-12-29", "2026-12-30"]))
         self.assertIn("7日のうち 2 日届いた（届いていない日 12/24・12/25", c.detail)
+
+    def test_quiet_days_are_told_once_not_every_morning(self):
+        rows = [note("2026-12-18"), note("2026-12-22"), note("2099-12-31")]
+        got = {d: watch.diary_week_check(rows, date(2026, 12, d)) for d in range(22, 31)}
+        self.assertEqual([d for d, c in got.items() if c.status == "miss"], [25, 29])  # 3日目と7日目だけ
+        self.assertIn("12/22 の後 3 日続けて届いていない", got[25].detail)
+        self.assertEqual(got[25].owner_bot, watch.DIARY_OWNER)
+        self.assertEqual(watch.diary_week_check([], date(2026, 12, 30)).status, "ok")
 
     def test_names_do_not_look_like_a_dated_diary_check(self):
         self.assertFalse(watch.MATCH_NAME.startswith("diary:") or watch.WEEK_NAME.startswith("diary:"))

@@ -46,6 +46,18 @@ export function submitKeyMatches(supplied: string, envName = "OBSIDIAN_REVIEW_SU
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/**
+ * 入口で断った送信の跡を残す（理由だけ。本文・鍵・番号は書かない）。
+ * 断った物は受付の表に残らないので、これが無いと「送ったのに届かない」を後から調べられない。
+ */
+export function logReviewRejected(via: "mcp" | "submit", reason: string): void {
+  console.error("obsidian_review_rejected", JSON.stringify({ via, reason }));
+}
+
+export function rejectedKeyReason(authorization: string | null): "key_missing" | "key_mismatch" {
+  return (authorization || "").replace(/^Bearer\s*/i, "").trim() ? "key_mismatch" : "key_missing";
+}
+
 export const REVIEW_ID_CONFLICT = "review_id_conflict";
 export const REVIEW_ID_CONFLICT_TEXT =
   "この review_id は、中身か日付の違うレビューで使用済みです。今回の内容は受け付けていません。新しい review_id で送り直してください";

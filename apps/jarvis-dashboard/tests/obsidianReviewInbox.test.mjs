@@ -5,6 +5,8 @@ import {
   submitKeyMatches,
   validateDailyReview,
   validSavedReviewPaths,
+  logReviewRejected,
+  rejectedKeyReason,
 } from "../lib/obsidianReviewInbox.ts";
 import { describeReviewStatus, driveStuckRows, receiptOf } from "../lib/obsidianReviewStatus.ts";
 
@@ -161,4 +163,22 @@ test("Drive alert waits one hour and fires once", () => {
     { id: 3, delivered_at: "2099-12-31T00:00:00Z", drive_alerted_at: "2099-12-31T01:00:00Z" },
   ];
   assert.deepEqual(driveStuckRows(rows, now).map((r) => r.id), [1]);
+});
+
+test("a refused submission leaves the reason only", () => {
+  const lines = [];
+  const original = console.error;
+  console.error = (...args) => lines.push(args.join(" "));
+  try {
+    logReviewRejected("mcp", rejectedKeyReason("Bearer secret-value"));
+    logReviewRejected("mcp", rejectedKeyReason("Bearer "));
+    logReviewRejected("submit", rejectedKeyReason(null));
+  } finally {
+    console.error = original;
+  }
+  assert.deepEqual(lines, [
+    'obsidian_review_rejected {"via":"mcp","reason":"key_mismatch"}',
+    'obsidian_review_rejected {"via":"mcp","reason":"key_missing"}',
+    'obsidian_review_rejected {"via":"submit","reason":"key_missing"}',
+  ]);
 });

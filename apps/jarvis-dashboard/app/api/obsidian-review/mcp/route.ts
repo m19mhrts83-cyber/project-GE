@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServiceClient } from "@/lib/supabase/admin";
 import {
-  enqueueDailyReview, REVIEW_ID_CONFLICT, REVIEW_ID_CONFLICT_TEXT, submitKeyMatches, validateDailyReview,
+  enqueueDailyReview, logReviewRejected, rejectedKeyReason, REVIEW_ID_CONFLICT, REVIEW_ID_CONFLICT_TEXT,
+  submitKeyMatches, validateDailyReview,
 } from "@/lib/obsidianReviewInbox";
 import { describeReviewStatus, REVIEW_STATUS_COLUMNS, type ReviewStatusRow } from "@/lib/obsidianReviewStatus";
 
@@ -75,10 +76,12 @@ export async function GET(request: NextRequest) {
 /** A narrowly scoped MCP endpoint: ChatGPT can submit daily reviews and ask whether one was saved. */
 export async function POST(request: NextRequest) {
   if (!authorized(request)) {
+    logReviewRejected("mcp", rejectedKeyReason(request.headers.get("authorization")));
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401, headers: CORS });
   }
   const raw = await request.text();
   if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) {
+    logReviewRejected("mcp", "payload_too_large");
     return NextResponse.json({ ok: false, error: "payload_too_large" }, { status: 413, headers: CORS });
   }
 
@@ -86,6 +89,7 @@ export async function POST(request: NextRequest) {
   try {
     body = JSON.parse(raw) as RpcRequest;
   } catch {
+    logReviewRejected("mcp", "invalid_json");
     return rpcError(null, -32700, "Parse error");
   }
   const id = body.id;
@@ -146,7 +150,10 @@ export async function POST(request: NextRequest) {
   if (params.name === "get_review_status") return reviewStatus(id, args);
   if (params.name !== "submit_daily_review") return rpcError(id, -32601, "Unknown tool");
   const validated = validateDailyReview(args);
-  if (!validated.ok) return rpc(id, { isError: true, content: [{ type: "text", text: validated.error }] });
+  if (!validated.ok) {
+    logReviewRejected("mcp", validated.error);
+    return rpc(id, { isError: true, content: [{ type: "text", text: validated.error }] });
+  }
 
   const supabase = createServiceClient();
   if (!supabase) {
@@ -158,6 +165,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const code = error instanceof Error ? error.message : "db_error";
     if (code === REVIEW_ID_CONFLICT) {
+      logReviewRejected("mcp", code);
       return rpc(id, { isError: true, content: [{ type: "text", text: REVIEW_ID_CONFLICT_TEXT }] });
     }
     console.error("obsidian_review_submit_failed", code);
