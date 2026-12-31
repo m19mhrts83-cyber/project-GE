@@ -11,7 +11,8 @@ ChatGPT private tools
   ├─ 読取: search_vault_notes / get_vault_read_result / get_vault_note_excerpt
   │    → read-only Bearer key → Supabase短期要求箱
   │    ← Macから60秒間隔の外向きpoll → allowlist配下を読取 → 抜粋を返す
-  └─ 書込: submit_daily_review（確定指示の後だけ）
+  ├─ 確認: get_review_status（保存まで済んだか。submit と同じ鍵で /api/obsidian-review/mcp へ）
+  └─ 書込: submit_daily_review（今日の分）/ submit_historical_daily_review（過去の日付）。確定指示の後だけ
        → submit Bearer key → obsidian_review_inbox（一時キュー）
        ← Mac poll → Documents Vaultへno-clobber保存
        → 既存OGD helper → Google Drive同期 → ack後にCloud本文消去
@@ -45,7 +46,9 @@ Vault正本は `~/Documents/500_Obsidian_r1`。Google DriveはOGD同期ハブ、
 2. ツールから `request_id` が返ったら `get_vault_read_result` で結果を確認する。`pending` なら5秒程度後に再度確認する。Macが停止中なら完了と報告せず、応答待ち／期限切れと伝える。
 3. 必要な原文箇所だけ `get_vault_note_excerpt` で取得する。結果のsource_pathを使い、出典を会話に付ける。
 
-日次レビュー送信は既存の**別**tool `submit_daily_review` を維持する。ユーザーの「今日のレビューを確定」後だけ送る。受付応答は保存完了ではない。
+日次レビュー送信は既存の**別**tool `submit_daily_review` を維持する。ユーザーの「今日のレビューを確定」後だけ送る。受付応答は保存完了ではないので、同じ `review_id` で `get_review_status` を呼び、返った `line` をそのまま伝える。
+
+過去の日付は `submit_historical_daily_review` を使う（今日や未来の日付には使わない）。対象の日付と内容を本人が確定した時だけ、1日1件ずつ送る。会話の要約を、確定した日記の代わりに送らない。
 
 ## Mac worker・保存安全性
 
@@ -83,7 +86,7 @@ Vault正本は `~/Documents/500_Obsidian_r1`。Google DriveはOGD同期ハブ、
 3. 完了: Macの `~/git-repos/.env.jarvis_private` に `OBSIDIAN_VAULT_POLL_KEY` を追加した。
 4. 次: 安定したcheckoutから `launchd/install_obsidian_review_inbox_launchd.sh` を実行し、一時worktree参照を付け替える。
 5. 次: `apps-script/obsidian-review-watchdog/README.md` に従いGAS private projectを作り、Script Propertiesを設定してtriggerを登録する。
-6. 完了: 既存owner-only ChatGPT Site plugin「Obsidian 日次レビュー」を読み取り3 toolを含むversion 3に更新。必要なら新しいChatGPT会話を開いてtool一覧を更新する。
+6. 完了: 既存owner-only ChatGPT Site plugin「Obsidian 日次レビュー」を読み取り3 toolを含むversion 3に更新。必要なら新しいChatGPT会話を開いてtool一覧を更新する（今の版は下の「Site plugin の今の版と直し方」）。
 7. 設定後、許可範囲内の一件で出典付き検索→抜粋取得、offline/recoveryの通知を確認する。失敗時に成功扱いしない。
 
 ## 既知の制約
@@ -173,3 +176,22 @@ Vault正本は `~/Documents/500_Obsidian_r1`。Google DriveはOGD同期ハブ、
 - 調べる順番: ①Vercel の runtime errors（7日分）に `obsidian_review_rejected` があるか → ②Supabase の `edge_logs` に `/rest/v1/obsidian_review_inbox` への POST があるか → ③どちらも無ければ、ChatGPT から送られていない（道具が呼ばれていない・プラグインが外れている）
 - 続けて届かない日数が3日になった朝に「記録の健康」が知らせる
 - 読み戻しの限界: 生ログの本文の中に `## 戦術レビュー` と同じ見出しがあると、見出しを指定した読み戻しはそこで区切る（保存したノートは欠けない。見出しを付けずに読めば全部返る）
+
+## Site plugin の今の版と直し方（2026-12-31・アイテム790）
+
+ChatGPT の Site「Obsidian日次レビュー」（本人だけ）は**バージョン5**。道具は6つ。
+
+| 道具 | 種類 | 使う時 |
+|---|---|---|
+| `submit_daily_review` | 書く | 今日の日次レビューを確定した時 |
+| `submit_historical_daily_review` | 書く | 本人が日付と内容を確定した過去の1日分 |
+| `get_review_status` | 読む | 送った後に、保存まで済んだかを確かめる（バージョン5で追加） |
+| `search_vault_notes` | 読む | 過去のノートを探す |
+| `get_vault_read_result` | 読む | 検索の結果を受け取る |
+| `get_vault_note_excerpt` | 読む | ノートや見出しの中身を読む |
+
+- 道具の名前・説明・引数は Site 自身のコード（`app/mcp/route.ts`・このリポの外）が持つ。Dashboard の MCP を直しても、ChatGPT には自動では入らない
+- 直す順番: ①ChatGPT の Space →「サイト」→「Obsidian日次レビュー」の編集画面で、直す点を頼む（先に差分だけ見て、確かめてから公開） → ②設定 → プラグイン → Obsidian日次レビュー →「ツールを更新」 → ③プラグインの詳細の「アプリ」で道具の一覧を見る
+- ①だけ、②だけでは入らない。公開の前に「ツールを更新」を押しても、道具は5つのままだった
+- 直しの確認で書く道具2つを呼ばない（本番の日記に入る）。読むだけの `get_review_status` を、保存済みの `review_id` で呼ぶ
+- 確かめた事: バージョン5で、新しいチャットから `get_review_status` を1回呼び、Dashboard の API と同じ1行が返った。`submit_daily_review` の後に自分から呼ぶかは、次に日記を確定した時に見る
