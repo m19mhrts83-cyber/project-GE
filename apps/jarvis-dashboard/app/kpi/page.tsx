@@ -22,6 +22,7 @@ import { loadEstate } from "@/lib/kpiEstateLoad";
 import { KURASHIFT_URL } from "@/lib/nav";
 import AskPanel from "@/components/kpi/boards/AskPanel";
 import AskWeekPanel from "@/components/kpi/boards/AskWeekPanel";
+import LinkProofPanel from "@/components/kpi/boards/LinkProofPanel";
 import { askBans, askConclusion, type AskInput } from "@/lib/kpiAsk";
 import { loadAsk, loadAskWeeks } from "@/lib/kpiAskLoad";
 import type { WeekRow } from "@/lib/kpiAskWeekly";
@@ -152,6 +153,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
           </>
         ) : ask ? (
           <AskPanel input={ask.input} now={now}>
+            <LinkProofPanel now={now} />
             <AskWeekPanel rows={ask.weeks} />
           </AskPanel>
         ) : tokens ? (

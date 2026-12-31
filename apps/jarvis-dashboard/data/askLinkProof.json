@@ -1,0 +1,769 @@
+{
+ "id": "ask-link-proof",
+ "title": "判断ログ・質問台帳へのつながりの実証",
+ "as_of": "2026-12-31T13:05:00+09:00",
+ "due_note": "期限は案（大佐の了承待ち）",
+ "scope_rule": "直近14日に動いていて、松野さんに質問を出す AI 担当。同じ基盤でも担当ごとに1と数える",
+ "closed": null,
+ "agents": [
+  {
+   "id": "jugemu",
+   "name": "ジュゲム",
+   "group": "常駐",
+   "connection": "own",
+   "route": "本人限定の中継 Site → 台帳の口・読み口2つ（自分の鍵・台帳は試しの行だけ）",
+   "basis": "台帳の参加者（80_）。12/31 に本人の照会の記録あり。質問の数は未計測",
+   "due": "2027-01-08",
+   "checks": {
+    "1": {
+     "state": "untested",
+     "note": "自分の鍵でつながった。別アカウントからの拒否がまだ（鍵なし・違う鍵・未ログインの 401 は確認済み）",
+     "evidence": [
+      "照会の記録 4番（12/31 12:35）",
+      "ctx_996e1bedc2ee",
+      "入口の拒否の確認（12/31 13:04）"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "pass",
+     "note": "回答済みの試験行で「前の答えを使う」が返り、新しい質問も送信も増えていない",
+     "evidence": [
+      "照会の記録 4番（12/31 12:35・use_previous）",
+      "台帳の最後の行は 56番（12/26）のまま"
+     ]
+    },
+    "4": {
+     "state": "untested",
+     "note": "期限切れ・未回答・保留の試験行はまだ"
+    },
+    "5": {
+     "state": "untested",
+     "note": "中継の境界は手元のテストで合格。本人の会話で失敗させる試しはまだ",
+     "evidence": [
+      "ctx_996e1bedc2ee"
+     ]
+    }
+   },
+   "next": [
+    {
+     "who": "ジュゲム",
+     "what": "期限切れ・未回答・保留・失敗の試験行を1回ずつ引く"
+    },
+    {
+     "who": "松野さん",
+     "what": "別の ChatGPT アカウントで中継を開き、断られる画面を1枚撮る"
+    }
+   ]
+  },
+  {
+   "id": "miss_lemon",
+   "name": "ミス・レモン（Duet）",
+   "group": "常駐",
+   "connection": "unknown",
+   "route": "台帳の口（自分の鍵・8操作・試しの行だけ）。claude.ai への登録は未確認",
+   "basis": "台帳の参加者（80_）。質問の数は未計測",
+   "due": "2027-01-09",
+   "checks": {
+    "1": {
+     "state": "untested",
+     "note": "鍵と権限の絞りは確認済み。本人の画面からの接続は未確認",
+     "evidence": [
+      "db:direct_tokens miss_lemon_1"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "untested",
+     "note": "12/26 に別の口（共用のコネクタ）で5通り引いて想定どおり。専用の口で取り直す"
+    },
+    "4": {
+     "state": "untested",
+     "note": "同上。専用の口で取り直す"
+    },
+    "5": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    }
+   },
+   "next": [
+    {
+     "who": "松野さん",
+     "what": "claude.ai に「質問台帳」のコネクタを登録する（80_ の手順）"
+    },
+    {
+     "who": "ミス・レモン",
+     "what": "朝のまとめと見回りで1回ずつ、試験行の手順を通す"
+    }
+   ]
+  },
+  {
+   "id": "banto",
+   "name": "番頭",
+   "group": "常駐",
+   "connection": "unknown",
+   "route": "台帳の直接の口（自分の鍵・試しの行だけ）。番頭側の受け口は未確認",
+   "basis": "台帳の参加者（80_）。#consult の夜まとめで判断を聞いている。質問の数は未計測",
+   "due": "2027-01-09",
+   "checks": {
+    "1": {
+     "state": "untested",
+     "note": "鍵はある。番頭側の受け口ができた知らせが見つからない",
+     "evidence": [
+      "db:direct_tokens banto_1"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "untested",
+     "note": "12/26 の実証は工兵が代わりの名前で動かした物。本人の実行ではないので数えない"
+    },
+    "4": {
+     "state": "untested",
+     "note": "12/26 の実証は工兵が代わりの名前で動かした物。本人の実行ではないので数えない"
+    },
+    "5": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    }
+   },
+   "next": [
+    {
+     "who": "番頭",
+     "what": "台帳用の受け口を用意して知らせる"
+    },
+    {
+     "who": "松野さん",
+     "what": "入力カードに鍵を1回だけ移す"
+    },
+    {
+     "who": "番頭",
+     "what": "朝のまとめと見回りで1回ずつ、試験行の手順を通す"
+    }
+   ]
+  },
+  {
+   "id": "hawk",
+   "name": "ホーク",
+   "group": "常駐",
+   "connection": "none",
+   "route": "自分の口は無し。#ai-hub で大佐が代行（12/26 決定）",
+   "basis": "#consult と Grok の会話で松野さんに聞く（12/26 本人の申告）。質問の数は未計測",
+   "due": "2027-01-22",
+   "checks": {
+    "1": {
+     "state": "fail",
+     "note": "自分の口が無い。専用の口は番頭・ジュゲムの確認の後に検討",
+     "evidence": [
+      "#ai-hub の台帳スレッド（12/26）"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "untested",
+     "note": "12/26 の実証は工兵が代わりの名前で動かした物。本人の実行ではないので数えない"
+    },
+    "4": {
+     "state": "untested",
+     "note": "12/26 の実証は工兵が代わりの名前で動かした物。本人の実行ではないので数えない"
+    },
+    "5": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    }
+   },
+   "next": [
+    {
+     "who": "大佐",
+     "what": "代行のままで例外にするか、専用の口を作るかを決める"
+    },
+    {
+     "who": "ホーク",
+     "what": "代行の形で試験行を1回頼み、返事に従えるかを見る"
+    }
+   ]
+  },
+  {
+   "id": "taisa",
+   "name": "大佐",
+   "group": "Orca",
+   "connection": "none",
+   "route": "Mac の CLI（共用の鍵）",
+   "basis": "直近14日の質問: 判断待ちの札 378回・判断DM 48回",
+   "due": "2027-01-09",
+   "checks": {
+    "1": {
+     "state": "fail",
+     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
+     "evidence": [
+      "config:scripts/ask_ledger.py AGENT_RE",
+      "db:direct_tokens（12/31 確認・この担当の鍵なし）"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "untested",
+     "note": "本人の照会の記録なし（12/31 時点）"
+    },
+    "4": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    },
+    "5": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    }
+   },
+   "next": [
+    {
+     "who": "大佐",
+     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
+    },
+    {
+     "who": "大佐",
+     "what": "自分のチャットで試験行の手順を1回通す"
+    }
+   ]
+  },
+  {
+   "id": "captain_100",
+   "name": "こんぶ隊長（100）",
+   "group": "Orca",
+   "connection": "none",
+   "route": "Mac の CLI（共用の鍵）",
+   "basis": "直近14日の質問: 判断待ちの札 20回・判断DM 18回",
+   "due": "2027-01-15",
+   "checks": {
+    "1": {
+     "state": "fail",
+     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
+     "evidence": [
+      "config:scripts/ask_ledger.py AGENT_RE",
+      "db:direct_tokens（12/31 確認・この担当の鍵なし）"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "untested",
+     "note": "本人の照会の記録なし（12/31 時点）"
+    },
+    "4": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    },
+    "5": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    }
+   },
+   "next": [
+    {
+     "who": "大佐",
+     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
+    },
+    {
+     "who": "こんぶ隊長（100）",
+     "what": "自分のチャットで試験行の手順を1回通す"
+    }
+   ]
+  },
+  {
+   "id": "captain_300",
+   "name": "ラス隊長（300）",
+   "group": "Orca",
+   "connection": "none",
+   "route": "Mac の CLI（共用の鍵）",
+   "basis": "直近14日の質問: 判断待ちの札 13回・判断DM 10回",
+   "due": "2027-01-15",
+   "checks": {
+    "1": {
+     "state": "fail",
+     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
+     "evidence": [
+      "config:scripts/ask_ledger.py AGENT_RE",
+      "db:direct_tokens（12/31 確認・この担当の鍵なし）"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "untested",
+     "note": "本人の照会の記録なし（12/31 時点）"
+    },
+    "4": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    },
+    "5": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    }
+   },
+   "next": [
+    {
+     "who": "大佐",
+     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
+    },
+    {
+     "who": "ラス隊長（300）",
+     "what": "自分のチャットで試験行の手順を1回通す"
+    },
+    {
+     "who": "ラス隊長（300）",
+     "what": "318 の DM の前の照会も、試験行の鍵を付けた1件で見る"
+    }
+   ]
+  },
+  {
+   "id": "captain_500",
+   "name": "ペド隊長（500）",
+   "group": "Orca",
+   "connection": "none",
+   "route": "Mac の CLI（共用の鍵）",
+   "basis": "直近14日の質問: 判断待ちの札 16回・判断DM 13回",
+   "due": "2027-01-15",
+   "checks": {
+    "1": {
+     "state": "fail",
+     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
+     "evidence": [
+      "config:scripts/ask_ledger.py AGENT_RE",
+      "db:direct_tokens（12/31 確認・この担当の鍵なし）"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "untested",
+     "note": "本人の照会の記録なし（12/31 時点）"
+    },
+    "4": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    },
+    "5": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    }
+   },
+   "next": [
+    {
+     "who": "大佐",
+     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
+    },
+    {
+     "who": "ペド隊長（500）",
+     "what": "自分のチャットで試験行の手順を1回通す"
+    }
+   ]
+  },
+  {
+   "id": "captain_600",
+   "name": "ラコ隊長（600）",
+   "group": "Orca",
+   "connection": "none",
+   "route": "Mac の CLI（共用の鍵）",
+   "basis": "直近14日の質問: 判断待ちの札 32回・判断DM 30回",
+   "due": "2027-01-15",
+   "checks": {
+    "1": {
+     "state": "fail",
+     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
+     "evidence": [
+      "config:scripts/ask_ledger.py AGENT_RE",
+      "db:direct_tokens（12/31 確認・この担当の鍵なし）"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "untested",
+     "note": "本人の照会の記録なし（12/31 時点）"
+    },
+    "4": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    },
+    "5": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    }
+   },
+   "next": [
+    {
+     "who": "大佐",
+     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
+    },
+    {
+     "who": "ラコ隊長（600）",
+     "what": "自分のチャットで試験行の手順を1回通す"
+    }
+   ]
+  },
+  {
+   "id": "captain_800",
+   "name": "ポン隊長（800）",
+   "group": "Orca",
+   "connection": "none",
+   "route": "Mac の CLI（共用の鍵）",
+   "basis": "直近14日の質問: 判断待ちの札 3回・判断DM 3回",
+   "due": "2027-01-15",
+   "checks": {
+    "1": {
+     "state": "fail",
+     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
+     "evidence": [
+      "config:scripts/ask_ledger.py AGENT_RE",
+      "db:direct_tokens（12/31 確認・この担当の鍵なし）"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "untested",
+     "note": "本人の照会の記録なし（12/31 時点）"
+    },
+    "4": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    },
+    "5": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    }
+   },
+   "next": [
+    {
+     "who": "大佐",
+     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
+    },
+    {
+     "who": "ポン隊長（800）",
+     "what": "自分のチャットで試験行の手順を1回通す"
+    }
+   ]
+  },
+  {
+   "id": "sp_jonathan",
+   "name": "ジョナサン（DX・AI教育）",
+   "group": "Orca",
+   "connection": "none",
+   "route": "無し（台帳に名前が無い）",
+   "basis": "直近14日の質問: 判断待ちの札 26回・判断DM 0回",
+   "due": "2027-01-22",
+   "checks": {
+    "1": {
+     "state": "fail",
+     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "evidence": [
+      "config:scripts/ask_ledger.py AGENT_RE",
+      "db:direct_tokens（12/31 確認・この担当の鍵なし）"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "untested",
+     "note": "本人の照会の記録なし（12/31 時点）"
+    },
+    "4": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    },
+    "5": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    }
+   },
+   "next": [
+    {
+     "who": "大佐",
+     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
+    },
+    {
+     "who": "ジョナサン（DX・AI教育）",
+     "what": "自分のチャットで試験行の手順を1回通す"
+    }
+   ]
+  },
+  {
+   "id": "sp_joseph",
+   "name": "ジョセフ（神大家AI推進）",
+   "group": "Orca",
+   "connection": "none",
+   "route": "無し（台帳に名前が無い）",
+   "basis": "直近14日の質問: 判断待ちの札 44回・判断DM 0回",
+   "due": "2027-01-22",
+   "checks": {
+    "1": {
+     "state": "fail",
+     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "evidence": [
+      "config:scripts/ask_ledger.py AGENT_RE",
+      "db:direct_tokens（12/31 確認・この担当の鍵なし）"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "untested",
+     "note": "本人の照会の記録なし（12/31 時点）"
+    },
+    "4": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    },
+    "5": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    }
+   },
+   "next": [
+    {
+     "who": "大佐",
+     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
+    },
+    {
+     "who": "ジョセフ（神大家AI推進）",
+     "what": "自分のチャットで試験行の手順を1回通す"
+    }
+   ]
+  },
+  {
+   "id": "sp_dio",
+   "name": "ディオ（物件コンセプト）",
+   "group": "Orca",
+   "connection": "none",
+   "route": "無し（台帳に名前が無い）",
+   "basis": "直近14日の質問: 判断待ちの札 19回・判断DM 15回",
+   "due": "2027-01-22",
+   "checks": {
+    "1": {
+     "state": "fail",
+     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "evidence": [
+      "config:scripts/ask_ledger.py AGENT_RE",
+      "db:direct_tokens（12/31 確認・この担当の鍵なし）"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "untested",
+     "note": "本人の照会の記録なし（12/31 時点）"
+    },
+    "4": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    },
+    "5": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    }
+   },
+   "next": [
+    {
+     "who": "大佐",
+     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
+    },
+    {
+     "who": "ディオ（物件コンセプト）",
+     "what": "自分のチャットで試験行の手順を1回通す"
+    }
+   ]
+  },
+  {
+   "id": "sp_wham",
+   "name": "ワムウ（大家業・買い進め）",
+   "group": "Orca",
+   "connection": "none",
+   "route": "無し（台帳に名前が無い）",
+   "basis": "直近14日の質問: 判断待ちの札 24回・判断DM 22回",
+   "due": "2027-01-22",
+   "checks": {
+    "1": {
+     "state": "fail",
+     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "evidence": [
+      "config:scripts/ask_ledger.py AGENT_RE",
+      "db:direct_tokens（12/31 確認・この担当の鍵なし）"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "untested",
+     "note": "本人の照会の記録なし（12/31 時点）"
+    },
+    "4": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    },
+    "5": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    }
+   },
+   "next": [
+    {
+     "who": "大佐",
+     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
+    },
+    {
+     "who": "ワムウ（大家業・買い進め）",
+     "what": "自分のチャットで試験行の手順を1回通す"
+    }
+   ]
+  },
+  {
+   "id": "sp_bucciarati",
+   "name": "ブチャラティ（経営・税務・法務）",
+   "group": "Orca",
+   "connection": "none",
+   "route": "無し（台帳に名前が無い）",
+   "basis": "直近14日の質問: 判断待ちの札 8回・判断DM 0回",
+   "due": "2027-01-22",
+   "checks": {
+    "1": {
+     "state": "fail",
+     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "evidence": [
+      "config:scripts/ask_ledger.py AGENT_RE",
+      "db:direct_tokens（12/31 確認・この担当の鍵なし）"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "untested",
+     "note": "本人の照会の記録なし（12/31 時点）"
+    },
+    "4": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    },
+    "5": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    }
+   },
+   "next": [
+    {
+     "who": "大佐",
+     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
+    },
+    {
+     "who": "ブチャラティ（経営・税務・法務）",
+     "what": "自分のチャットで試験行の手順を1回通す"
+    }
+   ]
+  },
+  {
+   "id": "sp_speedwagon",
+   "name": "スピードワゴン（投資・資産運用）",
+   "group": "Orca",
+   "connection": "none",
+   "route": "無し（台帳に名前が無い）",
+   "basis": "直近14日の質問: 判断待ちの札 20回・判断DM 0回",
+   "due": "2027-01-22",
+   "checks": {
+    "1": {
+     "state": "fail",
+     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "evidence": [
+      "config:scripts/ask_ledger.py AGENT_RE",
+      "db:direct_tokens（12/31 確認・この担当の鍵なし）"
+     ]
+    },
+    "2": {
+     "state": "waiting",
+     "note": "判断ログの口の完成待ち（1/3 予定）"
+    },
+    "3": {
+     "state": "untested",
+     "note": "本人の照会の記録なし（12/31 時点）"
+    },
+    "4": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    },
+    "5": {
+     "state": "untested",
+     "note": "本人の実行はまだ"
+    }
+   },
+   "next": [
+    {
+     "who": "大佐",
+     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
+    },
+    {
+     "who": "スピードワゴン（投資・資産運用）",
+     "what": "自分のチャットで試験行の手順を1回通す"
+    }
+   ]
+  }
+ ],
+ "excluded": [
+  {
+   "name": "アルテイシア",
+   "reason": "点検役。直近14日に松野さんへの質問は判断待ちの札・判断DM とも0回"
+  },
+  {
+   "name": "318 などの社員のプログラム",
+   "reason": "DM を送るのは担当の隊長。隊長の行で見る"
+  },
+  {
+   "name": "工兵（Claude・Codex など）",
+   "reason": "聞く相手は大佐で、松野さんに直接聞かない"
+  },
+  {
+   "name": "ホーク配下のボット",
+   "reason": "ホークの口にまとめる。直接聞いていないかは未確認"
+  },
+  {
+   "name": "Jarvis（Cursor）",
+   "reason": "12/27 の決定で仕事を回していない"
+  },
+  {
+   "name": "フライデー（GenCode）",
+   "reason": "質問の記録が見つからない（未確認）。使い始めたら対象に足す"
+  }
+ ]
+}
