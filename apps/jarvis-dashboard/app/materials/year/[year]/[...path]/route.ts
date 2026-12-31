@@ -6,12 +6,12 @@ import {
   findMaterial,
   isInlineHtml,
   isYear,
+  saveName,
 } from "@/lib/privateMaterials";
-import { loadManifest } from "@/lib/privateMaterialsStore";
+import { isMaterialsMember, loadManifest } from "@/lib/privateMaterialsStore";
 import { createServiceClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
 
-/** 非公開の資料を、ログインした人にだけ開く（アイテム788）。台帳に載っている物しか返さない */
+/** 非公開の資料を、ログインした名簿の人にだけ開く（アイテム788）。台帳に載っている物しか返さない */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -23,15 +23,11 @@ function text(message: string, status: number) {
 }
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ year: string; path: string[] }> },
 ) {
   // middleware でも止めているが、ここでも確かめる
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return text("ログインが必要です", 401);
+  if (!(await isMaterialsMember())) return text("この資料を開ける人ではありません", 403);
 
   const { year, path } = await params;
   if (!isYear(year)) return text("見つかりません", 404);
@@ -48,7 +44,11 @@ export async function GET(
     if (error || !data) return text("資料の本体を読めません", 502);
     return new NextResponse(await data.arrayBuffer(), { headers: HTML_HEADERS });
   }
-  const { data, error } = await bucket.createSignedUrl(file.key, SIGNED_URL_SECONDS);
+  const { data, error } = await bucket.createSignedUrl(
+    file.key,
+    SIGNED_URL_SECONDS,
+    { download: saveName(path, request.nextUrl.searchParams.has("save")) },
+  );
   if (error || !data) return text("資料の本体を読めません", 502);
   return NextResponse.redirect(data.signedUrl, {
     status: 302,

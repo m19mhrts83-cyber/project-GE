@@ -18,6 +18,7 @@
    "extra": [{"path": "v3/b.png", "src": "b.png"}]}      # 一覧に出さず、リンク先としてだけ置く物
 
 - path は URL になる。HTML 同士の相対リンクが切れないよう、元のフォルダの形に合わせる。切れるリンクがあれば止まる。
+- HTML の中の画像・CSS・スクリプトは、ファイルに埋め込む（data: にする）。別ファイルのままだと画面に出ないので止まる。
 - .md は読みやすい HTML にして載せる。
 - 本体の名前は中身のハッシュ。差し替えても古い本体は残り、台帳（manifest.json）を最後に入れ替える。消す処理は無い。
 - 要: JARVIS_SUPABASE_URL と JARVIS_SUPABASE_SERVICE_ROLE_KEY（~/git-repos/.env.jarvis_private）。
@@ -32,6 +33,7 @@ import os
 import posixpath
 import re
 import unicodedata
+from html.parser import HTMLParser
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
@@ -45,7 +47,7 @@ TYPES = {
     ".zip": "application/zip",
 }
 ENV_FILE = Path.home() / "git-repos" / ".env.jarvis_private"
-LINK_RE = re.compile(r"""(?:href|src)\s*=\s*["']([^"']+)["']""", re.I)
+CSS_URL_RE = re.compile(r"""url\(\s*["']?([^"')]+)""", re.I)
 MD_CSS = (
     "body{font-family:-apple-system,'Hiragino Sans',sans-serif;line-height:1.8;max-width:920px;"
     "margin:0 auto;padding:20px;color:#1f2937;overflow-wrap:anywhere}"
@@ -70,17 +72,60 @@ def md_to_html(text: str, title: str) -> bytes:
     ).encode("utf-8")
 
 
+class _Refs(HTMLParser):
+    """HTML が指す先。links＝押して開く先、parts＝表示に要る部品（画像・CSS・スクリプトなど）"""
+
+    def __init__(self, body: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self.links: list[str] = []
+        self.parts: list[str] = []
+        self._style = False
+        self.feed(body)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        self._style = tag == "style"
+        for name, value in attrs:
+            v = (value or "").strip()
+            if not v:
+                continue
+            if name in ("href", "xlink:href"):
+                (self.links if tag in ("a", "area") else self.parts).append(v)
+            elif name in ("src", "poster"):
+                self.parts.append(v)
+            elif name in ("srcset", "imagesrcset") and "data:" not in v:
+                self.parts += [c.split()[0] for c in v.split(",") if c.strip()]
+            elif name == "style":
+                self.parts += CSS_URL_RE.findall(v)
+
+    def handle_endtag(self, tag):
+        if tag == "style":
+            self._style = False
+
+    def handle_data(self, data):
+        if self._style:
+            self.parts += CSS_URL_RE.findall(data)
+
+
+def _relative(raw: str) -> str:
+    """相対の指し先なら、その path。外の URL・data:・ページ内（#）は空"""
+    u = urlsplit(raw)
+    return "" if u.scheme or u.netloc else u.path
+
+
 def broken_links(path: str, body: str, known: set[str]) -> list[str]:
-    """HTML の相対リンクのうち、一緒に載せない物"""
-    out = []
-    for raw in LINK_RE.findall(body):
-        u = urlsplit(html.unescape(raw))
-        if u.scheme or u.netloc or not u.path:
-            continue
-        target = nfc(posixpath.normpath(posixpath.join(posixpath.dirname(path), unquote(u.path))))
-        if target not in known:
-            out.append(raw)
-    return sorted(set(out))
+    """押して開く相対リンクのうち、一緒に載せない物"""
+    out = set()
+    for raw in _Refs(body).links:
+        rel = _relative(raw)
+        if rel and nfc(posixpath.normpath(posixpath.join(posixpath.dirname(path), unquote(rel)))) not in known:
+            out.add(raw)
+    return sorted(out)
+
+
+def outside_parts(body: str) -> list[str]:
+    """別ファイルのままの部品。sandbox の中からはログインの印が付かず、読み込めない"""
+    return sorted({raw for raw in _Refs(body).parts if _relative(raw)})
 
 
 def build(plan: dict, base: Path) -> tuple[dict, dict[str, bytes], list[str]]:
@@ -89,18 +134,19 @@ def build(plan: dict, base: Path) -> tuple[dict, dict[str, bytes], list[str]]:
     if not re.fullmatch(r"20\d{2}", year):
         raise SystemExit("year は 2026 のような4桁")
     src = (base / plan.get("src", ".")).resolve()
-    entries = [(it, True) for s in plan["sections"] for it in s["items"]]
-    entries += [(it, False) for it in plan.get("extra", [])]
+    entries = [it for s in plan["sections"] for it in s["items"]] + plan.get("extra", [])
     files: dict[str, dict] = {}
+    sources: dict[str, str] = {}
     blobs: dict[str, bytes] = {}
     problems: list[str] = []
     pages: list[tuple[str, str]] = []
-    for it, listed in entries:
+    for it in entries:
         path = nfc(it["path"])
-        if path in files:
-            if not listed:
-                problems.append(f"path が重複: {path}")
+        if path in sources:
+            if sources[path] != it["src"]:
+                problems.append(f"同じ path に別のファイル: {path} ← {sources[path]} と {it['src']}")
             continue
+        sources[path] = it["src"]
         f = src / it["src"]
         if not f.is_file():
             problems.append(f"ファイルが無い: {it['src']}")
@@ -123,6 +169,8 @@ def build(plan: dict, base: Path) -> tuple[dict, dict[str, bytes], list[str]]:
     for path, body in pages:
         for link in broken_links(path, body, set(files)):
             problems.append(f"リンク切れ: {path} → {link}")
+        for part in outside_parts(body):
+            problems.append(f"別ファイルの部品は画面に出ない（埋め込みにする）: {path} → {part}")
         n = body.count('href="file:')
         if n:
             print(f"注意: {path} に、この Mac のファイルへのリンクが {n} 件（ダッシュボードからは開かない）")
