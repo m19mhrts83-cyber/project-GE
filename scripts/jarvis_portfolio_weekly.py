@@ -696,9 +696,19 @@ def fetch_akatsuki() -> dict[str, Any]:
     }
 
 
+def _axa_vault_readable() -> bool:
+    """dry-run 用: 1Password から MyAXA の認証を読めるか（値は使わず捨てる。ブラウザは起動しない）。"""
+    from jarvis_axa_credentials import VaultReadFailed, read_axa_credentials
+
+    try:
+        read_axa_credentials()
+    except VaultReadFailed:
+        return False
+    return True
+
+
 def fetch_axa() -> dict[str, Any]:
-    if not (os.environ.get("AXA_MYAXA_ID") and os.environ.get("AXA_MYAXA_PASSWORD")):
-        return {"status": "skipped", "reason": "AXA_MYAXA_* 未設定"}
+    # ID・パスワードは取得器が 1Password から読む（読めない回は vault_read_failed で失敗。.env へは戻さない）
     ok, reason = axa_web_hours_ok()
     if not ok:
         return {"status": "skipped", "reason": reason}
@@ -1113,9 +1123,7 @@ def _collect_main(args, run) -> int:
                     and os.environ.get("PRUDENTIAL_USERNAME_2")
                 )
             ),
-            "axa_life": bool(
-                os.environ.get("AXA_MYAXA_ID") and os.environ.get("AXA_MYAXA_PASSWORD")
-            ),
+            "axa_life": _axa_vault_readable(),
             "sbi_index": True,  # Zaim「SBI 証券」正本（サイト直ログイン不要）
             "akatsuki_bond": bool(
                 (

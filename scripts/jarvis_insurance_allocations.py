@@ -139,37 +139,35 @@ def main() -> int:
     snap.setdefault("accounts", {})
 
     if not args.skip_web:
-        if os.environ.get("AXA_MYAXA_ID") and os.environ.get("AXA_MYAXA_PASSWORD"):
-            try:
-                axa = fetch_axa_into_snap(headless=not args.no_headless)
-                prev = dict(snap["accounts"].get("axa_life") or {})
-                if axa.get("funds"):
-                    prev.update(
-                        {
-                            "funds": axa["funds"],
-                            "as_of": axa["as_of"],
-                            "source": "web",
-                        }
-                    )
-                else:
-                    # 評価だけ取れた場合も value は更新、funds は前回維持
-                    prev["source"] = prev.get("source") or "manual_snapshot"
-                    print(
-                        "# axa funds: 抽出0件 → 前回スナップショットを維持",
-                        file=sys.stderr,
-                    )
-                prev["value_jpy"] = axa.get("value_jpy")
-                snap["accounts"]["axa_life"] = prev
-                save_snap(snap)
+        # ID・パスワードは 1Password から読む。読めない回は vault_read_failed で止まり、前回を維持（.env へは戻さない）
+        try:
+            axa = fetch_axa_into_snap(headless=not args.no_headless)
+            prev = dict(snap["accounts"].get("axa_life") or {})
+            if axa.get("funds"):
+                prev.update(
+                    {
+                        "funds": axa["funds"],
+                        "as_of": axa["as_of"],
+                        "source": "web",
+                    }
+                )
+            else:
+                # 評価だけ取れた場合も value は更新、funds は前回維持
+                prev["source"] = prev.get("source") or "manual_snapshot"
                 print(
-                    f"# axa_life: value={axa.get('value_jpy')} "
-                    f"funds={len(axa.get('funds') or [])} source={prev.get('source')}",
+                    "# axa funds: 抽出0件 → 前回スナップショットを維持",
                     file=sys.stderr,
                 )
-            except Exception as exc:
-                print(f"# axa_life: scrape failed ({exc}) → 前回維持", file=sys.stderr)
-        else:
-            print("# axa_life: AXA_MYAXA_* 未設定 → skip", file=sys.stderr)
+            prev["value_jpy"] = axa.get("value_jpy")
+            snap["accounts"]["axa_life"] = prev
+            save_snap(snap)
+            print(
+                f"# axa_life: value={axa.get('value_jpy')} "
+                f"funds={len(axa.get('funds') or [])} source={prev.get('source')}",
+                file=sys.stderr,
+            )
+        except Exception as exc:
+            print(f"# axa_life: scrape failed ({exc}) → 前回維持", file=sys.stderr)
 
     view = merge_view()
     if args.json:
