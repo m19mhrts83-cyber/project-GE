@@ -487,8 +487,13 @@ class WiringTest(unittest.TestCase):
                 got[0],
                 f"scripts/jarvis_zaim_bank_sync_manual.py --question-only sender={len(SENDER)} csvlock=1",
             )
-            self.assertIn("zaim_csv_export.py", got[1])
+            # 質問の段の次は、連携設定ページの写しの確認（アイテム825・読むだけ）。それが失敗しても CSV の取込みに進む
+            self.assertIn("jarvis_zaim_link_kpi.py --snapshot-today", got[1])
+            self.assertIn("jarvis_zaim_online_accounts.py --fetch", got[2])
+            csv = next(i for i, line in enumerate(got) if "zaim_csv_export.py" in line)
+            self.assertGreater(csv, 2)
             self.assertIn("rc=1", (logs / "question_update.log").read_text())
+            self.assertIn("snapshot_daily rc=1", (logs / "snapshot_daily.log").read_text())
             self.assertEqual(list(logs.glob("*.lock")), [])
 
     def test_no_other_fetcher_uses_it(self) -> None:
