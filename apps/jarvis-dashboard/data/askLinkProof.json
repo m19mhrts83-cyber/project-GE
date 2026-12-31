@@ -1,7 +1,7 @@
 {
  "id": "ask-link-proof",
  "title": "判断ログ・質問台帳へのつながりの実証",
- "as_of": "2026-12-31T13:25:00+09:00",
+ "as_of": "2026-12-31T13:35:00+09:00",
  "due_note": "期限は 12/31 に大佐が了承",
  "scope_rule": "直近14日に動いていて、松野さんに質問を出す AI 担当。同じ基盤でも担当ごとに1と数える",
  "closed": null,
@@ -474,15 +474,15 @@
    "name": "ジョナサン（DX・AI教育）",
    "group": "Orca",
    "connection": "none",
-   "route": "無し（台帳に名前が無い）",
+   "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 26回・判断DM 0回",
    "due": "2027-01-22",
    "checks": {
     "1": {
      "state": "fail",
-     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "note": "名前は登録済み（specialist_001・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
      "evidence": [
-      "config:scripts/ask_ledger.py AGENT_RE",
+      "migration 20270107_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
      ]
     },
@@ -519,15 +519,15 @@
    "name": "ジョセフ（神大家AI推進）",
    "group": "Orca",
    "connection": "none",
-   "route": "無し（台帳に名前が無い）",
+   "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 44回・判断DM 0回",
    "due": "2027-01-22",
    "checks": {
     "1": {
      "state": "fail",
-     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "note": "名前は登録済み（specialist_002・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
      "evidence": [
-      "config:scripts/ask_ledger.py AGENT_RE",
+      "migration 20270107_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
      ]
     },
@@ -564,15 +564,15 @@
    "name": "ディオ（物件コンセプト）",
    "group": "Orca",
    "connection": "none",
-   "route": "無し（台帳に名前が無い）",
+   "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 19回・判断DM 15回",
    "due": "2027-01-22",
    "checks": {
     "1": {
      "state": "fail",
-     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "note": "名前は登録済み（specialist_003・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
      "evidence": [
-      "config:scripts/ask_ledger.py AGENT_RE",
+      "migration 20270107_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
      ]
     },
@@ -609,15 +609,15 @@
    "name": "ワムウ（大家業・買い進め）",
    "group": "Orca",
    "connection": "none",
-   "route": "無し（台帳に名前が無い）",
+   "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 24回・判断DM 22回",
    "due": "2027-01-22",
    "checks": {
     "1": {
      "state": "fail",
-     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "note": "名前は登録済み（specialist_004・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
      "evidence": [
-      "config:scripts/ask_ledger.py AGENT_RE",
+      "migration 20270107_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
      ]
     },
@@ -654,15 +654,15 @@
    "name": "ブチャラティ（経営・税務・法務）",
    "group": "Orca",
    "connection": "none",
-   "route": "無し（台帳に名前が無い）",
+   "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 8回・判断DM 0回",
    "due": "2027-01-22",
    "checks": {
     "1": {
      "state": "fail",
-     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "note": "名前は登録済み（specialist_005・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
      "evidence": [
-      "config:scripts/ask_ledger.py AGENT_RE",
+      "migration 20270107_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
      ]
     },
@@ -699,15 +699,15 @@
    "name": "スピードワゴン（投資・資産運用）",
    "group": "Orca",
    "connection": "none",
-   "route": "無し（台帳に名前が無い）",
+   "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 20回・判断DM 0回",
    "due": "2027-01-22",
    "checks": {
     "1": {
      "state": "fail",
-     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "note": "名前は登録済み（specialist_006・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
      "evidence": [
-      "config:scripts/ask_ledger.py AGENT_RE",
+      "migration 20270107_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
      ]
     },
