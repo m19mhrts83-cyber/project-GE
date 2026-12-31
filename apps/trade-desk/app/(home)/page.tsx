@@ -6,7 +6,12 @@ import JobFailBanner from "@/components/JobFailBanner";
 import { withoutPaperSnapshots } from "@/lib/paperSnapshots";
 import { createClient } from "@/lib/supabase/server";
 import { fmtYen, fmtYenSigned } from "@/lib/format";
-import { composeLifeplanBoard } from "@/lib/lifeplanBoard";
+import { fetchAllPages } from "@/lib/fetchAllPages";
+import {
+  composeLifeplanBoard,
+  type BoardBudgetRow,
+  type BoardTxn,
+} from "@/lib/lifeplanBoard";
 import { composeReSteadyBoard } from "@/lib/reSteadyCf";
 import type { PropertyUnitRow } from "@/lib/roiAssets";
 import {
@@ -73,6 +78,13 @@ export default async function HomePage() {
   const corporate = corporateCycle();
   const { year: tokyoYear, month: tokyoMonth } = tokyoYmd();
 
+  // 途中までの行で差を出すと「余裕」に見えるので、読めない時は計画も実績も出さない
+  let boardUnread = false;
+  const boardReadFailed = () => {
+    boardUnread = true;
+    return [];
+  };
+
   const [
     { data: accounts },
     { data: snaps },
@@ -88,8 +100,8 @@ export default async function HomePage() {
     { data: taxCase },
     { count: corporateEvidenceCount },
     { data: canonicalVersion },
-    { data: budgetRows },
-    { data: financeTxns },
+    budgetRows,
+    financeTxns,
     { data: reTxns },
     { data: unitRows },
     { data: dealStatuses },
@@ -179,19 +191,26 @@ export default async function HomePage() {
       .select("id, label")
       .eq("is_canonical", true)
       .maybeSingle(),
-    supabase
-      .from("kurashift_lifeplan_budget_rows")
-      .select(
-        "version_id, plan_year, month, numbers_category, category_key, amount_yen"
-      )
-      .eq("plan_year", tokyoYear)
-      .limit(2500),
-    supabase
-      .from("kurashift_finance_transactions")
-      .select("category, txn_date, expense_jpy")
-      .eq("fiscal_year", tokyoYear)
-      .gt("expense_jpy", 0)
-      .limit(4000),
+    // 計画は全部の版の分、支出の明細は1年で数千行ある。1回の読み取りは1000行で切れるので全件読む
+    fetchAllPages<BoardBudgetRow>((from, to) =>
+      supabase
+        .from("kurashift_lifeplan_budget_rows")
+        .select(
+          "version_id, plan_year, month, numbers_category, category_key, amount_yen"
+        )
+        .eq("plan_year", tokyoYear)
+        .order("id")
+        .range(from, to)
+    ).catch(boardReadFailed),
+    fetchAllPages<BoardTxn>((from, to) =>
+      supabase
+        .from("kurashift_finance_transactions")
+        .select("category, txn_date, expense_jpy")
+        .eq("fiscal_year", tokyoYear)
+        .gt("expense_jpy", 0)
+        .order("id")
+        .range(from, to)
+    ).catch(boardReadFailed),
     supabase
       .from("kurashift_finance_transactions")
         .select("category, subcategory, txn_date, income_jpy, expense_jpy, to_account")
@@ -426,12 +445,12 @@ export default async function HomePage() {
     : "未整備";
   const CF_GOAL_MONTH = 500_000;
   const canonId = canonicalVersion?.id;
-  const canonicalBudget = (budgetRows ?? []).filter((r) =>
+  const canonicalBudget = budgetRows.filter((r) =>
     canonId ? r.version_id === canonId : false
   );
   const lifeplanBoard = composeLifeplanBoard(
-    canonicalBudget,
-    financeTxns ?? [],
+    boardUnread ? [] : canonicalBudget,
+    boardUnread ? [] : financeTxns,
     tokyoYear,
     tokyoMonth
   );
@@ -778,7 +797,9 @@ export default async function HomePage() {
             </dl>
           ) : (
             <p className="meta">
-              {plan?.snapshot_at
+              {boardUnread
+                ? "計画か実績を読めませんでした。再読み込みしてください"
+                : plan?.snapshot_at
                 ? `直近プラン snap ${plan.snapshot_at}`
                 : "ライフプラン正本の月別予算が未取込です"}
             </p>

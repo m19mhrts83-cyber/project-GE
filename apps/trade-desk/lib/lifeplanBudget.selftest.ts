@@ -4,6 +4,7 @@ import { aggregateAbgFromCategoryYear, classifyAbg, guessAbg } from "./abgClassi
 import { composeBudgetLines, yearTotals, type ActualYearCat, type BudgetRow } from "./budgetCompose";
 import { fetchAllPages, PAGE_SIZE } from "./fetchAllPages";
 import { financeAsOf, periodLabel } from "./financeAsOf";
+import { composeLifeplanBoard } from "./lifeplanBoard";
 import { annualNoticeCopy, isAnnualLifeplanWindow } from "./lifeplanNotices";
 
 // 1. 1000行で切れずに全件読む
@@ -25,6 +26,11 @@ async function main() {
   assert.equal(rows.length, table.length);
   const full = composeBudgetLines(rows, [], 2026, [2022, 2023, 2024, 2025]);
   assert.ok(full.every((l) => l.months.every((m) => m === 100) && l.planAnnual[2026] === 1200));
+  // ホーム: 1000行を超える支出の明細も、最後の月まで足す
+  const txns = Array.from({ length: 2500 }, (_, i) => ({ category: "β.1X.見本1", txn_date: i < 2000 ? "2026-01-05" : "2026-03-05", expense_jpy: 1 }));
+  const allTxns = await fetchAllPages((f, t) => Promise.resolve({ data: txns.slice(f, Math.min(t + 1, f + 1000)), error: null }));
+  const board = composeLifeplanBoard([{ plan_year: 2026, month: 1, numbers_category: "1X", category_key: "1X.見本1", amount_yen: 2000 }], allTxns, 2026, 3);
+  assert.deepEqual([board.actualYtd, board.gapYtd, board.actualThroughLabel], [2500, 500, "1〜3月 実績（〜3/5）"]);
   // ちょうど1000行の時も止まる。途中の失敗は例外にする
   assert.equal((await fetchAllPages((f, t) => Promise.resolve({ data: table.slice(0, 1000).slice(f, t + 1), error: null }))).length, 1000);
   await assert.rejects(
