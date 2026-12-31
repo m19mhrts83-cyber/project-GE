@@ -10,6 +10,8 @@ import {
   sendGmailViaEnv,
 } from "@/lib/gmail/sendFromEnv";
 import { mailboxAccount, threadIdForSend } from "@/lib/mailbox";
+import { SENT_BUT_NOT_SAVED } from "@/lib/gmail/sendUncertain";
+import { sendDirectOnce } from "@/lib/sendApprovalMail";
 import { markGmailReadViaEnv } from "@/lib/gmail/markReadFromEnv";
 import type { CursorAskState } from "@/lib/localHandoff";
 import type { TriageStatus } from "@/lib/triageStatus";
@@ -740,6 +742,7 @@ export async function sendTriageAfterConfirm(
     .maybeSingle();
   if (fetchErr) return { ok: false, error: fetchErr.message };
   if (!it) return { ok: false, error: "対象が見つかりません" };
+  if (it.status === "sent") return { ok: false, error: "すでに送信済みです" };
 
   const account = String(it.account || "admin").trim() || "admin";
   if (!gmailSendConfigured(account)) {
@@ -770,16 +773,21 @@ export async function sendTriageAfterConfirm(
   let subject = String(it.subject || "").trim() || "（件名なし）";
   if (!/^re:/i.test(subject)) subject = `Re: ${subject}`;
 
+  const ledger = createServiceClient();
+  if (!ledger) return { ok: false, error: "ほかで送っていないか確かめられないため、送っていません" };
+
   try {
-    const sent = await sendGmailViaEnv({
+    const r = await sendDirectOnce(ledger, it, {
       to,
-      subject,
-      body,
-      threadId: threadIdForSend(it, account),
       account,
+      via: "dashboard_mail",
+      send: (mark) => sendGmailViaEnv({ to, subject, body, threadId: threadIdForSend(it, account), account, mark }),
     });
+    if (!r.ok) return { ok: false, error: r.message };
+    const sent = r.sent;
     let payload = asPayload(it.payload);
     payload.sent_at = new Date().toISOString();
+    payload.send_evidence = r.evidence;
     payload.gmail_sent_id = sent.id;
     payload.gmail_sent_thread_id = sent.threadId || it.gmail_thread_id;
     payload.gmail_sent_from = sent.from;
@@ -810,7 +818,7 @@ export async function sendTriageAfterConfirm(
         updated_at: new Date().toISOString(),
       })
       .eq("id", id);
-    if (error) return { ok: false, error: error.message };
+    if (error) return { ok: false, error: `${SENT_BUT_NOT_SAVED}（${error.message}）` };
 
     revalidatePath(path);
     revalidatePath("/");

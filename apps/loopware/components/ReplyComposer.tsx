@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSpeech } from "./useSpeech";
 import type { DeskCard } from "@/lib/deskCore";
+import { approvalNote } from "@/lib/approvalNote";
 import { defaultSender, mailboxLabel, senderOptions, type SenderCheck } from "@/lib/replySender";
 
 /**
@@ -12,6 +13,7 @@ import { defaultSender, mailboxLabel, senderOptions, type SenderCheck } from "@/
  * AI は Mac の定額枠が既定。Mac がスリープ等で応答しないときだけ「従量課金の Gemini で作りますか？」と
  * 聞き、押されたその1回だけ Gemini を使う（自動では切り替えない）。送信は「送信する」→「この宛先で送る」の二段。
  * 送信元（差出人）は画面で選ぶ。既定は estate（届いた受信箱が admin でも。松野さん 12/12）。
+ * 「この版で承認へ」は送らずに送信の承認の新しい版を作り、承認ページへの入口を出す（アイテム835）。
  * Jarvis が「その名義では送れない」と返した名義は選べない。「Gmail に下書き保存」は送らずに下書きだけ作る。
  */
 
@@ -49,7 +51,10 @@ type Res = {
   macAlive?: boolean;
   macAgeSec?: number | null;
   senders?: SenderCheck[];
+  version?: number;
+  url?: string;
 };
+type Approval = { version: number; state: string; url: string; key: string };
 type Op = "compose" | "proofread" | "revise";
 const OP_LABEL: Record<Op, string> = { compose: "下書き作成", proofread: "誤字脱字チェック", revise: "見直し" };
 
@@ -92,7 +97,9 @@ export default function ReplyComposer({
   /** Chatwork の返信待ち: 送れるのは名簿に登録されたルームだけ。推定が無ければ選ぶまで送れない */
   const [cwRooms, setCwRooms] = useState<{ id: string; name: string }[]>([]);
   const [room, setRoom] = useState("");
-  const [busy, setBusy] = useState<"" | "compose" | "proofread" | "revise" | "send" | "gmail_draft">("");
+  const [busy, setBusy] = useState<"" | "compose" | "proofread" | "revise" | "send" | "gmail_draft" | "approval">("");
+  /** 生きている承認の版。key が今の文・宛先・送信元と違えば、画面の直しはまだ入っていない */
+  const [approval, setApproval] = useState<Approval | null>(null);
   const [note, setNote] = useState("");
   const [changes, setChanges] = useState<string[]>([]);
   const [confirm, setConfirm] = useState(false);
@@ -114,6 +121,14 @@ export default function ReplyComposer({
         if (!alive) return;
         setPast(Array.isArray(j?.past) ? j.past : []);
         setLog(j?.log && typeof j.log.tail === "string" ? j.log : null);
+        if (j?.approval?.state) {
+          setApproval({ ...j.approval, key: "" });
+          // 声で作った版の続きは、その版の差出人のまま直す
+          if (j.approval.account && !senderTouched.current) {
+            senderTouched.current = true;
+            setAccount(j.approval.account);
+          }
+        }
         if (j?.chatwork && Array.isArray(j.chatwork.rooms)) {
           setCwRooms(j.chatwork.rooms);
           setRoom(String(j.chatwork.guess || ""));
@@ -245,6 +260,24 @@ export default function ReplyComposer({
     if (r.ok) setSavedKey(`${account}\n${to}\n${draft}`);
     setNote(r.ok ? `📝 ${r.message || "下書きを保存しました"}` : `❌ ${r.message || "下書きを保存できませんでした"}（本文はそのままです）`);
   }, [busy, speech, card.id, draft, to, account]);
+  /** この文で承認の新しい版を作る（送らない）。前の版は押せなくなる */
+  const toApproval = useCallback(async () => {
+    if (busy) return;
+    if (speech.listening) speech.stop();
+    setBusy("approval");
+    setNote("承認の版を作っています…");
+    const r = await call({ itemId: card.id, op: "approval", draft, to, account });
+    setBusy("");
+    if (r.ok && r.url && r.version) {
+      setApproval({ version: r.version, state: "waiting", url: r.url, key: `${account}\n${to}\n${draft}` });
+      setNote(`✅ ${r.message}`);
+    } else {
+      setNote(`❌ ${r.message || "版を作れませんでした"}（本文はそのままです・送っていません）`);
+    }
+  }, [busy, speech, card.id, draft, to, account]);
+  const approvalNow = approval ? approvalNote(approval) : null;
+  const locked = Boolean(approvalNow?.locked);
+  const approvalCurrent = approval?.key === `${account}\n${to}\n${draft}`;
   const draftSaved = savedKey === `${account}\n${to}\n${draft}`;
 
   const hasDraft = Boolean(draft.trim());
@@ -253,7 +286,7 @@ export default function ReplyComposer({
   const senderOk = Boolean(sender?.usable);
   const inbox = mailboxLabel(card.account);
   const roomName = cwRooms.find((r) => r.id === room)?.name || "";
-  const canSend = hasDraft && (card.isChatwork ? Boolean(roomName) : senderOk);
+  const canSend = hasDraft && !locked && (card.isChatwork ? Boolean(roomName) : senderOk);
 
   return (
     <section className="reply" aria-label="返信">
@@ -407,6 +440,22 @@ export default function ReplyComposer({
 
       {note ? <p className="meta reply-note" role="status">{note}</p> : null}
 
+      {approval ? (
+        <div className="reply-confirm">
+          <p>
+            {approvalNow?.text}
+            {approval.key && !approvalCurrent ? "この後の直しは入っていません。もう一度「この版で承認へ」を押すと次の版になります。" : ""}
+          </p>
+          {approval.url ? (
+            <div className="btn-row">
+              <a className="btn" href={approval.url} target="_blank" rel="noopener noreferrer">
+                承認画面を開く（v{approval.version}）
+              </a>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {askWait ? (
         <div className="reply-confirm" role="alertdialog" aria-label="定額AIの待ち">
           <p>
@@ -438,7 +487,7 @@ export default function ReplyComposer({
             )}
           </p>
           <div className="btn-row">
-            <button className="primary" onClick={() => void send()} disabled={Boolean(busy)}>
+            <button className="primary" onClick={() => void send()} disabled={Boolean(busy) || locked}>
               {busy === "send" ? "送信中…" : card.isChatwork ? "このルームに送る" : "この宛先で送る"}
             </button>
             <button onClick={() => setConfirm(false)} disabled={busy === "send"}>
@@ -451,6 +500,11 @@ export default function ReplyComposer({
           <button className="primary" onClick={() => setConfirm(true)} disabled={Boolean(busy) || !canSend}>
             送信する
           </button>
+          {!card.isChatwork ? (
+            <button onClick={() => void toApproval()} disabled={Boolean(busy) || !canSend || approvalCurrent}>
+              {busy === "approval" ? "作成中…" : approvalCurrent ? `v${approval?.version} を作成済み` : "この版で承認へ"}
+            </button>
+          ) : null}
           {!card.isChatwork ? (
             <button onClick={() => void saveGmailDraft()} disabled={Boolean(busy) || !canSend || draftSaved}>
               {busy === "gmail_draft" ? "保存中…" : draftSaved ? "Gmail に保存済み" : "Gmail に下書き保存（送らない）"}

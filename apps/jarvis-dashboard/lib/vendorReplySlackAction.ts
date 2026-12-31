@@ -6,6 +6,8 @@ import { isBlockedRecipient } from "@/lib/gmail/blockedRecipient";
 import { checkLink, signLink, type LinkCheck } from "@/lib/actionKeys";
 import { NextResponse } from "next/server";
 import { sendGmailViaEnv } from "@/lib/gmail/sendFromEnv";
+import { SENT_BUT_NOT_SAVED } from "@/lib/gmail/sendUncertain";
+import { sendDirectOnce } from "@/lib/sendApprovalMail";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { VENDOR_JUDGMENT } from "@/lib/vendorJudgment";
 
@@ -259,13 +261,16 @@ export async function applyVendorReplySlack(
   if (!/^re:/i.test(subject)) subject = `Re: ${subject}`;
 
   try {
-    const sent = await sendGmailViaEnv({
+    const account = row.account || "estate";
+    const r = await sendDirectOnce(sb, row, {
       to,
-      subject,
-      body,
-      threadId: row.gmail_thread_id || null,
-      account: row.account || "estate",
+      account,
+      via: source,
+      send: (mark) => sendGmailViaEnv({ to, subject, body, threadId: row.gmail_thread_id || null, account, mark }),
     });
+    if (!r.ok) return { ok: false, message: r.message };
+    const sent = r.sent;
+    payload.send_evidence = r.evidence;
     payload.sent_at = new Date().toISOString();
     payload.gmail_sent_id = sent.id;
     payload.gmail_sent_thread_id = sent.threadId || row.gmail_thread_id;
@@ -289,7 +294,7 @@ export async function applyVendorReplySlack(
         updated_at: new Date().toISOString(),
       })
       .eq("id", id);
-    if (error) return { ok: false, message: error.message };
+    if (error) return { ok: false, message: `${SENT_BUT_NOT_SAVED}（${error.message}）` };
     return {
       ok: true,
       message: `送信しました → ${to}（${row.partner || id}）。YAML 反映は Mac vendor_catchup`,

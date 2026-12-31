@@ -10,11 +10,38 @@
  * ここは Next・Supabase に依存しない部分（検証・HTML・知らせの形）だけ。読み書きは route 側。
  * Python 側: scripts/send_approval.py（状態名・署名の文は同じ）
  */
-import { checkLink, type LinkCheck } from "./actionKeys.ts";
+import { checkLink, signLink, type LinkCheck } from "./actionKeys.ts";
 import { esc } from "./reloginRequests.ts";
 
 export type Viewer = "owner" | "bot" | "none";
 export type ApprovalImage = { mime: string; b64: string; caption?: string };
+/** メールの機械欄（アイテム835）。形は DB（send_approval_mail_error）が確かめる。Python 側: scripts/send_approval_mail.py */
+export type MailFields = {
+  from_account: string;
+  from: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  in_reply_to: string | null;
+  references: string[];
+  thread_id: string | null;
+  triage_id: string | null;
+  trial: boolean;
+  attachments: { name: string; mime: string; size: number; sha256: string; source: string; ref: string }[];
+};
+/** 送信済みを読み戻した結果。承認の台帳と、デスクからその場で送った時（triage_items.payload.send_evidence）で同じ形 */
+export type SendEvidence = {
+  gmail_message_id: string;
+  gmail_thread_id?: string;
+  account: string;
+  from?: string;
+  to?: string[];
+  message_id?: string;
+  sent_at?: number;
+  verified: boolean;
+  via: string;
+};
 export type ApprovalRow = {
   id: string;
   item: string | null;
@@ -33,9 +60,14 @@ export type ApprovalRow = {
   notified_at: string | null;
   finished_at: string | null;
   result_note: string | null;
+  case_key: string | null;
+  version: number;
+  mail: MailFields | null;
+  content_hash: string | null;
+  evidence: SendEvidence | null;
 };
 export const ROW_COLS =
-  "id,item,requested_by,channel,title,destination,body,images,attention,thread_url,state,created_at,expires_at,pressed_at,notified_at,finished_at,result_note";
+  "case_key,version,mail,content_hash,evidence,id,item,requested_by,channel,title,destination,body,images,attention,thread_url,state,created_at,expires_at,pressed_at,notified_at,finished_at,result_note";
 
 export const CHANNEL_LABEL: Record<string, string> = {
   form: "Web のフォーム",
@@ -58,6 +90,21 @@ export function approvalLinkCheck(
   const t = String(token ?? "").trim();
   if (!/^[0-9a-fA-F]{10}\.\d{9,11}$/.test(t)) return "bad";
   return checkLink("send", `sa:${id}:open`, t, nowMs, env);
+}
+
+/** 承認ページの URL（リンクの期限＝依頼の期限）。鍵が無い・期限切れなら空。Python 側: page_url */
+export function approvalUrl(
+  base: string,
+  id: string,
+  expiresAt: string,
+  nowMs: number = Date.now(),
+  env: Record<string, string | undefined> = process.env,
+): string {
+  if (!String(env.SEND_APPROVAL_ACTION_TOKEN || "").trim()) return ""; // 本番は予備の鍵を受けない
+  const ttl = Math.floor(Date.parse(expiresAt) / 1000) - Math.floor(nowMs / 1000);
+  if (!(ttl > 0)) return "";
+  const token = signLink("send", `sa:${id}:open`, nowMs, env, ttl);
+  return token ? `${base}/send-approval/${id}?s=${token}` : "";
 }
 
 /** 写真の形が正しい物だけ。1枚でも壊れていれば complete=false（その時はボタンを出さない）。 */
@@ -89,6 +136,8 @@ const FLASH: Record<string, string> = {
   not_owner: "松野さん本人のログインでないため、押せませんでした。何も記録していません。",
   already: "この依頼は、もう受けています。二重には記録していません。",
   expired: "期限が切れていたため、受けていません。送っていません。",
+  superseded: "新しい版ができていたため、受けていません。この版は送りません。",
+  stale: "画面の中身が最新と確かめられなかったため、受けていません。下の中身をもう一度見てから押してください。",
   error: "記録できませんでした。押した事になっていません。もう一度押してください。",
 };
 export function flashText(code: string | null | undefined): string {
@@ -111,7 +160,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0}dt{color:#6
 .ok{background:#dcfce7}.warn{background:#fef3c7}.bad{background:#fee2e2}
 figure{margin:0 0 12px}img{max-width:100%;border:1px solid #d1d5db;border-radius:8px}
 button{display:block;width:100%;font-size:1.15rem;font-weight:600;padding:16px;border-radius:10px;border:0;background:#1d4ed8;color:#fff;margin:12px 0 8px}
-button:disabled{background:#6b7280}
+button:disabled{background:#6b7280}code{overflow-wrap:anywhere}
 @media (prefers-color-scheme:dark){body{color:#eee;background:#111}.body,img{border-color:#4b5563}.state{background:#1f2937}.ok{background:#14532d}.warn{background:#713f12}.bad{background:#7f1d1d}dt,.small{color:#9ca3af}}
 </style></head><body>${body}</body></html>`;
 }
@@ -139,7 +188,13 @@ function stateHtml(row: ApprovalRow, nowMs: number): string {
     case "sending":
       return stateBox("warn", "いま送っています", "終わると、このページに結果が出ます。");
     case "sent":
-      return stateBox("ok", "送りました", `${jst(row.finished_at)}${note}`);
+      return stateBox(
+        "ok",
+        "送りました",
+        `${jst(row.finished_at)}${note}${row.evidence?.gmail_message_id ? `　Gmail の id: ${row.evidence.gmail_message_id}` : ""}`,
+      );
+    case "superseded":
+      return stateBox("warn", `この版（v${row.version}）は古くなりました。押せません`, "新しい版ができています。この版は送りません。");
     case "failed":
       return stateBox("bad", "送れませんでした", `相手には届いていません${note}`);
     case "unknown":
@@ -151,9 +206,40 @@ function stateHtml(row: ApprovalRow, nowMs: number): string {
   }
 }
 
+function sizeText(n: number): string {
+  return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`;
+}
+
+/** 実際に使う宛先・添付など。人が書いた文ではなく、送る時に使う欄をそのまま出す */
+function mailHtml(row: ApprovalRow, m: MailFields): string {
+  const line = (k: string, v: string) => `<dt>${k}</dt><dd>${v}</dd>`;
+  const list = (a: string[]) => a.map(esc).join("<br/>");
+  const files = m.attachments
+    .map((a) => {
+      const name = esc(a.name);
+      const label =
+        a.source === "drive" && /^[\w-]+$/.test(a.ref)
+          ? `<a href="https://drive.google.com/file/d/${a.ref}/view" target="_blank" rel="noopener noreferrer">${name}</a>`
+          : name;
+      return `${label} <span class="small">${esc(sizeText(a.size))}・印 ${esc(a.sha256.slice(0, 12))}</span>`;
+    })
+    .join("<br/>");
+  return [
+    line("差出人", `${esc(m.from)}（${esc(m.from_account)}）`),
+    line("宛先", list(m.to)),
+    m.cc.length ? line("Cc", list(m.cc)) : "",
+    m.bcc.length ? line("Bcc（控え）", list(m.bcc)) : "",
+    line("件名", esc(m.subject)),
+    line("返信", m.in_reply_to ? "元のメールへの返信として送ります" : "新しいメールとして送ります"),
+    line("添付", files || "なし"),
+    line("版", `v${row.version}${row.version > 1 ? "（前の版は押せません）" : ""}`),
+    line("中身の印", `<code>${esc(String(row.content_hash || "").slice(0, 16))}</code>`),
+  ].join("");
+}
+
 export function renderApprovalPage(
   row: ApprovalRow,
-  ctx: { url: string; token: string; viewer: Viewer; flash?: string; nowMs: number },
+  ctx: { url: string; token: string; viewer: Viewer; flash?: string; nowMs: number; latestUrl?: string },
 ): string {
   const { images, complete } = safeImages(row.images);
   const status = stateHtml(row, ctx.nowMs);
@@ -166,7 +252,7 @@ export function renderApprovalPage(
     action = stateBox("", "松野さん本人のログインでだけ押せます", "ボット用アカウントでは見るだけです。");
   } else if (open) {
     action = `<form method="post" action="${esc(`${ctx.url}?s=${encodeURIComponent(ctx.token)}`)}" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='受け付けています…'">
-<input type="hidden" name="s" value="${esc(ctx.token)}"/><button type="submit">この内容で送信する</button></form>
+<input type="hidden" name="s" value="${esc(ctx.token)}"/><input type="hidden" name="h" value="${esc(row.content_hash || "")}"/><button type="submit">この内容で送信する</button></form>
 <p class="small">押すと大佐に伝わり、担当が上の宛先へ送ります。<br/>送らない時は押さずに、Slack のスレッドにコメントしてください。期限は ${esc(jst(row.expires_at))} です。</p>`;
   }
 
@@ -185,8 +271,10 @@ export function renderApprovalPage(
 
   return shell(
     row.title,
-    `<h1>${esc(row.title)}</h1>${ctx.flash ? stateBox("warn", ctx.flash, "") : ""}${status}
-<dl><dt>宛先</dt><dd>${esc(row.destination)}</dd><dt>送り方</dt><dd>${esc(CHANNEL_LABEL[row.channel] ?? row.channel)}</dd>
+    `<h1>${esc(row.title)}</h1>${ctx.flash ? stateBox("warn", ctx.flash, "") : ""}${row.mail?.trial ? stateBox("", "試しです", "自分のアドレスへだけ送ります。") : ""}${status}${
+      row.state === "superseded" && ctx.latestUrl ? `<p><a href="${esc(ctx.latestUrl)}">最新の版を開く</a></p>` : ""
+    }
+<dl>${row.mail ? mailHtml(row, row.mail) : `<dt>宛先</dt><dd>${esc(row.destination)}</dd>`}<dt>送り方</dt><dd>${esc(CHANNEL_LABEL[row.channel] ?? row.channel)}</dd>
 <dt>依頼</dt><dd>${esc(row.requested_by)}${row.item ? `・アイテム${esc(row.item)}` : ""}・${esc(jst(row.created_at))}</dd></dl>
 <h2>送る内容（全文）</h2><div class="body">${esc(row.body)}</div>
 ${figures ? `<h2>画面の写真</h2>${figures}` : ""}

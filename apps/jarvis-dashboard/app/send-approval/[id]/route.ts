@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
   approvalLinkCheck,
+  approvalUrl,
   flashText,
   isApprovalId,
   messagePage,
@@ -61,8 +62,21 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
   const { data, error } = await db.from("send_approvals").select(ROW_COLS).eq("id", id).maybeSingle();
   if (error) return html(messagePage("いまは開けません", "依頼を読めませんでした。少し待って開き直してください"), 503);
   if (!data) return html(messagePage("見つかりません", "この依頼は見つかりません"), 404);
+  const row = data as unknown as ApprovalRow;
+  let latestUrl = "";
+  if (row.state === "superseded" && row.case_key) {
+    const { data: last } = await db
+      .from("send_approvals")
+      .select("id,expires_at")
+      .eq("case_key", row.case_key)
+      .order("version", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (last && last.id !== row.id) latestUrl = approvalUrl("", String(last.id), String(last.expires_at));
+  }
   return html(
-    renderApprovalPage(data as unknown as ApprovalRow, {
+    renderApprovalPage(row, {
+      latestUrl,
       url: request.nextUrl.pathname,
       token,
       viewer,
@@ -74,11 +88,16 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
 
 export async function POST(request: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const token = String((await request.formData()).get("s") || "").trim();
+  const form = await request.formData();
+  const token = String(form.get("s") || "").trim();
+  const hash = String(form.get("h") || "").trim();
   const bad = badLink(id, token);
   if (bad) return bad;
 
-  const { data, error } = await (await createClient()).rpc("send_approval_press", { p_id: id });
+  const { data, error } = await (await createClient()).rpc(
+    "send_approval_press",
+    hash ? { p_id: id, p_hash: hash } : { p_id: id }, // 印は、押した画面に出ていた物。版より前の依頼には無い
+  );
   const r = (data ?? { ok: false }) as PressResult;
   let flash = "";
   if (error) {

@@ -336,7 +336,7 @@ export async function loadPastReplies(sb: SupabaseClient, id: string, max = 5): 
     .slice(0, max);
 }
 
-export type DraftOp = "compose" | "proofread" | "revise" | "context" | "status" | "senders" | "gmail_draft";
+export type DraftOp = "compose" | "proofread" | "revise" | "context" | "status" | "senders" | "gmail_draft" | "approval";
 /** 作るのは Mac の定額 AI だけ（2026-12-13 従量課金の Gemini を外した） */
 export type DraftEngine = "flat";
 
@@ -358,6 +358,10 @@ export type DraftResult = {
   /** senders のとき: 送信元ごとに送れるか（トークンの値は含まない）と既定（基本 estate） */
   senders?: { key: string; ok: boolean; email?: string; reason?: string; unverified?: boolean }[];
   defaultSender?: string;
+  /** approval のとき: 作った版と承認ページの URL。context のとき: 生きている版（version 0 は、直接の送信が途中か不明） */
+  version?: number;
+  url?: string;
+  approval?: { version: number; state: string; label: string; url: string; account?: string } | null;
   /** gmail_draft のとき: 作った Gmail 下書きの ID と名義 */
   draftId?: string;
   from?: string;
@@ -395,7 +399,7 @@ export async function draftViaDashboard(
 ): Promise<DraftResult> {
   const s = maSig(id, "lwdraft");
   // Gmail の下書きはボットからは作らせない。Jarvis 側でも actor を見て止める（二重の守り）
-  const actor = op === "gmail_draft" ? await currentActor() : null;
+  const actor = op === "gmail_draft" || op === "approval" ? await currentActor() : null;
   if (actor === "bot") return { ok: false, message: "bot_forbidden" };
   if (!s) return { ok: false, message: "MAIL_ACTION_TOKEN が loopware に設定されていません" };
   try {
@@ -411,7 +415,7 @@ export async function draftViaDashboard(
         ...(args.account ? { account: args.account } : {}),
         ...(actor ? { actor } : {}),
       },
-      op === "context" || op === "status" || op === "senders" || op === "gmail_draft" ? 20_000 : 80_000,
+      op === "context" || op === "status" || op === "senders" || op === "gmail_draft" || op === "approval" ? 30_000 : 80_000,
     );
     return json as DraftResult;
   } catch (e) {

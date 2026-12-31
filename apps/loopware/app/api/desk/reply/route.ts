@@ -13,7 +13,7 @@ export const maxDuration = 90;
 /**
  * 判断デスクの返信欄（2026-11-17）。
  * GET  ?item=<id>  → この相手に過去に送った返信と、やり取り md の末尾（AI は使わない）
- * POST { itemId, op: compose|proofread|revise|send|status|senders|gmail_draft, draft?, instruction?, engine?, to?, account?, openedAt?, assist? }
+ * POST { itemId, op: compose|proofread|revise|send|status|senders|gmail_draft|approval, draft?, instruction?, engine?, to?, account?, openedAt?, assist? }
  *   engine は受けても使わない（2026-12-13 従量課金の Gemini を外した。下書きは Mac の定額 AI だけ）
  */
 export async function GET(req: Request) {
@@ -31,6 +31,7 @@ export async function GET(req: Request) {
       log: ctx?.ok ? ctx.log || null : null,
       logNotice: ctx?.message || ctx?.log?.notice || "",
       chatwork: ctx?.ok ? ctx.chatwork || null : null,
+      approval: ctx?.ok ? ctx.approval || null : null,
     },
     { headers: { "cache-control": "private, no-store" } },
   );
@@ -65,7 +66,7 @@ export async function POST(req: Request) {
   if (!isDeskItemId(id)) return NextResponse.json({ ok: false, message: "itemId が不正です" }, { status: 400 });
   const op = String(b.op || "");
 
-  if (["compose", "proofread", "revise", "send", "gmail_draft"].includes(op)) {
+  if (["compose", "proofread", "revise", "send", "gmail_draft", "approval"].includes(op)) {
     const sb = serviceClient();
     if (!sb) return NextResponse.json({ ok: false, message: "原文未確認。原文を取得できません。" }, { status: 503 });
     const { data, error } = await sb.from("triage_items").select("id,original_body,payload").eq("id", id).maybeSingle();
@@ -107,6 +108,20 @@ export async function POST(req: Request) {
     const body = String(b.draft || "").trim();
     if (!body) return NextResponse.json({ ok: false, message: "本文が空です" }, { status: 400 });
     const r = await draftViaDashboard(id, "gmail_draft", {
+      draft: body,
+      to: String(b.to || "").trim() || undefined,
+      account: String(b.account || "").trim() || undefined,
+    });
+    return NextResponse.json(r, { status: r.ok ? 200 : 409 });
+  }
+
+  if (op === "approval") {
+    // 送信の承認の新しい版を作るだけ（送らない・アイテム835）。押すのは承認ページで本人が行う
+    const blocked = await botForbidden(req);
+    if (blocked) return blocked;
+    const body = String(b.draft || "");
+    if (!body.trim()) return NextResponse.json({ ok: false, message: "本文が空です" }, { status: 400 });
+    const r = await draftViaDashboard(id, "approval", {
       draft: body,
       to: String(b.to || "").trim() || undefined,
       account: String(b.account || "").trim() || undefined,

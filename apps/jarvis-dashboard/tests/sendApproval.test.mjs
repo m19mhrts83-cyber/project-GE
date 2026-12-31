@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { signLink } from '../lib/actionKeys.ts';
-import { approvalLinkCheck, flashText, isApprovalId, notifyPressed, renderApprovalPage, safeImages } from '../lib/sendApproval.ts';
+import { approvalLinkCheck, approvalUrl, flashText, isApprovalId, notifyPressed, renderApprovalPage, safeImages } from '../lib/sendApproval.ts';
 
 const NOW = 1795910400_000;
 const ID = 'sa-0123456789abcdef';
@@ -12,7 +12,7 @@ const env = { SEND_APPROVAL_ACTION_TOKEN: 'sa-key' };
 const IMG = { mime: 'image/png', b64: 'iVBORw0KGgoAAAANSUhEUgAAAAUA', caption: '確認画面' };
 const row = (over = {}) => ({
   id: ID, item: '709', requested_by: '001', channel: 'form', title: '試しの問い合わせ', destination: '試しのフォーム', body: '一行目\n<b>二行目</b>',
-  images: [IMG], attention: 'メモ', thread_url: null, state: 'waiting', created_at: new Date(NOW).toISOString(),
+  case_key: null, version: 1, mail: null, content_hash: null, evidence: null, images: [IMG], attention: 'メモ', thread_url: null, state: 'waiting', created_at: new Date(NOW).toISOString(),
   expires_at: new Date(NOW + 3600_000).toISOString(), pressed_at: null, notified_at: null, finished_at: null, result_note: null, ...over,
 });
 const page = (r = {}, c = {}) => renderApprovalPage(row(r), { url: `/send-approval/${ID}`, token: 'tok', viewer: 'owner', nowMs: NOW, ...c });
@@ -42,6 +42,37 @@ test('ページ: ボット・期限切れ・押した後・壊れた写真では
     ...['pressed', 'sending', 'sent', 'failed', 'unknown', 'cancelled', 'expired'].map((state) => page({ state })),
   ]) assert.doesNotMatch(h, /<button|<form/);
   assert.equal(safeImages([IMG, { mime: 'image/png', b64: '"><script>' }]).complete, false);
+});
+
+const MAIL = {
+  from_account: 'estate', from: 'sender@example.com', to: ['to@example.com', 'two@example.com'], cc: ['cc@example.com'], bcc: ['bcc@example.com'], subject: 'Re: <件名>',
+  in_reply_to: '<o@example.com>', references: [], thread_id: null, triage_id: 't', trial: false,
+  attachments: [{ name: '<資料>.pdf', mime: 'application/pdf', size: 2048, sha256: 'c'.repeat(64), source: 'drive', ref: 'abc_-1' }],
+};
+test('ページ: メールは、送る時に使う欄（差出人・宛先・控え・件名・添付・版・印）を全部出し、印を付けて押す', () => {
+  const h = page({ channel: 'mail', mail: MAIL, version: 2, content_hash: 'd'.repeat(64), destination: '別の表示' });
+  for (const x of ['sender@example.com（estate）', 'to@example.com', 'two@example.com', 'cc@example.com', 'bcc@example.com', 'Re: &lt;件名&gt;', '&lt;資料&gt;.pdf', '2KB', 'v2', 'd'.repeat(16)]) assert.ok(h.includes(x), x);
+  assert.ok(h.includes(`name="h" value="${'d'.repeat(64)}"`));
+  assert.ok(h.includes('https://drive.google.com/file/d/abc_-1/view'));
+  assert.ok(!h.includes('別の表示') && !h.includes('試しです'));
+  assert.match(page({ channel: 'mail', mail: { ...MAIL, trial: true } }), /試しです/);
+});
+
+test('ページ: 古い版は押せず、最新の版への入口を出す。送った後は証拠の id を出す', () => {
+  const h = page({ state: 'superseded', mail: MAIL, version: 1 }, { latestUrl: '/send-approval/x?s=1' });
+  assert.doesNotMatch(h, /<button|<form/);
+  assert.match(h, /古くなりました/);
+  assert.match(h, /最新の版を開く/);
+  assert.match(page({ state: 'sent', mail: MAIL, evidence: { gmail_message_id: 'gid1' } }), /gid1/);
+  assert.match(flashText('superseded'), /新しい版/);
+  assert.match(flashText('stale'), /もう一度見て/);
+});
+
+test('URL: Python 側と同じ。専用の鍵が無い・期限切れなら空', () => {
+  const exp = new Date(NOW + 72 * 3600_000).toISOString();
+  assert.equal(approvalUrl('https://x.example', ID, exp, NOW, env), `https://x.example/send-approval/${ID}?s=adf0959159.1796169600`);
+  assert.equal(approvalUrl('', ID, exp, NOW, { PROPERTY_GATE_ACTION_TOKEN: 'g' }), '');
+  assert.equal(approvalUrl('', ID, exp, NOW + 73 * 3600_000, env), '');
 });
 
 test('ページ: 押しただけでは「送りました」と出さない', () => {
@@ -84,6 +115,7 @@ before(async () => {
   await db.exec(mig('20261107_owner_decisions.sql').split('create or replace function')[0]);
   await db.exec(mig('20261108_owner_decisions_idem_key.sql'));
   for (let i = 0; i < 2; i++) await db.exec(mig('20270102_send_approvals.sql'));
+  await db.exec(mig('20270110_send_approvals_versions.sql')); // アイテム835: 版・機械欄を足しても、ここの守りは同じ
 });
 beforeEach(async () => {
   await db.exec('truncate public.send_approvals, public.owner_decisions');

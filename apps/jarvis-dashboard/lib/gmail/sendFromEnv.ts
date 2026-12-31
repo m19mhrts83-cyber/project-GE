@@ -15,6 +15,7 @@ import { buildMimeMessage, type MailAttachment } from "@/lib/materialFileSearch"
 import { SENDER_KEYS, duplicateOf } from "@/lib/gmail/senderAccounts";
 
 import { archiveBcc, assertDraftArchiveBcc } from "@/lib/gmail/archiveBcc";
+import { SendUncertainError, refusedByGmail } from "@/lib/gmail/sendUncertain";
 
 class SenderMismatchError extends Error {}
 
@@ -93,6 +94,8 @@ export async function sendGmailViaEnv(opts: {
   reminderDraft?: { id: string; sha256: string; messageIds: string[] };
   /** 添付ファイル（資料依頼への返信など） */
   attachments?: MailAttachment[];
+  /** 送る権利の id（X-Send-Approval の見出しに入れる） */
+  mark?: string;
   /** triage_items.account。未指定時は estate → m19m → admin の順 */
   account?: string | null;
 }): Promise<{ id: string; threadId?: string; from: string; account: string }> {
@@ -145,6 +148,7 @@ export async function sendGmailViaEnv(opts: {
         subject: opts.subject,
         body: opts.body,
         attachments: opts.attachments,
+        mark: opts.mark,
       });
       const raw = Buffer.from(mime, "utf8")
         .toString("base64")
@@ -156,24 +160,25 @@ export async function sendGmailViaEnv(opts: {
       // threadId は同一アカウントのメールボックスのものだけ有効
       if (opts.threadId) body.threadId = opts.threadId;
 
-      const sent = await gmail.users.messages.send({
-        userId: "me",
-        requestBody: body,
+      const sent = await gmail.users.messages.send({ userId: "me", requestBody: body }).catch((e: unknown) => {
+        throw refusedByGmail(e) ? e : new SendUncertainError();
       });
+      if (!sent.data.id) throw new SendUncertainError();
 
       return {
-        id: String(sent.data.id || ""),
+        id: sent.data.id,
         threadId: sent.data.threadId || undefined,
         from,
         account,
       };
     } catch (e) {
       lastErr = e;
-      // preferred 指定時はフォールバックしない（誤アカウント送信防止）
-      if (preferred) break;
+      // preferred 指定時はフォールバックしない（誤アカウント送信防止）。送れたか分からない時も、別の名義で送り直さない
+      if (preferred || e instanceof SendUncertainError) break;
     }
   }
 
+  if (lastErr instanceof SendUncertainError) throw lastErr;
   const used = preferred || candidates[0] || "estate";
   throw new Error(friendlySendError(lastErr, used));
 }
