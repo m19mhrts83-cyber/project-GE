@@ -143,7 +143,7 @@ test("status line never claims a save that is not confirmed", () => {
   assert.equal(at({}, 30).retry_after_seconds, 20);
   assert.equal(at({}, 120).state, "not_saved");
   assert.match(at({}, 120).line, /まだ保存されていません/);
-  assert.match(at({ save_error: "different_note_exists" }, 30).line, /まだ保存されていません（同じ日に/);
+  assert.match(at({ save_error: "different_note_exists" }, 30).line, /まだ保存されていません（保存した後に/);
   const saved = { status: "delivered", readback_ok: true, drive_status: "pending" };
   assert.equal(at(saved, 30).state, "saved_drive_waiting");
   assert.match(at(saved, 300).line, /Mac 保存 OK → Drive はまだ上がっていません/);

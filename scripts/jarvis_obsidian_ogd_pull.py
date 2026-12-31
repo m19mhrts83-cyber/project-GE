@@ -12,6 +12,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -104,6 +106,39 @@ def download_bytes(session: requests.Session, file_id: str) -> bytes:
     return r.content
 
 
+JOURNAL_NOTE = re.compile(r"^01_Journaling/★Journal/(\d{4}-\d{2})/(\d{4}-\d{2}-\d{2})(?:_[2-9])?\.md$")
+REVIEW_ID = re.compile(rb'^review_id: "?([0-9a-f-]{36})"?', re.M)
+
+
+def keep_review_aside(vault: Path, path: str, incoming: bytes) -> str | None:
+    """Keep both notes when the iPhone wrote its own note over a saved review for the same day.
+
+    The Mac copy (with review_id) goes to the next free YYYY-MM-DD_N.md before Drive's version replaces it.
+    The review worker then uploads the new file. Returns the new vault path, or None when nothing is at risk.
+    """
+    m = JOURNAL_NOTE.match(path)
+    if not m:
+        return None
+    current = (vault / path).read_bytes()
+    found = REVIEW_ID.search(current)
+    if not found or found.group(1) in incoming:
+        return None
+    for n in range(2, 10):
+        rel = f"01_Journaling/★Journal/{m[1]}/{m[2]}_{n}.md"
+        target = vault / rel
+        if target.exists() and target.read_bytes() == current:
+            return rel
+        try:
+            with target.open("xb") as f:
+                f.write(current)
+                f.flush()
+                os.fsync(f.fileno())
+            return rel
+        except FileExistsError:
+            continue
+    raise SystemExit(f"too many different notes for {m[2]}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
@@ -155,6 +190,10 @@ def main() -> int:
             pulled += 1
             continue
         data = download_bytes(session, f["id"])
+        if local.is_file():
+            kept = keep_review_aside(VAULT, path, data)
+            if kept:
+                print(f"kept    {kept}")
         local.parent.mkdir(parents=True, exist_ok=True)
         local.write_bytes(data)
         mapping[f["id"]] = path

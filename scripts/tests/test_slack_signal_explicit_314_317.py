@@ -65,7 +65,7 @@ class Test314(unittest.TestCase):
                     "_run": "", "collect_commits": {"count": 1}, "collect_gha": {},
                     "collect_tests": {}, "collect_workflow_deps": [], "collect_launchd_logs": [],
                     "build_flags": flags.copy(), "activity_lines": ["・🔴 715: 失敗 2/2 回"],
-                    "cursor_fetch_flag": None, "render_md": "facts",
+                    "cursor_fetch_flag": None, "stray_journal_flag": None, "render_md": "facts",
                 }.items():
                     fn = stack.enter_context(mock.patch.object(wr, name, return_value=result))
                     if name == "collect_launchd_logs" and launch_error:

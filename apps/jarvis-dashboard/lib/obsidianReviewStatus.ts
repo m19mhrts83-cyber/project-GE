@@ -33,7 +33,8 @@ export const REVIEW_STATUS_COLUMNS =
 export const SAVE_DEADLINE_MS = 2 * 60 * 1000;
 
 const SAVE_ERRORS: Record<string, string> = {
-  different_note_exists: "同じ日に中身の違うノートがあります。両方残すかを松野さんに確認してください",
+  different_note_exists: "保存した後に中身が変わったか、同じ日のノートが多すぎます。Mac のノートを確認してください",
+  drive_check_failed: "同じ日のノートが Drive にあるか確かめられず、保存を待っています",
   readback_mismatch: "保存したノートの中身が受付と違います",
   save_failed: "Mac での保存に失敗しています",
 };

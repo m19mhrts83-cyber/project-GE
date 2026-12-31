@@ -33,23 +33,55 @@ class MonthlyJournalTest(unittest.TestCase):
         self.assertEqual(inbox.write_review({**self.item, "review_date": "2026-12-01"}),
                          ["01_Journaling/★Journal/2026-12/2026-12-01.md"])
 
-    def test_retry_is_safe_and_different_content_never_overwrites(self):
+    def test_same_review_edited_after_saving_is_neither_overwritten_nor_copied(self):
         path = self.vault / inbox.write_review(self.item)[0]
         original = path.read_bytes()
         inbox.write_review(self.item)
         with self.assertRaises(inbox.InboxError):
             inbox.write_review({**self.item, "tactical_review": "別の内容"})
         self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(len(list(path.parent.iterdir())), 1)
 
-    def test_second_note_for_same_day_only_when_allowed_and_retry_is_idempotent(self):
-        first = inbox.write_review(self.item, allow_second_note=True)
-        other = {**self.item, "review_id": "9b6a6b45-9a30-4cc7-b7cf-9110c14f8e64", "tactical_review": "別の版"}
-        with self.assertRaises(inbox.InboxError):
-            inbox.write_review(other)
-        second = inbox.write_review(other, allow_second_note=True)
+    def test_iphone_note_and_two_reviews_for_same_day_are_all_kept(self):
+        day = self.vault / "01_Journaling/★Journal/2026-11"
+        day.mkdir(parents=True)
+        (day / "2026-11-12.md").write_text("iPhone で書いた")
+        second = inbox.write_review(self.item)
         self.assertEqual(second, ["01_Journaling/★Journal/2026-11/2026-11-12_2.md"])
-        self.assertEqual(inbox.write_review(other, allow_second_note=True), second)
-        self.assertEqual(inbox.write_review(self.item, allow_second_note=True), first)
+        other = {**self.item, "review_id": "9b6a6b45-9a30-4cc7-b7cf-9110c14f8e64", "tactical_review": "別の版"}
+        third = inbox.write_review(other)
+        self.assertEqual(third, ["01_Journaling/★Journal/2026-11/2026-11-12_3.md"])
+        self.assertEqual((inbox.write_review(self.item), inbox.write_review(other)), (second, third))
+        self.assertEqual((day / "2026-11-12.md").read_text(), "iPhone で書いた")
+
+    def test_drive_is_checked_before_saving_and_failure_holds_the_review(self):
+        def main(stdout):
+            posts = []
+
+            def api(url, key, **kwargs):
+                if kwargs.get("method", "GET") == "GET":
+                    return {"items": [self.item]}
+                posts.append(kwargs["payload"])
+                return {"ok": True}
+
+            def run(cmd, **kwargs):
+                if "--prefix" in cmd:
+                    self.assertEqual(cmd[-1], "01_Journaling/★Journal/2026-11/2026-11-12")
+                    return inbox.subprocess.CompletedProcess(cmd, 1, stdout, "")
+                return inbox.subprocess.CompletedProcess(cmd, 0, "", "")
+
+            with patch.dict(os.environ, {"OBSIDIAN_REVIEW_POLL_KEY": "poll"}), \
+                 patch.object(sys, "argv", ["inbox"]), patch.object(inbox, "api_request", side_effect=api), \
+                 patch.object(inbox.subprocess, "run", side_effect=run), patch.object(inbox.time, "sleep"), \
+                 patch.object(inbox, "OGD_STAMP", self.vault / "stamp"):
+                inbox.main()
+            return posts
+
+        note = self.vault / "01_Journaling/★Journal/2026-11/2026-11-12.md"
+        self.assertEqual([p.get("save_error") for p in main("")], ["drive_check_failed"])
+        self.assertFalse(note.exists())
+        self.assertIn("saved_paths", main("pulled=0 unchanged=0 conflicts=1 listed=1\n")[0])
+        self.assertTrue(note.exists())
 
     def test_symlink_parent_rejected_without_creating_outside_directory(self):
         outside = self.vault / "outside"
@@ -124,7 +156,7 @@ class MonthlyJournalTest(unittest.TestCase):
             self.assertTrue(inbox.push_monthly_notes_to_ogd(force=False))
             self.assertTrue(inbox.push_monthly_notes_to_ogd(force=False))
             self.assertTrue(inbox.push_monthly_notes_to_ogd(force=True))
-        self.assertEqual(runs, [["01_Journaling/★Journal/2026-11/2026-11-12.md"]] * 2)
+        self.assertEqual(runs, [["--create-only", "01_Journaling/★Journal/2026-11/2026-11-12.md"]] * 2)
 
 
 if __name__ == "__main__":

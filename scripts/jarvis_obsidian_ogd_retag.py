@@ -235,6 +235,8 @@ def _local_md5(path: Path) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--create-only", action="store_true",
+                        help="never overwrite a different Drive copy (prints 'conflict' and exits 3)")
     parser.add_argument(
         "paths",
         nargs="*",
@@ -255,6 +257,7 @@ def main() -> int:
     created: dict[str, str] = {}
     updated: dict[str, str] = {}
     already = 0
+    conflicts = 0
     missing_local = []
 
     for path in want:
@@ -268,6 +271,10 @@ def main() -> int:
             if drive_md5 and drive_md5 == _local_md5(local):
                 print(f"ok      {path}")
                 already += 1
+                continue
+            if args.create_only:
+                print(f"conflict {path}")
+                conflicts += 1
                 continue
             print(f"{'would-up' if args.dry_run else 'update '} {path}")
             if args.dry_run:
@@ -301,7 +308,9 @@ def main() -> int:
     )
     for m in missing_local:
         print(f"missing {m}")
-    return 0 if not missing_local else 2
+    if missing_local:
+        return 2
+    return 3 if conflicts else 0
 
 
 if __name__ == "__main__":

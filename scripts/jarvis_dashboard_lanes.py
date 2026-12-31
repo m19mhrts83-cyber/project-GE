@@ -27,6 +27,7 @@ YAML_PATH = REPO / "config" / "dashboard_lanes.yaml"
 OUT_PATH = REPO / ".jarvis_state" / "dashboard_cards.json"
 
 HEADING_RE = re.compile(r"^###\s+(.+)$")
+JOURNAL_NAME_RE = re.compile(r"^20\d\d-\d\d-\d\d(?:_[2-9])?\.md$")
 CHECK_RE = re.compile(r"^- \[( |x|X)\]\s+(.+)$")
 
 
@@ -100,7 +101,9 @@ def parse_checklist(path: Path) -> list[dict[str, str]]:
 def parse_journal_dir(path: Path, take: int) -> list[dict[str, str]]:
     if not path.is_dir():
         return []
-    files = sorted(path.glob("2026-*.md"), reverse=True)[:take]
+    # 月フォルダ（YYYY-MM/YYYY-MM-DD.md）と直下の両方。新しい日から
+    files = sorted((f for f in path.rglob("20??-??-??*.md") if JOURNAL_NAME_RE.match(f.name)),
+                   key=lambda f: f.name, reverse=True)[:take]
     out = []
     for f in files:
         text = f.read_text(encoding="utf-8", errors="ignore")

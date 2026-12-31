@@ -24,7 +24,7 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[1]
 YAML_PATH = ROOT / "config" / "dashboard_lanes.yaml"
 ENV_PATH = ROOT / ".env.jarvis_private"
-DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.md$")
+DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:_[2-9])?\.md$")  # _2 = 同じ日の2つ目
 
 KEYWORD_RE = re.compile(
     r"神大家|神尾屋|WeStudy|グルコン|物件|融資|空室|戸建|アパート|"
@@ -137,6 +137,16 @@ def extract_kamiooya_excerpt(text: str, max_chars: int = 2400) -> tuple[str, lis
     return excerpt, find_keywords(excerpt) or keywords
 
 
+def longest_per_day(rows: list[dict]) -> list[dict]:
+    """同じ日のノートが2つ（YYYY-MM-DD_2.md）ある時は、抜粋の長い方だけ残す。"""
+    best: dict[str, dict] = {}
+    for r in rows:
+        cur = best.get(r["recorded_at"])
+        if cur is None or r["char_count"] > cur["char_count"]:
+            best[r["recorded_at"]] = r
+    return [best[k] for k in sorted(best)]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Glucon Journal sync (神大家関連)")
     ap.add_argument("--days", type=int, default=90)
@@ -161,7 +171,7 @@ def main() -> int:
 
     cutoff = date.today() - timedelta(days=max(1, args.days))
     rows: list[dict] = []
-    for path in sorted(jdir.rglob("????-??-??.md")):
+    for path in sorted(jdir.rglob("????-??-??*.md")):
         m = DATE_RE.match(path.name)
         if not m:
             continue
@@ -182,6 +192,7 @@ def main() -> int:
             }
         )
 
+    rows = longest_per_day(rows)
     print(f"# glucon journal sync: dir={jdir} hits={len(rows)} days={args.days}")
     if args.dry_run:
         for r in rows[:8]:
