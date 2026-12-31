@@ -9,6 +9,8 @@ import * as archive from '../lib/gmail/archiveBcc.ts';
 import * as blocked from '../lib/gmail/blockedRecipient.ts';
 import * as senders from '../lib/gmail/senderAccounts.ts';
 import * as mailbox from '../lib/mailbox.ts';
+import * as uncertain from '../lib/gmail/sendUncertain.ts';
+import { buildMimeMessage } from '../lib/materialFileSearch.ts';
 import * as sendApproval from '../lib/sendApproval.ts';
 
 const KEY = 'SEND_APPROVAL_ACTION_TOKEN';
@@ -23,7 +25,7 @@ function load(file, modules) {
 }
 const m = load('lib/sendApprovalMail.ts', {
   crypto, '@/lib/gmail/archiveBcc': archive, '@/lib/gmail/blockedRecipient': blocked,
-  '@/lib/gmail/clientFromEnv': {}, '@/lib/gmail/senderAccounts': senders, '@/lib/mailbox': mailbox, '@/lib/sendApproval': sendApproval,
+  '@/lib/gmail/clientFromEnv': {}, '@/lib/gmail/sendUncertain': uncertain, '@/lib/gmail/senderAccounts': senders, '@/lib/mailbox': mailbox, '@/lib/sendApproval': sendApproval,
 });
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
@@ -137,15 +139,88 @@ test('作らない場合: 理由を返し、行は増えない', async () => {
   } finally { process.env[KEY] = 'sa-key'; }
 });
 
-test('その場で送る前: 待ちは取り消す。押された後・送っている間・不明・読めない時は止める', async () => {
-  const a = (state) => ({ id: 'a', version: 1, state, mail: { triage_id: 'triage-1' } });
-  assert.equal(await m.releaseForDirectSend(fakeDb(), 'triage-1'), '');
-  const db = fakeDb({ send_approvals: [a('waiting')] });
-  assert.equal(await m.releaseForDirectSend(db, 'triage-1'), '');
-  assert.equal(db.send_approvals[0].state, 'cancelled');
-  for (const s of ['pressed', 'sending', 'unknown']) assert.match(await m.releaseForDirectSend(fakeDb({ send_approvals: [a(s)] }), 'triage-1'), /送っていません/);
-  assert.equal(await m.releaseForDirectSend(fakeDb({ send_approvals: [a('pressed')] }), 'other'), '');
-  assert.match(await m.releaseForDirectSend(fakeDb({}, { readError: 'x' }), 'triage-1'), /確かめられない/);
+/** 送る権利の DB 関数の代わり（本物の決まりは sendRights.test.mjs） */
+const rights = (take = { ok: true }, { takeError, finishError } = {}) => {
+  const calls = [];
+  return {
+    calls,
+    rpc: async (name, a) => {
+      calls.push([name, plain(a)]);
+      if (name === 'send_right_take') return takeError ? { data: null, error: { message: 'x' } } : { data: take, error: null };
+      return { data: true, error: finishError ? { message: 'x' } : null };
+    },
+    closed: () => calls.filter(([n]) => n === 'send_right_finish').map(([, a]) => a.p_state),
+  };
+};
+const direct = (db, { r = row(), send, d = {} } = {}) => {
+  const marks = [];
+  const go = m.sendDirectOnce(db, r, {
+    to: 'partner@example.net', account: 'estate', via: 'loopware_desk',
+    send: async (mark) => { marks.push(mark); return send ? send() : { id: 'g9', threadId: 't', from: 'estate@example.com', account: 'estate' }; },
+  }, { client: gmail(), own: () => true, ...d });
+  return go.then((x) => ({ ...x, marks }), (e) => ({ thrown: e.message, marks }));
+};
+
+test('直接の送信: 元の Message-ID で権利を取り、同じ id を見出しに渡し、結果で閉じる', async () => {
+  const db = rights();
+  const x = await direct(db);
+  assert.equal(x.ok, true);
+  const [take, finish] = db.calls;
+  assert.deepEqual([take[1].p_case_key, take[1].p_triage_id, take[1].p_account, take[1].p_via], ['mid:<o@example.com>', 'triage-1', 'estate', 'loopware_desk']);
+  assert.match(take[1].p_holder, /^sd-[0-9a-f]{16}$/);
+  assert.deepEqual(x.marks, [take[1].p_holder]);
+  assert.deepEqual([finish[1].p_holder, finish[1].p_state, finish[1].p_evidence.gmail_message_id], [take[1].p_holder, 'sent', 'g9']);
+  const noId = rights();
+  await direct(noId, { r: row({ gmail_message_id: null }) });
+  assert.equal(noId.calls[0][1].p_case_key, 'triage:triage-1');
+});
+
+test('直接の送信: 権利を取れない・確かめられない時は送らない', async () => {
+  for (const [take, re] of [
+    [{ ok: false, by: 'approval', state: 'pressed', version: 2 }, /v2 が「押された後/], [{ ok: false, by: 'approval', state: 'sent', version: 1 }, /もう送った後/],
+    [{ ok: false, by: 'direct', state: 'sent' }, /ほかの画面で「もう送った後/], [{ ok: false, by: 'direct', state: 'unknown' }, /確かめられていない/],
+  ]) {
+    const db = rights(take);
+    const x = await direct(db);
+    assert.deepEqual([x.ok, x.marks.length, db.closed().length], [false, 0, 0]);
+    assert.match(x.message, re);
+  }
+  const err = rights(undefined, { takeError: true });
+  assert.deepEqual([(await direct(err)).marks.length, err.closed()], [0, ['released']]);
+  for (const d of [{ own: () => false }, { client: () => { throw Error('x'); } }, { client: gmail({ headers: {} }) }]) {
+    const db = rights();
+    const x = await direct(db, { d });
+    assert.deepEqual([x.ok, x.marks.length, db.calls.length], [false, 0, 0]);
+    assert.match(x.message, /元のメールを確かめられない/);
+  }
+});
+
+test('直接の送信: 不明なら unknown で残す。はっきり断られた時だけ権利を戻す。記録に失敗しても送ったことは変わらない', async () => {
+  const u = rights();
+  const x = await direct(u, { send: () => { throw new uncertain.SendUncertainError(); } });
+  assert.deepEqual([x.ok, u.closed()], [false, ['unknown']]);
+  assert.match(x.message, /送り直さないで/);
+  const f = rights();
+  assert.equal((await direct(f, { send: () => { throw Error('宛先が正しくありません'); } })).thrown, '宛先が正しくありません');
+  assert.deepEqual(f.closed(), ['released']);
+  const b = rights(undefined, { finishError: true });
+  assert.equal((await direct(b)).ok, true);
+  assert.deepEqual(b.closed(), ['sent', 'sent', 'sent']);
+});
+
+test('断られたと言えるのは 4xx（408 を除く）だけ', () => {
+  for (const e of [{ response: { status: 400 } }, { status: 403 }, { code: 429 }, { code: '404' }]) assert.equal(uncertain.refusedByGmail(e), true);
+  for (const e of [{ response: { status: 500 } }, { status: 408 }, { code: 'ECONNRESET' }, Error('x'), null, undefined]) assert.equal(uncertain.refusedByGmail(e), false);
+});
+
+test('返信欄の状態: 版が無くても、直接の送信が途中・不明なら出す', async () => {
+  const db = (over) => fakeDb({ send_rights: [], ...over });
+  assert.equal(await m.liveApproval(db({}), 'triage-1', 'https://x.example'), null);
+  const v = await m.liveApproval(db({ send_approvals: [{ id: 'sa-0123456789abcdef', version: 2, state: 'waiting', expires_at: new Date(Date.now() + 9e5).toISOString(), mail: { triage_id: 'triage-1', from_account: 'm19m' } }] }), 'triage-1', 'https://x.example');
+  assert.deepEqual([v.version, v.state, v.account], [2, 'waiting', 'm19m']);
+  const r = await m.liveApproval(db({ send_rights: [{ triage_id: 'triage-1', state: 'unknown' }] }), 'triage-1', 'https://x.example');
+  assert.deepEqual([r.version, r.state, r.url], [0, 'unknown', '']);
+  assert.equal(await m.liveApproval(db({ send_rights: [{ triage_id: 'triage-1', state: 'sent' }] }), 'triage-1', 'https://x.example'), null);
 });
 
 test('証拠: 送信済みの印と宛先が合った時だけ verified。読めなくても id は残る', async () => {
@@ -176,7 +251,12 @@ test('片付け（applyMailActionSlack）: 承認の道で送った後は、Gmai
       '@/lib/mailbox': mailbox, '@/lib/gmail/senderAccounts': senders, 'next/cache': { revalidatePath() {} }, '@/lib/maDecisionBlocks': { editRatio: () => 0 },
       '@/lib/mailActionSkipMute': { resetMailSkipStreak: async () => {} }, '@/lib/mailTwin': { closePendingTwins: async () => [] },
       '@/lib/gmail/sendFromEnv': { sendGmailViaEnv: async () => (sends++, { id: 'direct', threadId: 't', from: 'f', account: 'estate' }) },
-      '@/lib/sendApprovalMail': { releaseForDirectSend: async () => stop, readSentEvidence: async (s, _t, via) => ({ gmail_message_id: s.id, account: s.account, verified: true, via }) },
+      '@/lib/gmail/sendUncertain': uncertain,
+      '@/lib/sendApprovalMail': { sendDirectOnce: async (_sb, _row, o) => {
+        if (stop) return { ok: false, message: stop };
+        const s = await o.send('sd-0123456789abcdef');
+        return { ok: true, sent: s, evidence: { gmail_message_id: s.id, account: s.account, verified: true, via: o.via } };
+      } },
     });
     return { db, act, sends: () => sends };
   };
@@ -192,4 +272,43 @@ test('片付け（applyMailActionSlack）: 承認の道で送った後は、Gmai
   const c = mk('止める理由');
   assert.equal((await c.act.applyMailActionSlack('triage-1', 'reply', { body: 'x' })).message, '止める理由');
   assert.deepEqual([c.sends(), c.db.triage_items[0].status], [0, 'pending']);
+});
+
+test('Gmail へ送る所（sendGmailViaEnv）: 見出しを付ける。返事を失ったら別の名義で送り直さず、不明として投げる', async () => {
+  const run = async (reply, account) => {
+    const seen = [];
+    const env = load('lib/gmail/sendFromEnv.ts', {
+      crypto, '@/lib/gmail/archiveBcc': archive, '@/lib/gmail/blockedRecipient': blocked, '@/lib/gmail/senderAccounts': senders, '@/lib/gmail/sendUncertain': uncertain,
+      '@/lib/materialFileSearch': { buildMimeMessage },
+      '@/lib/gmail/clientFromEnv': { hasOwnGmailToken: () => true, tokenEnvForAccount: () => 'X', gmailClientFromEnv: (a) => ({ ok: true, gmail: { users: {
+        getProfile: async () => ({ data: { emailAddress: `${a}@example.com` } }),
+        messages: { send: async (x) => { seen.push([a, Buffer.from(x.requestBody.raw, 'base64url').toString()]); return reply(); } },
+      } } }) },
+    });
+    const out = await env.sendGmailViaEnv({ to: 'partner@example.net', subject: 's', body: 'b', account, mark: 'sd-0123456789abcdef' }).then((x) => x.id, (e) => e);
+    return { seen, out };
+  };
+  const ok = await run(async () => ({ data: { id: 'g' } }), 'admin');
+  assert.equal(ok.out, 'g');
+  assert.match(ok.seen[0][1], /^X-Send-Approval: sd-0123456789abcdef\r?$/m);
+  for (const lost of [async () => { throw Object.assign(Error('socket hang up'), { code: 'ECONNRESET' }); }, async () => { throw { response: { status: 503 } }; }, async () => ({ data: {} })]) {
+    for (const account of ['estate', undefined]) {
+      const r = await run(lost, account);
+      assert.equal(r.seen.length, 1);
+      assert.ok(r.out instanceof uncertain.SendUncertainError);
+    }
+  }
+  const refused = await run(async () => { throw Object.assign(Error('bad'), { response: { status: 400 } }); }, 'estate');
+  assert.equal(refused.out instanceof uncertain.SendUncertainError, false);
+});
+
+test('返信を直接送る入り口は、どれも権利を取ってから送る', () => {
+  for (const f of ['lib/mailActionSlackAction.ts', 'app/actions/triage.ts', 'lib/vendorReplySlackAction.ts']) {
+    const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+    const sends = [...src.matchAll(/sendGmailViaEnv\(\{/g)];
+    assert.equal(sends.length, 1, f);
+    const before = src.slice(0, sends[0].index);
+    assert.ok(before.lastIndexOf('send: (mark) =>') > before.lastIndexOf('await sendDirectOnce('), f);
+    assert.match(before.slice(before.lastIndexOf('await sendDirectOnce(')), /send: \(mark\) =>\s*$/, f);
+  }
 });

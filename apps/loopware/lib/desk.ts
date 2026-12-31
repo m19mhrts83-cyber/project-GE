@@ -358,10 +358,10 @@ export type DraftResult = {
   /** senders のとき: 送信元ごとに送れるか（トークンの値は含まない）と既定（基本 estate） */
   senders?: { key: string; ok: boolean; email?: string; reason?: string; unverified?: boolean }[];
   defaultSender?: string;
-  /** approval のとき: 作った版と承認ページの URL。context のとき: 生きている版 */
+  /** approval のとき: 作った版と承認ページの URL。context のとき: 生きている版（version 0 は、直接の送信が途中か不明） */
   version?: number;
   url?: string;
-  approval?: { version: number; state: string; label: string; url: string } | null;
+  approval?: { version: number; state: string; label: string; url: string; account?: string } | null;
   /** gmail_draft のとき: 作った Gmail 下書きの ID と名義 */
   draftId?: string;
   from?: string;

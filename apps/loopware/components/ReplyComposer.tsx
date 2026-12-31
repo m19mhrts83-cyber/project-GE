@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSpeech } from "./useSpeech";
 import type { DeskCard } from "@/lib/deskCore";
+import { approvalNote } from "@/lib/approvalNote";
 import { defaultSender, mailboxLabel, senderOptions, type SenderCheck } from "@/lib/replySender";
 
 /**
@@ -53,7 +54,7 @@ type Res = {
   version?: number;
   url?: string;
 };
-type Approval = { version: number; label: string; url: string; key: string };
+type Approval = { version: number; state: string; url: string; key: string };
 type Op = "compose" | "proofread" | "revise";
 const OP_LABEL: Record<Op, string> = { compose: "下書き作成", proofread: "誤字脱字チェック", revise: "見直し" };
 
@@ -120,7 +121,14 @@ export default function ReplyComposer({
         if (!alive) return;
         setPast(Array.isArray(j?.past) ? j.past : []);
         setLog(j?.log && typeof j.log.tail === "string" ? j.log : null);
-        if (j?.approval?.url) setApproval({ ...j.approval, key: "" });
+        if (j?.approval?.state) {
+          setApproval({ ...j.approval, key: "" });
+          // 声で作った版の続きは、その版の差出人のまま直す
+          if (j.approval.account && !senderTouched.current) {
+            senderTouched.current = true;
+            setAccount(j.approval.account);
+          }
+        }
         if (j?.chatwork && Array.isArray(j.chatwork.rooms)) {
           setCwRooms(j.chatwork.rooms);
           setRoom(String(j.chatwork.guess || ""));
@@ -261,12 +269,14 @@ export default function ReplyComposer({
     const r = await call({ itemId: card.id, op: "approval", draft, to, account });
     setBusy("");
     if (r.ok && r.url && r.version) {
-      setApproval({ version: r.version, label: "承認待ち", url: r.url, key: `${account}\n${to}\n${draft}` });
+      setApproval({ version: r.version, state: "waiting", url: r.url, key: `${account}\n${to}\n${draft}` });
       setNote(`✅ ${r.message}`);
     } else {
       setNote(`❌ ${r.message || "版を作れませんでした"}（本文はそのままです・送っていません）`);
     }
   }, [busy, speech, card.id, draft, to, account]);
+  const approvalNow = approval ? approvalNote(approval) : null;
+  const locked = Boolean(approvalNow?.locked);
   const approvalCurrent = approval?.key === `${account}\n${to}\n${draft}`;
   const draftSaved = savedKey === `${account}\n${to}\n${draft}`;
 
@@ -276,7 +286,7 @@ export default function ReplyComposer({
   const senderOk = Boolean(sender?.usable);
   const inbox = mailboxLabel(card.account);
   const roomName = cwRooms.find((r) => r.id === room)?.name || "";
-  const canSend = hasDraft && (card.isChatwork ? Boolean(roomName) : senderOk);
+  const canSend = hasDraft && !locked && (card.isChatwork ? Boolean(roomName) : senderOk);
 
   return (
     <section className="reply" aria-label="返信">
@@ -433,14 +443,16 @@ export default function ReplyComposer({
       {approval ? (
         <div className="reply-confirm">
           <p>
-            <b>v{approval.version}</b>（{approval.label}）。まだ送っていません。
+            {approvalNow?.text}
             {approval.key && !approvalCurrent ? "この後の直しは入っていません。もう一度「この版で承認へ」を押すと次の版になります。" : ""}
           </p>
-          <div className="btn-row">
-            <a className="btn" href={approval.url} target="_blank" rel="noopener noreferrer">
-              承認画面を開く（v{approval.version}）
-            </a>
-          </div>
+          {approval.url ? (
+            <div className="btn-row">
+              <a className="btn" href={approval.url} target="_blank" rel="noopener noreferrer">
+                承認画面を開く（v{approval.version}）
+              </a>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -475,7 +487,7 @@ export default function ReplyComposer({
             )}
           </p>
           <div className="btn-row">
-            <button className="primary" onClick={() => void send()} disabled={Boolean(busy)}>
+            <button className="primary" onClick={() => void send()} disabled={Boolean(busy) || locked}>
               {busy === "send" ? "送信中…" : card.isChatwork ? "このルームに送る" : "この宛先で送る"}
             </button>
             <button onClick={() => setConfirm(false)} disabled={busy === "send"}>

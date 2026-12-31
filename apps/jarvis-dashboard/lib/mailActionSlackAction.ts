@@ -13,8 +13,9 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { createGmailDraftViaEnv, sendGmailViaEnv } from "@/lib/gmail/sendFromEnv";
 import { DEFAULT_SENDER, normalizeSender } from "@/lib/gmail/senderAccounts";
+import { SENT_BUT_NOT_SAVED } from "@/lib/gmail/sendUncertain";
 import type { SendEvidence } from "@/lib/sendApproval";
-import { readSentEvidence, releaseForDirectSend } from "@/lib/sendApprovalMail";
+import { sendDirectOnce } from "@/lib/sendApprovalMail";
 import { mailboxAccount, threadIdForSend } from "@/lib/mailbox";
 import { downloadMaterialFiles } from "@/lib/materialFiles";
 import type { MailAttachment, MaterialSource } from "@/lib/materialFileSearch";
@@ -1057,26 +1058,31 @@ export async function applyMailActionSlack(
     }
   }
 
-  if (!opts?.alreadySent) {
-    const stop = await releaseForDirectSend(sb, id);
-    if (stop) return { ok: false, message: stop };
-  }
-
   try {
     const done = opts?.alreadySent;
-    const sent = done
-      ? { id: done.gmail_message_id, threadId: done.gmail_thread_id, from: done.from || "", account: done.account }
-      : await sendGmailViaEnv({
+    const r = done
+      ? null
+      : await sendDirectOnce(sb, row, {
           to,
-          subject,
-          body,
-          attachments,
-          // threadId は受信したメールボックスのものなので、送信元を変えたら付けない
-          threadId: threadIdForSend(row, account),
           account,
+          via: source,
+          send: (mark) =>
+            sendGmailViaEnv({
+              to,
+              subject,
+              body,
+              attachments,
+              // threadId は受信したメールボックスのものなので、送信元を変えたら付けない
+              threadId: threadIdForSend(row, account),
+              account,
+              mark,
+            }),
         });
+    if (r && !r.ok) return { ok: false, message: r.message };
     // 送信済みを読み戻した証拠。承認の台帳の evidence と同じ形
-    payload.send_evidence = done || (await readSentEvidence(sent, to, source));
+    const evidence = (done || r?.evidence)!;
+    const sent = { id: evidence.gmail_message_id, threadId: evidence.gmail_thread_id, from: evidence.from || "", account: evidence.account };
+    payload.send_evidence = evidence;
     payload.sent_at = now;
     payload.gmail_sent_id = sent.id;
     payload.gmail_sent_thread_id = sent.threadId || row.gmail_thread_id;
@@ -1113,7 +1119,7 @@ export async function applyMailActionSlack(
         updated_at: now,
       })
       .eq("id", id);
-    if (error) return { ok: false, message: error.message };
+    if (error) return { ok: false, message: `${SENT_BUT_NOT_SAVED}（${error.message}）` };
     // 後回し（Todoist）から返信したらタスクも閉じる
     const todoistTaskId = String(payload.todoist_task_id || "");
     if (todoistTaskId && !payload.todoist_closed_at) {

@@ -1,7 +1,7 @@
 /**
  * 判断デスクと送信の承認をつなぐ（アイテム835）。
  *  - デスクの下書き → 承認の新しい版（「この版で承認へ」）
- *  - デスクからその場で送る前に、生きている承認の版を片付ける（二重に送らない）
+ *  - 承認ページを通らずに送る時も、同じ「送る権利」（send_rights）を1回だけ取ってから送る
  *  - 送信済みを読み戻した証拠の形をそろえる
  * 案件の鍵・返信の欄の作り方は Python 側（scripts/send_approval_mail.py の reply_parts）と同じにすること。
  */
@@ -11,6 +11,7 @@ import { archiveBcc } from "@/lib/gmail/archiveBcc";
 import { assertSendableRecipients } from "@/lib/gmail/blockedRecipient";
 import { gmailClientFromEnv, hasOwnGmailToken } from "@/lib/gmail/clientFromEnv";
 import { DEFAULT_SENDER, normalizeSender, type SenderStatus } from "@/lib/gmail/senderAccounts";
+import { SendUncertainError } from "@/lib/gmail/sendUncertain";
 import { mailboxAccount } from "@/lib/mailbox";
 import { approvalUrl, type MailFields, type SendEvidence } from "@/lib/sendApproval";
 
@@ -194,43 +195,102 @@ export async function createApprovalFromDesk(
   };
 }
 
-/** このデスクの行の、生きている版（返信欄に出す）。無ければ null */
-export async function liveApproval(sb: SupabaseClient, triageId: string, base: string) {
+export type LiveApproval = { version: number; state: string; label: string; url: string; account: string };
+
+/** このデスクの行の、生きている版（返信欄に出す）。版が無くても、直接の送信が途中・不明ならそれを出す（version 0） */
+export async function liveApproval(sb: SupabaseClient, triageId: string, base: string): Promise<LiveApproval | null> {
   const { data } = await sb
     .from("send_approvals")
-    .select("id,version,state,expires_at")
+    .select("id,version,state,expires_at,mail")
     .eq("mail->>triage_id", triageId)
     .in("state", LIVE)
     .limit(1)
     .maybeSingle();
-  if (!data) return null;
-  return {
-    version: Number(data.version),
-    state: String(data.state),
-    label: STATE_JA[String(data.state)] || "",
-    url: approvalUrl(base, String(data.id), String(data.expires_at)),
-  };
+  if (data) {
+    return {
+      version: Number(data.version),
+      state: String(data.state),
+      label: STATE_JA[String(data.state)] || "",
+      url: approvalUrl(base, String(data.id), String(data.expires_at)),
+      account: String((data.mail as MailFields | null)?.from_account || ""),
+    };
+  }
+  const { data: r } = await sb.from("send_rights").select("state").eq("triage_id", triageId).in("state", ["sending", "unknown"]).limit(1).maybeSingle();
+  return r ? { version: 0, state: String(r.state), label: STATE_JA[String(r.state)] || "", url: "", account: "" } : null;
+}
+
+type Sent = { id: string; threadId?: string; from: string; account: string };
+
+/** 元のメールの Message-ID → 案件の鍵。Gmail の id が無い行は、その行だけの鍵にする。決められない時は null（送らない） */
+async function directCaseKey(row: Row, client: typeof gmailClientFromEnv, own: typeof hasOwnGmailToken): Promise<string | null> {
+  if (!row.gmail_message_id) return `triage:${row.id}`;
+  try {
+    const box = mailboxAccount(row).toLowerCase();
+    const c = own(box) ? client(box) : null;
+    if (!c?.ok) return null;
+    const m = await c.gmail.users.messages.get({ userId: "me", id: row.gmail_message_id, format: "metadata", metadataHeaders: ["Message-ID"] });
+    return replyParts((n) => (m.data.payload?.headers || []).find((x) => x.name?.toLowerCase() === n)?.value || "")?.caseKey || null;
+  } catch {
+    return null;
+  }
 }
 
 /**
- * デスクからその場で送る前に呼ぶ。待ちの版は取り消す。押された後・送っている間・不明なら送らせない。
- * 読めない時も送らせない。返すのは止める理由（送ってよければ空）。
+ * 承認ページを通らずに、その場で返信を送る（デスク・メールの画面・業者返信）。
+ * 元のメールごとに1つの「送る権利」を DB で取ってから send を呼ぶ。取れない・確かめられない時は送らない。
+ * 送れたか分からない時は権利を unknown で残し、承認の道も含めて、決着するまで送れなくする。
+ * send が送る前に失敗した時は、権利を戻してその失敗を投げる。
  */
-export async function releaseForDirectSend(sb: SupabaseClient, triageId: string): Promise<string> {
-  const { data, error } = await sb.from("send_approvals").select("id,version,state").eq("mail->>triage_id", triageId).in("state", LIVE);
-  if (error) return "承認待ちの版があるか確かめられないため、送っていません。もう一度押してください";
-  for (const a of (data || []) as { id: string; version: number; state: string }[]) {
-    const blocked = `送信の承認の v${a.version} が「${STATE_JA[a.state] || a.state}」のため、ここからは送っていません`;
-    if (a.state !== "waiting") return blocked;
-    const { data: done, error: e } = await sb
-      .from("send_approvals")
-      .update({ state: "cancelled", result_note: "デスクからその場で送るため取り消しました", finished_at: new Date().toISOString(), images: [] })
-      .eq("id", a.id)
-      .eq("state", "waiting")
-      .select("id");
-    if (e || !done?.length) return "承認の版の状態が変わったため、送っていません。画面を開き直してください";
+export async function sendDirectOnce(
+  sb: SupabaseClient,
+  row: Row,
+  opts: { to: string; account: string; via: string; send: (mark: string) => Promise<Sent> },
+  deps: { client?: typeof gmailClientFromEnv; own?: typeof hasOwnGmailToken } = {},
+): Promise<{ ok: true; sent: Sent; evidence: SendEvidence } | { ok: false; message: string }> {
+  const client = deps.client ?? gmailClientFromEnv;
+  const no = (message: string) => ({ ok: false as const, message });
+  const key = await directCaseKey(row, client, deps.own ?? hasOwnGmailToken);
+  if (!key) return no("元のメールを確かめられないため、送っていません。少し待ってもう一度押してください");
+  const holder = `sd-${randomBytes(8).toString("hex")}`;
+  const { data, error } = await sb.rpc("send_right_take", {
+    p_case_key: key, p_holder: holder, p_via: opts.via, p_account: opts.account, p_triage_id: row.id,
+  });
+  const got = data as { ok?: boolean; by?: string; state?: string; version?: number } | null;
+  const close = async (state: string, evidence: SendEvidence | null, note: string) => {
+    for (let i = 0; i < 3; i++) {
+      const r = await sb.rpc("send_right_finish", { p_holder: holder, p_state: state, p_evidence: evidence, p_note: note });
+      if (!r.error) return;
+    }
+    // 閉じられなくても sending のまま残るので、もう一度は送れない
+    console.log(`[send-right] ${holder} ${state} の記録に失敗`);
+  };
+  if (error || !got) {
+    // 取れたのに返事だけ届かなかった時のために戻しておく（自分の holder の分だけ。まだ送っていない）
+    await close("released", null, "送っていません");
+    return no("ほかで送っていないか確かめられないため、送っていません。少し待ってもう一度押してください");
   }
-  return "";
+  if (!got.ok) {
+    const st = STATE_JA[String(got.state)] || String(got.state);
+    return no(
+      got.by === "approval"
+        ? `送信の承認の v${got.version} が「${st}」のため、ここからは送っていません`
+        : `このメールへの返信は、ほかの画面で「${st}」です。ここからは送っていません`,
+    );
+  }
+  let sent: Sent;
+  try {
+    sent = await opts.send(holder);
+  } catch (e) {
+    if (e instanceof SendUncertainError) {
+      await close("unknown", null, "Gmail の返事を受け取れませんでした");
+      return no(e.message);
+    }
+    await close("released", null, "送っていません");
+    throw e;
+  }
+  const evidence = await readSentEvidence(sent, opts.to, opts.via, client);
+  await close("sent", evidence, "");
+  return { ok: true, sent, evidence };
 }
 
 /** 送信済みを読み戻す。読めなくても投げない（送った事実は変わらないので、verified=false で id を残す） */

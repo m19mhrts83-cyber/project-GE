@@ -54,6 +54,9 @@ class FakeStore:
     def recent_stuck(self, after_iso):
         return []
 
+    def open_direct(self, after_iso=""):
+        return []
+
 
 def run(argv, store):
     o, e = io.StringIO(), io.StringIO()

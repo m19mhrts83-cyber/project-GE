@@ -161,12 +161,15 @@ export function buildMimeMessage(opts: {
   body: string;
   attachments?: MailAttachment[];
   boundary?: string;
+  /** 送る権利の id。送信済みの中から、この1回で送った物を決めるための見出し（アイテム835） */
+  mark?: string;
 }): string {
   const head = [
     `To: ${opts.to}`,
     ...(opts.cc ? [`Cc: ${opts.cc}`] : []),
     ...(opts.bcc ? [`Bcc: ${opts.bcc}`] : []),
     `Subject: ${b64Header(opts.subject)}`,
+    ...(opts.mark ? [`X-Send-Approval: ${opts.mark}`] : []),
     "MIME-Version: 1.0",
   ];
   const atts = opts.attachments || [];

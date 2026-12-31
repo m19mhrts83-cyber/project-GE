@@ -128,6 +128,7 @@ function gmailModule({ changedThread = false, changedDraft = false, missingArchi
   const m = load('gmail/sendFromEnv.ts', {
     crypto,
     '@/lib/gmail/archiveBcc': archive,
+    '@/lib/gmail/sendUncertain': load('gmail/sendUncertain.ts', {}),
     '@/lib/gmail/clientFromEnv': { hasOwnGmailToken: () => true, gmailClientFromEnv: () => ({ ok: true, gmail }) },
     '@/lib/gmail/blockedRecipient': { assertSendableRecipients: () => {} },
     '@/lib/materialFileSearch': { buildMimeMessage: () => { throw Error('must not compose'); } },

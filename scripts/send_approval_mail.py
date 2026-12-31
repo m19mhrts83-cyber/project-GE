@@ -34,6 +34,8 @@ from jarvis_mail_archive import apply_archive_bcc
 
 GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me/"
 DRIVE = "https://www.googleapis.com/drive/v3/files/"
+MARK = "X-Send-Approval"  # 送ったメールに、版の id を入れる見出し
+MAX_SCAN = 500
 TOKENS = {"estate": "token_estate.json", "admin": "token_livingsupport.json", "m19m": "token_m19m.json"}
 DRIVE_TOKEN = "token_drive_admin.json"
 MAX_ATTACH = 18 * 1024 * 1024  # Gmail の上限 25MB から、符号化で増える分を引く
@@ -156,15 +158,25 @@ class Mailbox:
     def headers(self, gmail_id: str) -> dict[str, Any]:
         m = self.get(
             f"messages/{urllib.parse.quote(gmail_id, safe='')}", format="metadata",
-            metadataHeaders=["Message-ID", "References", "In-Reply-To", "Subject", "From", "Reply-To", "To", "Cc"],
+            metadataHeaders=["Message-ID", "References", "In-Reply-To", "Subject", "From", "Reply-To", "To", "Cc", MARK],
         )
         h: dict[str, str] = {}
         for x in (m.get("payload") or {}).get("headers") or []:
             h.setdefault(str(x.get("name") or "").lower(), str(x.get("value") or ""))
         return {"id": m.get("id"), "threadId": m.get("threadId"), "labels": m.get("labelIds") or [], "at": int(m.get("internalDate") or 0), "h": h}
 
-    def search(self, q: str, limit: int = 20) -> list[str]:
-        return [str(m["id"]) for m in self.get("messages", q=q, maxResults=limit).get("messages") or []]
+    def search(self, q: str) -> list[str]:
+        """全部のページをたどる。多すぎてたどり切れない時は、途中までの結果を返さずに止める。"""
+        out: list[str] = []
+        page: dict[str, Any] = {}
+        while True:
+            r = self.get("messages", q=q, maxResults=100, **page)
+            out += [str(m["id"]) for m in r.get("messages") or []]
+            if not r.get("nextPageToken"):
+                return out
+            if len(out) >= MAX_SCAN:
+                raise MailUnreadable(f"{self.account} の送信済みが多く、全部は確かめられません（{MAX_SCAN}通まで）")
+            page = {"pageToken": r["nextPageToken"]}
 
     def raw(self, gmail_id: str) -> tuple[dict[str, Any], bytes]:
         m = self.get(f"messages/{urllib.parse.quote(gmail_id, safe='')}", format="raw")
@@ -249,7 +261,7 @@ def find_original(box: Mailbox, ref: str) -> dict[str, Any]:
     """返信先の元メール。ref は Gmail の id か Message-ID。"""
     ref = ref.strip()
     if "@" in ref:
-        ids = box.search(f"rfc822msgid:{ref.strip('<>')}", 3)
+        ids = box.search(f"rfc822msgid:{ref.strip('<>')}")
         if len(ids) != 1:
             raise MailStop(f"元のメールを1通に決められません（{box.account} に {len(ids)} 通）")
         ref = ids[0]
@@ -266,7 +278,7 @@ def reply_parts(o: Mapping[str, Any], sender: Mailbox, same_box: bool) -> dict[s
     refs = [r for r in re.findall(r"<[^<>\s]+>", h.get("references") or h.get("in-reply-to") or "") if r != mid]
     thread = o["threadId"] if same_box else None
     if not same_box:
-        ids = sender.search(f"rfc822msgid:{mid.strip('<>')}", 2)
+        ids = sender.search(f"rfc822msgid:{mid.strip('<>')}")
         thread = sender.headers(ids[0])["threadId"] if len(ids) == 1 else None
     return {
         "case_key": f"mid:{mid}",
@@ -330,6 +342,7 @@ def build_mime(row: Mapping[str, Any], files: list[tuple[dict[str, Any], bytes]]
         msg["Cc"] = ", ".join(m["cc"])
     if m["bcc"]:
         msg["Bcc"] = ", ".join(m["bcc"])
+    msg[MARK] = row["id"]
     msg["Subject"] = m["subject"] if m["subject"].isascii() else Header(m["subject"], "utf-8")
     if m["in_reply_to"]:
         msg["In-Reply-To"] = m["in_reply_to"]
@@ -345,10 +358,12 @@ def mismatch(row: Mapping[str, Any], raw: bytes) -> str:
     """送信済みの中身が版と違う所。同じなら空。"""
     m = row["mail"]
     msg = message_from_bytes(raw, policy=policy.default)
-    for name in ("from", "to", "cc"):
+    if str(msg.get(MARK) or "").strip() != row["id"]:
+        return "版の印の見出し"
+    for name, ja in (("from", "差出人"), ("to", "宛先"), ("cc", "Cc"), ("bcc", "Bcc")):
         want = [m["from"]] if name == "from" else m[name]
         if sorted(addresses([str(v) for v in msg.get_all(name, [])])) != sorted(want):
-            return {"from": "差出人", "to": "宛先", "cc": "Cc"}[name]
+            return ja
     if " ".join(str(msg.get("subject") or "").split()) != " ".join(m["subject"].split()):
         return "件名"
     if "".join(str(msg.get("in-reply-to") or "").split()) != (m["in_reply_to"] or ""):
@@ -356,8 +371,8 @@ def mismatch(row: Mapping[str, Any], raw: bytes) -> str:
     part = msg.get_body(preferencelist=("plain",))
     if part is None or _text(part.get_content()) != _text(row["body"]):
         return "本文"
-    got = sorted(hashlib.sha256(p.get_payload(decode=True) or b"").hexdigest() for p in msg.iter_attachments())
-    if got != sorted(a["sha256"] for a in m["attachments"]):
+    got = sorted((p.get_filename() or "", p.get_content_type(), hashlib.sha256(p.get_payload(decode=True) or b"").hexdigest()) for p in msg.iter_attachments())
+    if got != sorted((a["name"], a["mime"].lower(), a["sha256"]) for a in m["attachments"]):
         return "添付"
     return ""
 
@@ -379,38 +394,48 @@ def read_back(box: Mailbox, row: Mapping[str, Any], gmail_id: str) -> tuple[dict
 
 
 def sent_elsewhere(row: Mapping[str, Any], since: datetime, box_of: Boxes) -> str:
-    """この案件の最初の版より後に、別の経路で返信が出ていれば、その箱の名前。"""
+    """この案件の最初の版より後に、別の経路で返信が出ていれば、その箱の名前。
+
+    3つの箱の、その間の送信済みを全部見る。全部は見られない時は MailUnreadable（送らない）。
+    """
     m = row["mail"]
+    irt = m["in_reply_to"]
     subject = " ".join(m["subject"].split()).lower()
-    since_ms = int(since.timestamp() * 1000)
+    people = {*m["to"], *m["cc"]}
+    start = int(since.timestamp()) - 60
     for account in TOKENS:
         box = box_of(account)
-        for mid in box.search(f"in:sent after:{int(since.timestamp())} to:{m['to'][0]}"):
-            x = box.headers(mid)
-            if "SENT" not in x["labels"] or x["at"] < since_ms:
+        threads = {box.headers(x)["threadId"] for x in box.search(f"rfc822msgid:{irt.strip('<>')}")} if irt else set()
+        for gid in box.search(f"in:sent after:{start}"):
+            x = box.headers(gid)
+            h = x["h"]
+            if "SENT" not in x["labels"] or x["at"] < start * 1000 or (irt and h.get("message-id", "").strip() == irt):
                 continue
-            if " ".join(x["h"].get("subject", "").split()).lower() != subject:
-                continue
-            # 同じ件名でも、別のメールへの返信なら別の案件
-            irt = x["h"].get("in-reply-to", "").strip()
-            if irt and irt != (m["in_reply_to"] or ""):
-                continue
-            return account
+            answers = re.findall(r"<[^<>\s]+>", h.get("in-reply-to") or h.get("references") or "")
+            if irt and irt in answers:
+                return account  # 件名や宛先を変えていても、同じメールへの返信
+            if h.get("in-reply-to", "").strip():
+                continue  # 別のメールへの返信
+            # 返信先の見出しが無い物（デスクの直接の送信など）は、スレッドか、件名と相手で見る
+            if x["threadId"] in threads:
+                return account
+            if " ".join(h.get("subject", "").split()).lower() == subject and people & set(addresses([h.get("to", ""), h.get("cc", "")])):
+                return account
     return ""
 
 
-def find_sent(box: Mailbox, row: Mapping[str, Any], *, tries: int = 1, wait: float = 5, sleep: Callable[[float], None] = time.sleep) -> str:
-    """送れたか分からない時に、取った後に出た送信済みから、中身が版と全部同じ物を探す。無ければ空。
+def find_sent(box: Mailbox, mark: str, since: datetime, *, tries: int = 1, wait: float = 5, sleep: Callable[[float], None] = time.sleep) -> str:
+    """送れたか分からない時に、送信済みから、この1回で送った物を探す。無ければ空。
 
-    こちらで付けた Message-ID は Gmail が付け直す（2026-12-31 に実物で確認）ので、手掛かりに使えない。
+    版（か直接の送信）の id を X-Send-Approval の見出しに入れて送り、送信済みでも残ることを実物で確かめた（2026-12-31）。
+    同じ文の別のメールには付いていないので、取り違えない。時刻は探す範囲を絞るためだけに使う。
     """
-    since = int(parse_ts(row["claimed_at"]).timestamp())
     for i in range(tries):
         if i:
             sleep(wait)
-        for gid in box.search(f"in:sent after:{since - 60} to:{row['mail']['to'][0]}"):
-            meta, raw = box.raw(gid)
-            if int(meta.get("internalDate") or 0) >= (since - 60) * 1000 and not mismatch(row, raw):
+        for gid in box.search(f"in:sent after:{int(since.timestamp()) - 60}"):
+            x = box.headers(gid)
+            if "SENT" in x["labels"] and x["h"].get(MARK.lower(), "").strip() == mark:
                 return gid
     return ""
 
