@@ -1,7 +1,7 @@
 "use client";
 import { jsonResponse } from "@/lib/lenderResponse";
 import { useState } from "react";
-import { APPROACH_LABEL, sortLenders, sourceGroups, relationshipLabel, type Lender, type LoanInfo, type LenderIntel } from "@/lib/lenderTimeline";
+import { APPROACH_LABEL, sortLenders, sourceGroups, relationshipLabel, RELATIONSHIP_DEFINITION, type Lender, type LoanInfo, type LenderIntel } from "@/lib/lenderTimeline";
 import { LOAN_CHANNELS, LOAN_PURPOSES, LOAN_STATUSES, type LoanConsult } from "@/lib/reLoanConsults";
 const REGION_LABEL: Record<string, string> = { tokai: "東海", aichi: "愛知", gifu: "岐阜", mie: "三重", shizuoka: "静岡", sendai: "仙台", miyagi: "宮城", yamagata: "山形", gunma: "群馬", kinki: "近畿", national: "全国系" };
 type Packet = { consults: LoanConsult[] | null; loans: LoanInfo[] | null; intel: LenderIntel[] | null; more: boolean; consultError: string | null; loanError: string | null; intelError: string | null };
@@ -59,9 +59,11 @@ function LenderDetail({ lender, onRelationshipChange }: { lender: Lender; onRela
     <summary style={{ cursor: "pointer", minHeight: 44, padding: "6px 0" }}>
       <strong>{lender.display_name || lender.name}</strong>
       <span className={`relationship ${lender.relationship_status === "active" ? "is-active" : ""}`}>{relationshipLabel(lender.relationship_status)}</span>
+      <small className="source-help" style={{display:"block",marginLeft:18}}>{RELATIONSHIP_DEFINITION}</small>
       <span style={{ display: "block", paddingLeft: 18, marginTop: 6 }}><span className="approach-badge">{APPROACH_LABEL[lender.approach] || "未確認"}</span>{lender.case_report ? " · 融資事例あり" : ""}</span>
       {!!lender.region_tags?.length && <small style={{ display: "block", paddingLeft: 18 }}>{lender.region_tags.map(t => REGION_LABEL[t] || t).join(" · ")}</small>}
     </summary>
+    <p className="source-help">{RELATIONSHIP_DEFINITION}</p>
     <form onSubmit={saveRelationship} style={{display:"flex",flexWrap:"wrap",gap:8,alignItems:"end",marginTop:12}}>
       <label style={{flex:"1 1 160px"}}>取引状態<select value={relationship} onChange={e=>{setRelationship(e.target.value);setRelationshipSaved(false);}} disabled={busy}>
         <option value="">未確認</option><option value="active">取引中</option><option value="ended">取引終了</option>
@@ -119,6 +121,7 @@ export default function LenderDirectory({ lenders }: { lenders: Lender[] }) {
     <label>金融機関を探す<input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="金融機関名" /></label>
     <label style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 44 }}><input style={{ width: "auto" }} type="checkbox" checked={onlyYes} onChange={e => setOnlyYes(e.target.checked)} />○ だけ表示</label>
     <label style={{display:"flex",alignItems:"center",gap:8,minHeight:44}}><input type="checkbox" style={{width:"auto"}} checked={onlyTrading} onChange={e=>setOnlyTrading(e.target.checked)}/>取引中だけ表示</label>
+    <p className="source-help">{RELATIONSHIP_DEFINITION}</p>
     {!rows.length && <p>{lenders.length ? "条件に合う金融機関はありません。" : "一覧がまだ登録されていません。"}</p>}
     <div style={{ display: "grid", gap: 12 }}>{rows.map(l => <LenderDetail key={l.id} lender={l} onRelationshipChange={status=>setRelationships(old=>({...old,[l.id]:status}))} />)}</div>
     <style>{`.lender-directory>label>input[type=search]{display:block;width:100%;box-sizing:border-box;min-height:44px;font:inherit;margin:8px 0}.relationship{display:inline-block;margin:8px 0 0 18px;padding:3px 8px;border:1px solid var(--line-strong);border-radius:99px;font-size:12px}.relationship.is-active{background:var(--accent);color:white;border-color:var(--accent);font-weight:700}.approach-badge{display:inline-block;padding:2px 11px;border-radius:99px;font-size:13px;font-weight:700;color:var(--muted);background:var(--surface-2)}.lender-source{padding:16px;margin-top:18px;border-radius:12px;border:1px solid var(--line);border-left:4px solid var(--muted)}.source-personal{background:color-mix(in srgb,var(--warn-soft) 45%,var(--card));border-left-color:var(--med)}.source-community{background:color-mix(in srgb,var(--ok-soft) 50%,var(--card));border-left-color:var(--ok)}.source-reference{background:var(--card-soft);border-left-color:var(--muted)}.lender-row[data-approach=yes] .approach-badge{color:var(--ok);background:var(--ok-soft)}.lender-row[data-approach=maybe] .approach-badge{color:var(--med);background:var(--warn-soft)}.lender-row[data-approach=no] .approach-badge{color:var(--high);background:var(--bad-soft)}.lender-source h2{font-size:17px;margin:0 0 8px}.source-help{font-size:13px;color:var(--muted);line-height:1.6;margin:8px 0}.lender-source ol{list-style:none;padding:0;margin:0}.lender-source li{border-top:1px solid var(--line);padding-top:12px;margin-top:14px}.lender-source li p,.owner-note p{white-space:pre-wrap;line-height:1.7;margin:8px 0}.lender-row{min-width:0;overflow-wrap:anywhere}.lender-row input,.lender-row textarea,.lender-row select{display:block;box-sizing:border-box;width:100%;max-width:100%;font:inherit;min-height:44px}.lender-row label{display:block}`}</style>

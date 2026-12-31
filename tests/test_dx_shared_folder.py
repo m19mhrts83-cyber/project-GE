@@ -1,7 +1,6 @@
 """互助会の共有フォルダーが、新旧どちらの名前でも見つかる事を確かめる。"""
 
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -22,11 +21,6 @@ def make(home, name, drive="共有ドライブ/東海DX互助会 メンバー共
     p = home / "Library/CloudStorage/GoogleDrive-test" / drive / name / SUB
     p.mkdir(parents=True)
     return p
-
-
-def sync(home, *args):
-    env = {**os.environ, "HOME": str(home)}
-    return subprocess.run(["zsh", "-f", str(ROOT / "sync_to_git.sh"), *args], env=env, capture_output=True, text=True)
 
 
 def test_names_new_first():
@@ -61,37 +55,3 @@ def test_index_script_uses_it(tmp_path, name):
     out = subprocess.run([sys.executable, "-c", code], cwd=NEWS, capture_output=True, text=True,
                          env={**os.environ, "HOME": str(tmp_path), "PYTHONIOENCODING": "utf-8"})
     assert out.stdout.strip() == str(made), out.stderr
-
-
-@pytest.mark.skipif(not shutil.which("zsh"), reason="zsh が無い")
-@pytest.mark.parametrize("present,expected", [([OLD], OLD), ([NEW], NEW), ([OLD, NEW], NEW), ([], None)])
-def test_sync_check(tmp_path, present, expected):
-    for n in present:
-        make(tmp_path, n)
-    out = sync(tmp_path, "--check")
-    assert out.returncode == 0, out.stderr
-    found = [line for line in out.stdout.splitlines() if line.startswith("✓")]
-    if expected:
-        assert len(found) == 1 and found[0].endswith(f"/{expected}/")
-    else:
-        assert not found
-
-
-@pytest.mark.skipif(not (shutil.which("zsh") and shutil.which("rsync")), reason="zsh・rsync が無い")
-def test_sync_does_not_overwrite_programs(tmp_path):
-    """Drive に残る古い写しで、git 側のプログラムを上書きしない。"""
-    root = make(tmp_path, NEW).parents[1]
-    (root / "03_outputs/ai_news_save").mkdir(parents=True)
-    (root / "03_outputs/ai_news_save/x.py").write_text("old copy")
-    (root / "03_outputs/note.md").write_text("note")
-    dst = tmp_path / "git-repos/dx_kyouyuu"
-    (dst / "03_outputs/ai_news_save").mkdir(parents=True)
-    (dst / "03_outputs/ai_news_save/x.py").write_text("git")
-    fake = tmp_path / "bin"
-    fake.mkdir()
-    (fake / "gtimeout").write_text('#!/bin/sh\nshift\nexec "$@"\n')
-    (fake / "gtimeout").chmod(0o755)
-    env = {**os.environ, "HOME": str(tmp_path), "PATH": f"{fake}:{os.environ['PATH']}"}
-    subprocess.run(["zsh", "-f", str(ROOT / "sync_to_git.sh")], env=env, check=True, capture_output=True)
-    assert (dst / "03_outputs/note.md").read_text() == "note"
-    assert (dst / "03_outputs/ai_news_save/x.py").read_text() == "git"

@@ -13,6 +13,10 @@
   ~/selenium_env/venv/bin/python scripts/jarvis_app_dev_todoist_sync.py --dry-run
   ~/selenium_env/venv/bin/python scripts/jarvis_app_dev_todoist_sync.py --apply
 
+中身が空（アプリ名だけ）のカードは起票しない。
+表確認は同じアプリの開いたタスクがあれば新しく作らず、その1件を最新の内容に書き換える
+（前の内容はコメントに残す。閉じる・消すはしない）。
+
 無効化: JARVIS_APP_DEV_TODOIST_SYNC_DISABLE=1
 """
 from __future__ import annotations
@@ -20,8 +24,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
+import unicodedata
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -94,6 +101,8 @@ def task_note(card: dict[str, Any]) -> str:
         f"source: {card.get('source')} / {card.get('source_id') or '-'}",
         f"where: {card.get('where') or '—'}",
         f"done: {card.get('done') or '—'}",
+        f"week: {card.get('week') or '—'}",
+        f"want: {card.get('want') or '—'}",
     ]
     return "\n".join(parts)[:1500]
 
@@ -163,6 +172,111 @@ def create_todoist(card: dict[str, Any], *, dry_run: bool) -> dict[str, Any]:
         "title": title,
         "status": status,
     }
+
+
+UI_CHECK = "表確認"
+_UI_TITLE_RE = re.compile(r"\[app-dev\]\[表確認\]\[[^\]]*\]\[[0-9a-f]{12}\]\s*(?P<app>.*?):\s", re.S)
+_WEEK_LINE_RE = re.compile(r"^week:\s*(20\d{2}-\d{2}-\d{2})", re.M)
+
+
+def app_key(app: str) -> str:
+    """アプリ名の揺れ（括弧書き・全角・「ダッシュボード」）をそろえる。未記入は空。"""
+    s = unicodedata.normalize("NFKC", str(app or ""))
+    s = re.sub(r"\([^)]*\)", "", s)
+    s = re.sub(r"\s+", "", s).lower()
+    return s.replace("ダッシュボード", "ダッシュ")
+
+
+def find_open_ui_check(tasks: list[dict[str, Any]], app: str) -> dict[str, Any] | None:
+    """同じアプリの、開いている表確認タスク。複数あれば一番新しい1件。"""
+    key = app_key(app)
+    if not key:
+        return None
+    hits = []
+    for t in tasks:
+        m = _UI_TITLE_RE.search(str(t.get("content") or ""))
+        if m and not t.get("checked") and app_key(m.group("app")) == key:
+            hits.append(t)
+    return max(hits, key=lambda t: str(t.get("added_at") or "")) if hits else None
+
+
+def _previous_card_comment(task: dict[str, Any], card: dict[str, Any]) -> str:
+    return (
+        f"サマリ: 同じアプリの新しい表確認カード（{card.get('id')}）に書き換えました。前の内容:\n"
+        f"{task.get('content') or ''}\n{task.get('description') or ''}"
+    )[:1900]
+
+
+def upsert_ui_check(card: dict[str, Any]) -> dict[str, Any] | None:
+    """同じアプリの開いた表確認があれば、その1件を最新にする。無ければ None（呼び出し側が起票）。
+
+    読み書きに失敗したら ok=False を返す（起票済みの印が付かないので次の回にやり直す）。
+    """
+    import jarvis_todoist_api as api
+
+    try:
+        cfg = api._load_yaml()
+        api._use_lane_token(cfg, LANE)
+        pid = api._project_for_lane(cfg, api._lane(cfg, LANE))["project_id"]
+        tasks = api._paginate_results(f"/tasks?project_id={urllib.parse.quote(str(pid))}", cfg=cfg)
+        task = find_open_ui_check(tasks, card.get("app") or "")
+        if not task:
+            return None
+        tid = str(task["id"])
+        res = {"ok": True, "id": tid, "url": task.get("url") or "", "merged": True, "status": ""}
+        if f"[{card.get('id')}]" in str(task.get("content") or ""):
+            return {**res, "title": task.get("content") or ""}
+        old_week = _WEEK_LINE_RE.search(str(task.get("description") or ""))
+        if old_week and card.get("week") and card["week"] < old_week.group(1):
+            # 遅れて届いた古い週のカードでは上書きしない。内容はコメントに残す
+            text = f"サマリ: 前の週（{card['week']}）の表確認カードが後から届きました。\n{task_note(card)}"
+            api._req("POST", "/comments", {"task_id": tid, "content": text[:1900]}, cfg=cfg)
+            return {**res, "title": task.get("content") or ""}
+        # 先に前の内容を残し、その後で書き換える（途中で失敗しても前の内容は消えない）
+        api._req(
+            "POST",
+            "/comments",
+            {"task_id": tid, "content": _previous_card_comment(task, card)},
+            cfg=cfg,
+        )
+        title = api.mark_title(task_title(card))
+        api._req(
+            "POST",
+            f"/tasks/{urllib.parse.quote(tid)}",
+            {"content": title, "description": task_note(card)},
+            cfg=cfg,
+        )
+        return {**res, "title": title}
+    except (Exception, SystemExit) as exc:  # noqa: BLE001  api は失敗時に sys.exit する
+        return {"ok": False, "error": f"表確認のまとめに失敗: {type(exc).__name__}: {exc}"}
+
+
+def register_card(card: dict[str, Any], *, dry_run: bool) -> dict[str, Any]:
+    """1枚を起票する。表確認で同じアプリの開いたタスクがあれば、それを最新にする。"""
+    if card.get("kind") == UI_CHECK and not dry_run:
+        merged = upsert_ui_check(card)
+        if merged is not None:
+            return merged
+    return create_todoist(card, dry_run=dry_run)
+
+
+def split_empty(
+    pending: list[dict[str, Any]], state: dict[str, Any], *, mark: bool
+) -> list[dict[str, Any]]:
+    """空のカードを除き、残りを古い週から順に返す（最新が最後に書かれるように）。"""
+    keep = []
+    for c in pending:
+        if not c.get("empty"):
+            keep.append(c)
+            continue
+        print(f"  · skip empty [{c.get('id')}] {c.get('kind')} {c.get('app')}")
+        if mark:
+            state.setdefault("todoist_by_card_id", {})[c["id"]] = {
+                "skipped": True,
+                "reason": "empty_card",
+                "at": cards.now_iso(),
+            }
+    return sorted(keep, key=lambda c: str(c.get("week") or ""))
 
 
 def pending_for_todoist(
@@ -261,17 +375,18 @@ def main() -> int:
         print(f"- 今回: created=0 bootstrap_skip={n}")
         return 0
 
+    pending = split_empty(pending, state, mark=args.apply and not args.dry_run)
     created = 0
     errors = 0
     for card in pending[: max(0, args.max)]:
-        res = create_todoist(card, dry_run=args.dry_run)
+        res = register_card(card, dry_run=args.dry_run)
         if not res.get("ok"):
             errors += 1
             print(f"  · FAIL [{card.get('id')}] {res.get('error')}", file=sys.stderr)
             continue
         created += 1
         print(
-            f"  · {'would create' if args.dry_run else 'created'}"
+            f"  · {'would create' if args.dry_run else ('merged' if res.get('merged') else 'created')}"
             f" [{card.get('id')}] {res.get('title')}"
             + (f" id={res.get('id')}" if res.get("id") else "")
         )

@@ -65,6 +65,7 @@ const CARD_BOARD: Record<string, ThemeBoardId> = {
   speaker_unsure: "stuck",
   commute_brief: "stuck",
   daily_log: "stuck",
+  partner_stall: "stuck",
   todoist_counts: "work",
   overdue_backlog: "work",
   flow: "work",
@@ -162,6 +163,9 @@ function ownerReason(c: KpiCard, extra: BoardExtra): Mine | null {
         action: "Zaimの直し方を見る",
       };
   }
+  // アイテム826: パートナーの用件が「本人の判断待ち」の時だけ松野さんの番。期限切れ・待ちが長い物は担当の番
+  if (c.id === "partner_stall" && c.needsOwner)
+    return { title: "パートナーの用件に松野さんの判断待ちがある", detail: c.needsOwner, due: null, action: "相手ごとに見る" };
   if (c.needsOwner) return { title: `${c.name}：松野さん待ち`, detail: c.needsOwner, due: null };
   if (c.id === "decision_review_due" && (c.num ?? 0) > 0)
     return { title: "見直し日を過ぎた判断がある", detail: `${c.num}件を見直す（続ける・改める・取り消す）`, due: { text: "見直し日を過ぎた", over: true } };

@@ -54,7 +54,7 @@ class Agent:
 AGENTS = {
     "codex": Agent("codex", "Codex", "Codex", "人判断のみ（松野さんが Codex に指示する）"),
     "claude_code": Agent("claude_code", "ミスレモン", "Claude Code", "Claude Codeで続行"),
-    "cursor": Agent("cursor", "ジャービス", "Cursor", "Jarvisに依頼"),
+    "cursor": Agent("cursor", "ジャービス", "Cursor", "大佐に依頼"),
     "gencode": Agent("gencode", "フライデー", "GenCode", "人判断のみ（松野さんがフライデーに指示する）"),
     "chatgpt_mode": Agent("chatgpt_mode", "チャッピー", "ChatGPT モード", "人判断のみ（松野さんがチャッピーに指示する）"),
 }

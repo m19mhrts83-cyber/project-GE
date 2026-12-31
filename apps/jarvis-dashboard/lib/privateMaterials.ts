@@ -63,6 +63,14 @@ export function saveName(segments: string[], save: boolean): string | false {
   return decodeURIComponent(last).normalize("NFC");
 }
 
+/**
+ * 署名付き URL に保存名を付ける。storage-js の download に渡すと名前が二重に変換され、
+ * 日本語が %E7… のまま保存されるので、ここで1回だけ変換する。
+ */
+export function withSaveName(signedUrl: string, name: string | false): string {
+  return name ? `${signedUrl}&download=${encodeURIComponent(name)}` : signedUrl;
+}
+
 /** HTML は画面で組んで返す。それ以外（PDF・画像・zip）は署名付き URL へ送る */
 export function isInlineHtml(f: MaterialFile): boolean {
   return f.type.startsWith("text/html");

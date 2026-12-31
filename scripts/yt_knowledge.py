@@ -18,6 +18,10 @@ skipped by precheck. Register its videos one by one with add-video --source NAME
 --video-id ID (metadata only; the printed description is not stored), then
 save-summary with summary_basis description_chapters (times must be chapter
 starts) or title_description (no times) and optional ai_notes.
+To read the caption of such a video once without keeping it: transient-caption
+--video-id ID --dir DIR writes DIR/ID.timed.txt outside the box, then save-summary
+with summary_basis captions_transient and --transient-caption FILE checks the
+times against it, refuses long copied passages and deletes the file.
 precheck exits 0 only for an eligible weekly spare-usage window with work;
 its local precheck-state.json explains closed windows. It never invokes AI.
 YT_KNOWLEDGE_CLAUDE_MAX_USED / YT_KNOWLEDGE_CODEX_MAX_USED default to 95 / 90.
@@ -52,8 +56,11 @@ import yt_knowledge_remote as remote_store  # noqa: E402
 LOCK_WAIT_SECONDS = 120
 CAPTIONS_NOT_STORED = "not_stored"
 # What a summary was made from. Only "captions" needs a stored caption.
-BASES = {"captions": "字幕", "description_chapters": "題・概要欄・目次（字幕は未確認）",
+BASES = {"captions": "字幕", "captions_transient": "字幕（読んだ後に消し、残していない）",
+         "description_chapters": "題・概要欄・目次（字幕は未確認）",
          "title_description": "題・概要欄だけ（字幕は未確認・時刻なし）"}
+CAPTION_READ = ("captions", "captions_transient")
+COPY_LIMIT = 40  # characters in a row that may match a caption that is not kept
 REVIEW_DAYS = {"news": 7, "knowhow": 90}
 VERIFICATIONS = ("unverified", "trial", "adopted", "obsolete")
 
@@ -309,9 +316,12 @@ def timed_caption(db, video_id):
     row = db.execute("SELECT url,caption_segments FROM videos WHERE video_id=?", (video_id,)).fetchone()
     if row is None or not row["caption_segments"]:
         raise ValueError("No timed caption for this video (fetched before times were kept, or not available)")
-    lines = ["[{}] {}".format(clock(start), line) if start is not None else line
-             for start, line in json.loads(row["caption_segments"])]
-    return "# " + row["url"] + "\n" + "\n".join(lines)
+    return timed_text(row["url"], json.loads(row["caption_segments"]))
+
+
+def timed_text(url, segments):
+    return "# " + url + "\n" + "\n".join("[{}] {}".format(clock(start), line) if start is not None else line
+                                        for start, line in segments)
 
 
 def select_caption(info):
@@ -342,7 +352,8 @@ def stats(db):
         sum(v.caption_status='none') AS captions_none,
         sum(v.caption_status IN ('pending','error') AND v.caption_policy IS NULL) AS captions_remaining,
         sum(v.caption_policy IS NOT NULL) AS captions_not_stored,
-        sum(v.summary IS NOT NULL AND coalesce(v.summary_basis,'captions')<>'captions') AS summaries_without_captions,
+        sum(v.summary IS NOT NULL AND coalesce(v.summary_basis,'captions') NOT IN ('captions','captions_transient')) AS summaries_without_captions,
+        sum(v.summary IS NOT NULL AND coalesce(v.summary_basis,'')='captions_transient') AS summaries_captions_transient,
         sum(v.caption_status='available' AND v.summary IS NULL) AS summaries_remaining,
         sum(v.caption_status='error') AS errors,
         coalesce(sum(v.members_only=1),0) AS members_only_seen,
@@ -351,6 +362,77 @@ def stats(db):
         FROM videos v JOIN video_sources s USING(video_id) GROUP BY s.source"""):
         result[row["source"]] = {k: row[k] for k in row.keys() if k != "source"}
     return result
+
+
+def download_caption(run, url, choice, folder):
+    kind, language = choice
+    run("--skip-download", "--no-playlist", "--ignore-no-formats-error",
+        "--write-subs" if kind == "manual" else "--write-auto-subs",
+        "--sub-langs", "^" + re.escape(language) + "$", "--sub-format", "json3/vtt",
+        "-o", str(Path(folder) / "caption.%(ext)s"), url)
+    files = [p for p in sorted(Path(folder).glob("caption.*")) if p.suffix in (".json3", ".vtt")]
+    if not files:
+        raise RuntimeError("Advertised caption was not downloaded")
+    return caption_segments(files[0].read_text(encoding="utf-8"), files[0].suffix[1:])
+
+
+def transient_caption(db, root, video_id, folder, interval=4):
+    """Fetch one caption for reading now; nothing about it is written to the box."""
+    row = db.execute("SELECT * FROM videos WHERE video_id=?", (video_id,)).fetchone()
+    if row is None or row["caption_policy"] != CAPTIONS_NOT_STORED:
+        raise ValueError("Only for a video registered under a source with captions: false")
+    if row["members_only"]:
+        raise ValueError("Members-only video")
+    folder, box = Path(folder).expanduser().resolve(), root.resolve()
+    if folder == box or box in folder.parents:
+        raise ValueError("--dir must be outside the box")
+    folder.mkdir(parents=True, exist_ok=True)
+    info = json.loads(ytdlp("--skip-download", "--no-playlist", "--ignore-no-formats-error", "--dump-single-json",
+                            row["url"], timeout=90))
+    if info.get("availability") not in (None, "public", "unlisted"):
+        raise ValueError("Only public videos can be read")
+    choice = select_caption(info)
+    if not choice:
+        raise ValueError("No Japanese caption")
+    time.sleep(interval)
+    with tempfile.TemporaryDirectory(dir=str(folder)) as temporary:
+        segments = download_caption(lambda *a: ytdlp(*a, timeout=90), row["url"], choice, temporary)
+    if not segments:
+        raise RuntimeError("Caption download contained no text")
+    path = folder / (video_id + ".timed.txt")
+    path.write_text(timed_text(row["url"], segments) + "\n", encoding="utf-8")
+    path.chmod(0o600)
+    return {"video_id": video_id, "file": str(path), "kind": choice[0], "language": choice[1],
+            "lines": len(segments), "characters": sum(len(line) for _, line in segments)}
+
+
+def read_transient(path, row):
+    """(start seconds, text without spaces) of a file written by transient_caption."""
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    if not lines or lines[0] != "# " + row["url"]:
+        raise ValueError("The caption file is for another video")
+    starts, texts = set(), []
+    for line in lines[1:]:
+        mark = re.match(r"\[((?:\d+:)?\d+:\d\d)\] ", line)
+        if mark:
+            starts.add(vtt_ms(mark.group(1)) // 1000)
+            line = line[mark.end():]
+        texts.append(line)
+    return starts, re.sub(r"\s", "", "".join(texts))
+
+
+def refuse_copy(payload, caption):
+    """What is kept must be our own words: no long run of the caption in any saved string."""
+    if isinstance(payload, dict):
+        payload = list(payload.values())
+    if isinstance(payload, list):
+        for value in payload:
+            refuse_copy(value, caption)
+    elif isinstance(payload, str):
+        text = re.sub(r"\s", "", payload)
+        for i in range(len(text) - COPY_LIMIT + 1):
+            if text[i:i + COPY_LIMIT] in caption:
+                raise ValueError("Copied from the caption; put it in your own words: " + text[i:i + COPY_LIMIT])
 
 
 def captions(db, root, source, limit, interval, deadline=None):
@@ -394,15 +476,7 @@ def captions(db, root, source, limit, interval, deadline=None):
                 break
             time.sleep(interval)
             with tempfile.TemporaryDirectory(dir=str(root)) as temporary:
-                run("--skip-download", "--no-playlist", "--ignore-no-formats-error",
-                      "--write-subs" if kind == "manual" else "--write-auto-subs",
-                      "--sub-langs", "^" + re.escape(language) + "$", "--sub-format", "json3/vtt",
-                      "-o", str(Path(temporary) / "caption.%(ext)s"), row["url"])
-                files = sorted(Path(temporary).glob("caption.*"))
-                files = [p for p in files if p.suffix in (".json3", ".vtt")]
-                if not files:
-                    raise RuntimeError("Advertised caption was not downloaded")
-                segments = caption_segments(files[0].read_text(encoding="utf-8"), files[0].suffix[1:])
+                segments = download_caption(run, row["url"], choice, temporary)
                 text = joined(segments)
                 if not text.strip():
                     raise RuntimeError("Caption download contained no text")
@@ -520,19 +594,21 @@ def precheck(db, root, limit=5, refresh=False):
     return state
 
 
-def check_time(value, basis, row):
-    """A time must be a real one: within the video, and a chapter start when no caption was read."""
+def check_time(value, basis, row, line_starts=None):
+    """A real time: within the video, and a line of the unkept caption or a chapter start."""
     if value is None:
         return
     if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
         raise ValueError("start_sec must be a nonnegative number (omit it when the time is unknown)")
     if row["duration"] and value > row["duration"]:
         raise ValueError("start_sec is beyond the video duration")
-    if basis != "captions" and value not in json.loads(row["chapter_starts"] or "[]"):
+    if basis == "captions_transient" and value not in line_starts:
+        raise ValueError("start_sec must be the start of a caption line: " + str(value))
+    if basis not in CAPTION_READ and value not in json.loads(row["chapter_starts"] or "[]"):
         raise ValueError("start_sec must be a chapter start when the summary is not based on captions")
 
 
-def ai_notes(payload, basis, row):
+def ai_notes(payload, basis, row, line_starts=None):
     """Validated yt_ai_notes values. Times and steps that nobody confirmed are refused."""
     def texts(value):
         return isinstance(value, list) and all(isinstance(t, str) and t.strip() for t in value)
@@ -550,7 +626,7 @@ def ai_notes(payload, basis, row):
         if not isinstance(item, dict) or not texts([item.get("claim")]):
             raise ValueError("ai_notes.evidence must be a list of {claim, start_sec}")
         start = item.get("start_sec")
-        check_time(start, basis, row)
+        check_time(start, basis, row, line_starts)
         evidence.append({"claim": item["claim"].strip(), "start_sec": start, "basis": basis,
                          "evidence_url": row["url"] + ("" if start is None else "&t=" + str(int(start)) + "s")})
     products = payload.get("products", [])
@@ -559,7 +635,7 @@ def ai_notes(payload, basis, row):
     steps = payload.get("steps", [])
     if not texts(steps):
         raise ValueError("ai_notes.steps must be a list of nonempty strings")
-    if steps and basis != "captions":
+    if steps and basis not in CAPTION_READ:
         raise ValueError("ai_notes.steps must stay empty until the content itself was checked")
     verification = payload.get("verification", "unverified")
     note = payload.get("verification_note")
@@ -582,7 +658,7 @@ def ai_notes(payload, basis, row):
             "review_on": review_on.isoformat(), "rights": rights, "search_text": "\n".join(words)}
 
 
-def save_summary(db, video_id, payload, replace=False):
+def save_summary(db, video_id, payload, replace=False, transient=None):
     if not isinstance(payload, dict):
         raise ValueError("Summary JSON must be an object")
     basis = payload.get("summary_basis", "captions")
@@ -590,7 +666,7 @@ def save_summary(db, video_id, payload, replace=False):
         raise ValueError("summary_basis must be one of " + ", ".join(BASES))
     summary = payload.get("summary")
     # Without captions there is less to say; do not force padding.
-    shortest = 300 if basis == "captions" else 80
+    shortest = 300 if basis in CAPTION_READ else 80
     if not isinstance(summary, str) or not shortest <= len(summary.strip()) <= 600 or not re.search(r"[ぁ-んァ-ヶ一-龯]", summary):
         raise ValueError("summary must contain {}-600 Japanese characters".format(shortest))
     tags = payload.get("tags")
@@ -605,17 +681,25 @@ def save_summary(db, video_id, payload, replace=False):
     row = db.execute("SELECT * FROM videos WHERE video_id=?", (video_id,)).fetchone()
     if row is None or (basis == "captions" and row["caption_status"] != "available"):
         raise ValueError("Unknown video or caption not available")
+    if (basis == "captions_transient") != (transient is not None):
+        raise ValueError("captions_transient and --transient-caption FILE go together")
     if basis != "captions" and row["chapter_starts"] is None:
         raise ValueError("Register the video with add-video first so its chapters are known")
-    if (basis == "description_chapters") != bool(json.loads(row["chapter_starts"] or "[]")) and basis != "captions":
+    line_starts = None
+    if transient is not None:
+        if row["caption_policy"] != CAPTIONS_NOT_STORED:
+            raise ValueError("captions_transient is only for a source with captions: false")
+        line_starts, caption = read_transient(transient, row)
+        refuse_copy(payload, caption)
+    if (basis == "description_chapters") != bool(json.loads(row["chapter_starts"] or "[]")) and basis not in CAPTION_READ:
         raise ValueError("Use description_chapters only for a video added with chapters, otherwise title_description")
     if row["summary"] is not None and not replace:
         raise ValueError("Summary already saved; pass --replace to overwrite it")
-    if row["summary"] is not None and basis != "captions" and (row["summary_basis"] or "captions") == "captions":
+    if row["summary"] is not None and basis not in CAPTION_READ and (row["summary_basis"] or "captions") in CAPTION_READ:
         raise ValueError("A caption-based summary cannot be replaced by one made without captions")
     for number in numbers:
-        check_time(number.get("start_sec"), basis, row)
-    notes = None if payload.get("ai_notes") is None else ai_notes(payload["ai_notes"], basis, row)
+        check_time(number.get("start_sec"), basis, row, line_starts)
+    notes = None if payload.get("ai_notes") is None else ai_notes(payload["ai_notes"], basis, row, line_starts)
     metadata = {"tags": tags, "key_numbers": numbers, "model": payload["model"], "saved_at": now()}
     with db:
         saved = db.execute("UPDATE videos SET summary=?,summary_meta=?,summary_basis=? WHERE video_id=?"
@@ -628,7 +712,11 @@ def save_summary(db, video_id, payload, replace=False):
                 [json.dumps(v, ensure_ascii=False) if isinstance(v, (list, dict)) else v for v in values.values()])
     if not saved:
         raise ValueError("Summary already saved; pass --replace to overwrite it")
-    return {"video_id": video_id, "saved": True, "summary_basis": basis}
+    result = {"video_id": video_id, "saved": True, "summary_basis": basis}
+    if transient is not None:
+        Path(transient).unlink()
+        result["caption_deleted"] = not Path(transient).exists()
+    return result
 
 
 def hydrate_captions(db, root):
@@ -779,10 +867,14 @@ def main():
     p.add_argument("--info", help="yt-dlp metadata JSON already on disk; no network access")
     p = sub.add_parser("timed-caption", help="caption with [mm:ss] marks")
     p.add_argument("--video-id", required=True)
+    p = sub.add_parser("transient-caption", help="read a caption once without keeping it in the box")
+    p.add_argument("--video-id", required=True)
+    p.add_argument("--dir", required=True, help="temporary directory outside the box")
     p = sub.add_parser("save-summary", help="key_numbers entries: {claim, context, start_sec (optional)}")
     p.add_argument("--video-id", required=True)
     p.add_argument("--file", required=True)
     p.add_argument("--replace", action="store_true", help="overwrite an existing summary")
+    p.add_argument("--transient-caption", help="file from transient-caption; checked, then deleted")
     p = sub.add_parser("search")
     p.add_argument("terms", nargs="+")
     p.add_argument("--source")
@@ -804,7 +896,7 @@ def main():
     # A single writer prevents parallel runs from processing the same batch.
     with (root / ".lock").open("a") as lock:
         # backfill-dates runs long and only fills empty cells, so it must not block precheck.
-        if args.command not in ("stats", "next-batch", "timed-caption", "backfill-dates"):
+        if args.command not in ("stats", "next-batch", "timed-caption", "backfill-dates", "transient-caption"):
             try:
                 acquire_lock(lock, 0 if args.command == "precheck" else LOCK_WAIT_SECONDS)
             except BlockingIOError:
@@ -838,7 +930,9 @@ def main():
                 result["ok"] = all(item.get("ok", True) for item in result.values())
             elif args.command == "save-summary":
                 result = save_summary(db, args.video_id, json.loads(Path(args.file).read_text(encoding="utf-8")),
-                                      replace=args.replace)
+                                      replace=args.replace, transient=args.transient_caption)
+            elif args.command == "transient-caption":
+                result = transient_caption(db, root, args.video_id, args.dir)
             elif args.command == "backfill-dates":
                 result = backfill_dates(db, args.source, args.limit, args.interval)
             elif args.command == "timed-caption":

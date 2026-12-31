@@ -327,7 +327,8 @@ class MainArgsTest(Base):
         with mock.patch.object(m, "run_manual_only", return_value=0) as run:
             self.run_main(m, ["--manual-only", "--list", "--headless", "--lock-wait", "7", "--wait-sec", "9"])
         run.assert_called_once_with(
-            headless=True, lock_wait=7, wait_sec=9, list_only=True, question_only=False, ignore_recent=False
+            headless=True, lock_wait=7, wait_sec=9, list_only=True, question_only=False, ignore_recent=False,
+            keepalive=False, keepalive_only=False,
         )
 
     def test_headless_from_env(self) -> None:

@@ -97,8 +97,9 @@ class Base(unittest.TestCase):
 
 
 class RulesTest(Base):
-    def test_only_paypay_card_is_allowed(self) -> None:
-        self.assertEqual([r["id"] for r in CFG["question_auto"]], ["paypay_card"])
+    def test_allowlist_is_paypay_card_and_the_observed_v_point(self) -> None:
+        # 入れる（active）のは PayPayカードだけ。Vポイントサイトは見るだけ（active への切り替えは観察が取れた後の別の PR）
+        self.assertEqual([(r["id"], r["mode"]) for r in CFG["question_auto"]], [("paypay_card", "active"), ("v_point", "observe")])
         self.assertIsNone(q.rule_for([self.rule], {"website": "PayPay銀行"}))
         self.assertIsNone(q.rule_for([self.rule], {"website": "PayPayカード ゴールド"}))
         self.assertIsNotNone(q.rule_for([self.rule], {"website": "PayPayカード"}))
@@ -268,7 +269,10 @@ HAS_BROWSER = _browser_ok()
 class FakeZaim:
     """本物の部品（class 名・h2・answer[answer]・再読み込みしないとメニューが変わらない）をまねた画面。"""
 
-    def __init__(self, on_press, *, modal: str = "code", heading: str = "PayPayカード", asks: bool = True):
+    def __init__(self, on_press, *, modal: str = "code", heading: str | None = None, asks: bool = True,
+                 site: str = "PayPayカード"):
+        self.site = site
+        heading = heading or site
         self.on_press, self.modal, self.heading, self.asks = on_press, modal, heading, asks
         self.state = "expired"
         self.presses = 0
@@ -299,8 +303,8 @@ class FakeZaim:
         }[self.modal]
         updated = f"最終更新：{at.year}年{at.month:02d}月{at.day:02d}日 {at:%H:%M:%S}（自動取得非対応）"
         return f"""<html><body><input type="text" placeholder="銀行名やカード名で検索する">
-<table><tr><td class="{S}name___a"><div>{note}<div class="{S}websiteName___a">PayPayカード</div>
-<div class="{S}accountName___a">PayPayカード</div><div class="{S}textMuted___a">{updated}</div>{proc}</div>
+<table><tr><td class="{S}name___a"><div>{note}<div class="{S}websiteName___a">{self.site}</div>
+<div class="{S}accountName___a">{self.site}</div><div class="{S}textMuted___a">{updated}</div>{proc}</div>
 <div><a class="PulldownMenu-module__title___a" onclick="document.getElementById('m').style.display='block'"><div> 連携設定</div></a>
 <ul id="m" style="display:none">{lis}</ul></div></td></tr></table><div id="top"></div>
 <script>
@@ -331,8 +335,17 @@ document.addEventListener('keydown', e => {{ if (e.key === 'Escape') document.ge
 
 
 @unittest.skipUnless(HAS_BROWSER, "Playwright の Chromium が無い")
-class ScreenFlowTest(Base):
-    """--question-only を、偽の Zaim と偽の chat.db で最初から最後まで通す。"""
+class ScreenBase(Base):
+    """画面の流れのテストの土台: --question-only を、偽の Zaim と偽の chat.db で最初から最後まで通す。"""
+
+    ONLY = ("paypay_card",)  # 画面の流れのテストは、この口座だけを許可リストに置く（曜日で結果が変わらないように）
+
+    def setUp(self) -> None:
+        super().setUp()
+        orig = q.load_rules
+        p = mock.patch.object(q, "load_rules", lambda cfg, environ=None: [r for r in orig(cfg, environ) if r.site in self.ONLY])
+        p.start()
+        self.addCleanup(p.stop)
 
     def run_flow(self, fake: FakeZaim, *, args=None, wait_sec: int = 20) -> tuple[int, str]:
         from playwright.sync_api import sync_playwright
@@ -390,6 +403,11 @@ class ScreenFlowTest(Base):
         p.start()
         self.addCleanup(p.stop)
 
+
+@unittest.skipUnless(HAS_BROWSER, "Playwright の Chromium が無い")
+class ScreenFlowTest(ScreenBase):
+    """PayPayカード1口座の流れ。"""
+
     def test_question_is_answered_once(self) -> None:
         add(self.db, body(CODE2), time.time() - 5)  # 押す前の古いコード
         fake = FakeZaim(lambda: add(self.db, attributed(body(CODE)), time.time() + 0.1))
@@ -446,6 +464,238 @@ class ScreenFlowTest(Base):
         fake = FakeZaim(lambda: add(self.db, body(CODE), time.time() + 0.1))
         with mock.patch.object(q, "fill_form", boom):
             self.assert_left_to_a_person(fake, "error_RuntimeError")
+
+
+# ---------------------------------------------------------------- 段4: 見るだけ・1口座ずつ・同じ通知を二度使わない
+
+ENV_V = {**ENV, "ZAIM_QUESTION_SENDERS_V_POINT": SENDER}
+OBSERVE_KEYS = q.OBSERVE_KEYS
+
+
+class ModeRulesTest(Base):
+    def setUp(self) -> None:
+        super().setUp()
+        os.environ.update(ENV_V)
+
+    def test_v_point_is_observe_only_and_paypay_stays_active(self) -> None:
+        rules = {r.site: r for r in q.load_rules(CFG)}
+        self.assertEqual((rules["paypay_card"].mode, rules["v_point"].mode), ("active", "observe"))
+        self.assertEqual(rules["v_point"].press_weekdays, (1, 4))  # 火・金だけ
+        self.assertEqual(rules["paypay_card"].press_weekdays, ())
+
+    def test_observe_also_needs_a_sender_and_a_valid_mode(self) -> None:
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual([r.site for r in q.load_rules(CFG, ENV)], ["paypay_card"])  # V の送り主が無ければ働かない
+            cfg = {"question_auto": [{**CFG["question_auto"][0], "mode": "armed"}]}
+            self.assertEqual(q.load_rules(cfg, ENV), [])
+
+    def test_press_weekday_gate(self) -> None:
+        rule = next(r for r in q.load_rules(CFG) if r.site == "v_point")
+        row = {"website": "Vポイントサイト", "last_updated": "2026-12-29T09:55:51+0900", "notice": None}
+        tue, wed, fri = (datetime(2027, 1, d, 9, 0, tzinfo=q.JST) for d in (5, 6, 8))
+        self.assertEqual(q.plan(rule, [row], now=tue, db=self.db), ("press", ""))
+        self.assertEqual(q.plan(rule, [row], now=wed, db=self.db), ("skip", "not_press_day"))
+        self.assertEqual(q.plan(rule, [row], now=fri, db=self.db), ("press", ""))
+        self.assertEqual(q.plan(rule, [], now=wed, db=self.db), ("skip", "not_press_day"))  # 押さない日は行が無くても人へ回さない
+
+
+class NoticeReuseTest(Base):
+    def test_a_used_notice_is_not_used_twice_in_the_same_run(self) -> None:
+        add(self.db, body(CODE2), self.t0 + 9)
+        add(self.db, body(CODE), self.t0 + 5)
+        used: set[int] = set()
+        first = q.read_code(self.rule, since_epoch=self.t0, db=self.db, exclude=used)
+        self.assertEqual(first.reveal(), CODE2)
+        used.add(first.source_id)
+        second = q.read_code(self.rule, since_epoch=self.t0, db=self.db, exclude=used)
+        self.assertEqual(second.reveal(), CODE)
+        self.assertNotEqual(first.source_id, second.source_id)
+        used.add(second.source_id)
+        self.assertIsNone(q.read_code(self.rule, since_epoch=self.t0, db=self.db, exclude=used))
+
+    def test_source_id_is_a_row_number_not_a_value(self) -> None:
+        add(self.db, body(CODE), self.t0 + 5)
+        c = q.read_code(self.rule, since_epoch=self.t0, db=self.db)
+        self.assertIsInstance(c.source_id, int)
+        self.assertNotIn(CODE, f"{c} {c!r}")
+
+    def test_observe_notification_reports_only_truths(self) -> None:
+        self.assertEqual(q.observe_notification(self.rule, since_epoch=self.t0, db=self.db), (False, False))
+        add(self.db, f"認証コード {CODE}", self.t0 + 5)  # 届いたが型が違う
+        self.assertEqual(q.observe_notification(self.rule, since_epoch=self.t0, db=self.db), (True, False))
+        add(self.db, body(CODE), self.t0 + 6)
+        self.assertEqual(q.observe_notification(self.rule, since_epoch=self.t0, db=self.db), (True, True))
+        add(self.db, body(CODE), self.t0 + 7, sender=OTHER)  # 別の送り主は届いた事にしない
+        self.assertEqual(q.observe_notification(self.rule, since_epoch=self.t0 + 6.5, db=self.db), (False, False))
+
+    def test_audit_keeps_only_booleans_for_the_six(self) -> None:
+        row = audit.record("zaim_question_observe", site="v_point", heading_match="731904", body_match=1, code_arrived=0)
+        self.assertIs(row["heading_match"], True)  # 文字列は真偽に直す（値を書かせない）
+        self.assertIs(row["body_match"], True)
+        self.assertIs(row["code_arrived"], False)
+
+
+class FakeTwo:
+    """2 口座（どちらも確認コードの許可リスト）の偽の Zaim。口座ごとに押す→質問→答えの流れを持つ。"""
+
+    SITES = ("PayPayカード", "Vポイントサイト")
+
+    def __init__(self, on_press):
+        self.on_press = on_press  # (口座の番号) -> None
+        self.state = ["expired", "expired"]
+        self.order: list[int] = []  # 押した順
+        self.answers: list[tuple[int, str]] = []
+        self.forbidden: list[str] = []
+        self.asking = -1
+
+    def html(self) -> str:
+        S = "OnlineAccountSummary-module__"
+        rows = ""
+        for i, site in enumerate(self.SITES):
+            st = self.state[i]
+            at = datetime.now(q.JST) + timedelta(seconds=2) if st == "done" else datetime(2026, 12, 19, 12, 57, 11)
+            notice = {
+                "expired": "追加の質問の入力有効期限が切れました。再度更新をお試しください。",
+                "running": "追加の質問の入力有効期限が切れました。再度更新をお試しください。",
+                "ask": "追加の入力が必要です。「連携設定」より、追加の質問をご入力ください。",
+            }.get(st, "")
+            proc = f'<div class="{S}textMuted___a">更新中...</div>' if st in ("running", "ask", "sent") else ""
+            note = f'<div class="{S}textNotice___a">{notice}</div>' if notice else ""
+            items = (
+                [("追加の質問を入力する", f"ask({i})")] if st == "ask" else [("連携データを更新", f"go('/press/{i}')")]
+            ) + [("連携を解除", "go('/bad/unlink')")]
+            lis = "".join(f'<li><div onclick="{fn}">{label}</div></li>' for label, fn in items)
+            updated = f"最終更新：{at.year}年{at.month:02d}月{at.day:02d}日 {at:%H:%M:%S}（自動取得非対応）"
+            rows += f"""<tr><td class="{S}name___a"><div>{note}<div class="{S}websiteName___a">{site}</div>
+<div class="{S}accountName___a">{site}</div><div class="{S}textMuted___a">{updated}</div>{proc}</div>
+<div><a class="PulldownMenu-module__title___a" onclick="document.getElementById('m{i}').style.display='block'"><div> 連携設定</div></a>
+<ul id="m{i}" style="display:none">{lis}</ul></div></td></tr>"""
+        heading = self.SITES[self.asking] if self.asking >= 0 else ""
+        return f"""<html><body><table>{rows}</table><div id="top"></div>
+<script>
+function go(u, b) {{ fetch(u, {{method: 'POST', body: b || ''}}); document.querySelectorAll('ul').forEach(u => u.style.display = 'none'); }}
+function ask(i) {{ document.querySelectorAll('ul').forEach(u => u.style.display = 'none'); document.getElementById('top').innerHTML = `<div class="modal"><div class="modalHeader"><h2>${{['{self.SITES[0]}', '{self.SITES[1]}'][i]}}</h2></div>
+<div class="modalBody"><div><label>送信された確認コードを入力してください（半角数字）</label><input type="text" name="answer[answer]"></div><button onclick="send(${{i}})">送信</button></div></div>`; }}
+function send(i) {{ const v = document.querySelector('#top input').value; go('/answer/' + i, v); document.getElementById('top').innerHTML = ''; }}
+document.addEventListener('keydown', e => {{ if (e.key === 'Escape') document.getElementById('top').innerHTML = ''; }});
+</script></body></html>"""
+
+    def handle(self, route) -> None:
+        url, method = route.request.url, route.request.method
+        if method == "POST":
+            i = int(url.rsplit("/", 1)[-1]) if url.rsplit("/", 1)[-1].isdigit() else -1
+            if "/press/" in url:
+                self.order.append(i)
+                self.state[i] = "running"
+                self.on_press(i)
+            elif "/answer/" in url:
+                self.answers.append((i, route.request.post_data or ""))
+                self.state[i] = "sent"
+            else:
+                self.forbidden.append(url)
+            route.fulfill(status=200, body="ok")
+            return
+        route.fulfill(status=200, content_type="text/html; charset=utf-8", body=self.html())
+        self.state = [{"running": "ask", "sent": "done"}.get(st, st) for st in self.state]
+
+
+@unittest.skipUnless(HAS_BROWSER, "Playwright の Chromium が無い")
+class SequentialAndObserveTest(ScreenBase):
+    """段4: 2 口座は 1 口座ずつ。見るだけの口座は何も入れずに閉じ、監査に真偽だけを残す。"""
+
+    ONLY = ("paypay_card", "v_point")
+
+    def setUp(self) -> None:
+        super().setUp()
+        os.environ.update(ENV_V)
+        orig = q.load_rules
+
+        def rules(cfg, environ=None):
+            out = []
+            for r in orig(cfg, environ):
+                kw = {**r.__dict__, "press_weekdays": ()}  # 曜日で結果が変わらないように
+                if self.mode_v and r.site == "v_point":
+                    kw["mode"] = self.mode_v
+                out.append(q.Rule(**kw))
+            return out
+
+        p = mock.patch.object(q, "load_rules", rules)
+        p.start()
+        self.addCleanup(p.stop)
+
+    mode_v = "observe"
+
+    def audit_rows(self, event: str) -> list[dict]:
+        import json
+
+        path = audit.audit_path()
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+        return [r for r in rows if r.get("event") == event]
+
+    def test_observe_types_nothing_and_leaves_only_the_six_truths(self) -> None:
+        self.ONLY = ("v_point",)
+        fake = FakeZaim(lambda: add(self.db, body(CODE), time.time() + 0.1), site="Vポイントサイト")
+        rc, text = self.run_flow(fake)
+        self.assertEqual((rc, fake.presses, fake.answers), (3, 1, []), text)  # 押す・入れない・人へ回る
+        self.assertIn('"question": "observed"', text)
+        (row,) = self.audit_rows("zaim_question_observe")
+        self.assertEqual({k: row[k] for k in OBSERVE_KEYS}, {k: True for k in OBSERVE_KEYS})
+        self.assertEqual((row["site"], row["result"]), ("v_point", "ok"))
+        self.assertEqual(self.audit_rows("zaim_question"), [])  # 入れる側の監査は書かない
+
+    def test_observe_without_a_notice_or_with_another_question_is_partial(self) -> None:
+        self.ONLY = ("v_point",)
+        self.short_wait()
+        fake = FakeZaim(lambda: None, site="Vポイントサイト", modal="other")
+        rc, _ = self.run_flow(fake)
+        self.assertEqual((rc, fake.answers), (3, []))
+        (row,) = self.audit_rows("zaim_question_observe")
+        self.assertEqual(row["result"], "partial")
+        self.assertFalse(row["question_match"] and row["code_arrived"])
+        self.assertFalse(row["code_arrived"])
+        self.assertFalse(row["body_match"])
+
+    def test_observe_login_form_records_all_false(self) -> None:
+        self.ONLY = ("v_point",)
+        fake = FakeZaim(lambda: add(self.db, body(CODE), time.time() + 0.1), site="Vポイントサイト", modal="login")
+        rc, _ = self.run_flow(fake)
+        self.assertEqual((rc, fake.answers), (3, []))
+        (row,) = self.audit_rows("zaim_question_observe")
+        self.assertFalse(row["one_field"] or row["heading_match"] or row["question_match"] or row["one_submit"])
+        self.assertEqual(row["reason"], "login_form")
+
+    def test_two_accounts_are_handled_one_by_one_with_their_own_code(self) -> None:
+        self.mode_v = "active"
+        codes = {0: CODE, 1: CODE2}
+
+        def on_press(i: int) -> None:
+            # 押した後に、その口座のコードだけが届く。前の口座のコードは時刻の外か、使用済み
+            add(self.db, body(codes[i]), time.time() + 0.1)
+
+        fake = FakeTwo(on_press)
+        rc, text = self.run_flow(fake, wait_sec=40)
+        self.assertEqual(fake.order, [0, 1], text)  # 押した順
+        self.assertEqual(fake.answers, [(0, CODE), (1, CODE2)], text)  # 口座ごとに自分のコード
+        self.assertEqual(rc, 0, text)
+
+    def test_second_account_never_gets_the_first_accounts_notice(self) -> None:
+        self.mode_v = "active"
+        self.short_wait()
+        fake = FakeTwo(lambda i: add(self.db, body(CODE), time.time() + 0.1) if i == 0 else None)  # 2 口座目の通知は来ない
+        rc, text = self.run_flow(fake, wait_sec=40)
+        self.assertEqual(fake.answers, [(0, CODE)], text)
+        self.assertEqual(rc, 3, text)
+        self.assertIn('"question": "no_code"', text)
+
+    def test_per_account_state_is_kept_in_the_result(self) -> None:
+        self.mode_v = "active"
+        fake = FakeTwo(lambda i: add(self.db, body(CODE if i == 0 else CODE2), time.time() + 0.1))
+        _rc, text = self.run_flow(fake, wait_sec=40)
+        import json
+
+        out = json.loads(text[text.index("{"):text.rindex("}") + 1])
+        self.assertEqual({r["name"]: r["result"] for r in out["results"]}, {"PayPayカード": "updated", "Vポイントサイト": "updated"})
+
 
 
 class WiringTest(unittest.TestCase):
