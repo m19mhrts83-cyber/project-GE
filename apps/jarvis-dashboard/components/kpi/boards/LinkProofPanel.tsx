@@ -22,10 +22,10 @@ export default function LinkProofPanel({ now }: { now: number }) {
             達成 {v.achieved}／対象 {v.total}
           </span>
           <span className="kb-row-detail">
-            未接続 {v.counts.unlinked}・未検証 {v.counts.untested}・例外 {v.counts.exception}（松野さんが了承した物だけ）
+            未接続 {v.counts.unlinked}・未検証 {v.counts.untested}
           </span>
           <span className="kb-row-detail">
-            {v.ready ? "全部済みました。松野さんの確認で、この表示は終わります。" : `確かめる項目は ${v.checksTotal} のうち ${v.checksPassed} が合格。残りは未達か、まだ確かめていない物です`}
+            {v.ready ? "全部済みました。松野さんの確認で、この表示は終わります。" : `確かめる項目は ${v.checksTotal} のうち ${v.checksPassed} が済み（合格 ${v.checksPassed - v.checksException}・松野さんが了承した例外 ${v.checksException}）。残りは未達か、まだ確かめていない物です`}
           </span>
         </span>
       </div>

@@ -34,7 +34,7 @@ export type AskInput = { rows: AskRow[]; labels: Record<string, string>; lastMov
 
 export type AskItem = { id: number; title: string; detail: string; who: string; sig: KpiSignal; next: string; due: Due | null };
 
-const HOLDER: Record<string, string> = { taisa: "大佐", banto: "番頭", hawk: "ホーク", jugemu: "ジュゲム", miss_lemon: "ミス・レモン" };
+const HOLDER: Record<string, string> = { taisa: "大佐", banto: "番頭", hawk: "ホーク", jugemu: "ジュゲム", miss_lemon: "ミス・レモン", specialist_001: "ジョナサン", specialist_002: "ジョセフ", specialist_003: "ディオ", specialist_004: "ワムウ", specialist_005: "ブチャラティ", specialist_006: "スピードワゴン" };
 export const askHolder = (h: string) => HOLDER[h] ?? h.replace(/^captain_(\d{3})$/, "$1 隊長");
 
 const ms = (iso: string | null) => (iso ? Date.parse(iso) : NaN);

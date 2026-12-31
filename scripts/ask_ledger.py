@@ -39,8 +39,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from watch_ask_lib import load_private_env  # noqa: E402
 
 JST = timezone(timedelta(hours=9))
-AGENT_RE = re.compile(r"^(taisa|banto|hawk|jugemu|miss_lemon|captain_[0-9]{3})$")
-AGENT_LABEL = {"taisa": "大佐", "banto": "番頭", "hawk": "ホーク", "jugemu": "ジュゲム", "miss_lemon": "ミス・レモン"}
+AGENT_RE = re.compile(r"^(taisa|banto|hawk|jugemu|miss_lemon|captain_[0-9]{3}|specialist_00[1-6])$")
+AGENT_LABEL = {"taisa": "大佐", "banto": "番頭", "hawk": "ホーク", "jugemu": "ジュゲム", "miss_lemon": "ミス・レモン",
+               "specialist_001": "ジョナサン", "specialist_002": "ジョセフ", "specialist_003": "ディオ",
+               "specialist_004": "ワムウ", "specialist_005": "ブチャラティ", "specialist_006": "スピードワゴン"}
 RUN_KINDS = ("morning_brief", "patrol", "scheduled", "adhoc", "unknown")  # 朝のまとめ・見回り・ほかの定時・その都度・不明
 CANDIDATE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,59}$")
 ACTIONS = ("ask_ok", "wait", "use_previous")
@@ -365,7 +367,7 @@ def intake_reply(sender: str, ref: str, r: Dict[str, Any]) -> str:
 
 def agent_arg(v: str) -> str:
     if not AGENT_RE.match(v):
-        raise argparse.ArgumentTypeError("taisa・banto・hawk・jugemu・miss_lemon・captain_NNN のどれか")
+        raise argparse.ArgumentTypeError("taisa・banto・hawk・jugemu・miss_lemon・captain_NNN・specialist_001〜006 のどれか")
     return v
 
 
