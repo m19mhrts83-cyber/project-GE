@@ -6468,6 +6468,29 @@ a.kpi-owner:hover { text-decoration: underline; }
   color: var(--med);
 }
 
+/* Zaim 連携の詳細（アイテム825）: 上の6枚。測っていない物・測れない物は薄く */
+.zaim-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+@media (max-width: 860px) {
+  .zaim-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.zaim-tile {
+  margin: 0;
+}
+.zaim-tile-value {
+  margin: 4px 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.zaim-tile.is-muted .zaim-tile-value {
+  opacity: 0.55;
+}
 .kpi-draft {
   display: inline-block;
   margin-left: 6px;

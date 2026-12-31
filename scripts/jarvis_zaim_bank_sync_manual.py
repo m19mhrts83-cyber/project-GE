@@ -125,6 +125,7 @@ import jarvis_login_otp as login_otp  # noqa: E402
 import jarvis_relogin_audit as audit  # noqa: E402
 import jarvis_relogin_ledger as ledger  # noqa: E402
 import jarvis_zaim_question_otp as question  # noqa: E402
+import jarvis_zaim_link_log as linklog  # noqa: E402
 from jarvis_relogin_gate import (  # noqa: E402
     account_by_match,
     fill_form,
@@ -513,7 +514,8 @@ def run_manual_only(
     question_auto（許可リスト）の口座は「自動取得非対応」の表示に関係なく 1 日 1 回だけ押し、
     「追加の質問」が出たら確認コードを 1 回だけ入れる。question_only ならその口座だけを扱う。
     """
-    rules = question.load_rules(load_cfg())
+    cfg = load_cfg()
+    rules = question.load_rules(cfg)
     if question_only and not list_only:
         gates = {r.site: question.ledger_gate(r) for r in rules}
         if all(w and w != "ledger_unreadable" for w in gates.values()):  # 今日はもう押した・夜間・許可リストが空なら、画面を開かずに終わる
@@ -621,6 +623,7 @@ def run_manual_only(
                 open_online(page)
             for k, a in waiting.items():
                 row = now_rows.get(k) or {}
+                _log_pressed(a, k in q_rules, states[k], answered.get(k), cfg, run_id)
                 results.append(
                     {
                         "name": label(a),
@@ -642,6 +645,21 @@ def run_manual_only(
     if failed:
         return 1
     return 3 if any(r["result"] == "needs_human" for r in results) else 0
+
+
+def _log_pressed(
+    row: dict[str, Any], is_question: bool, state: str, answered: tuple[str, float] | None,
+    cfg: dict[str, Any], run_id: str,
+) -> None:
+    """押した口座の結果を行動の記録に1行ずつ残す（値なし。書けなくても本線は止めない）。"""
+    try:
+        key = linklog.account_key(row, cfg)
+        trigger = "question" if is_question else "manual_only"
+        linklog.record(key, "update_press", trigger, state, run_id=run_id)
+        if answered:
+            linklog.record(key, "question_code", trigger, answered[0], run_id=run_id)
+    except Exception as e:  # noqa: BLE001
+        print(f"# zaim_link_log skip: {type(e).__name__}", file=sys.stderr)
 
 
 def record_attempts(results: list[dict]) -> None:
@@ -829,6 +847,10 @@ def main(argv: list[str] | None = None) -> int:
     if not args.request_id:
         open_help_requests(results, cfg, run_id=run_id)
     record_attempts(results)  # クールダウン用。始めなかった口座（skipped）は数えない
+    try:  # KPI 用の行動の記録（値なし）
+        linklog.record_results(results, cfg, trigger="stale" if args.from_stale else "request", run_id=run_id)
+    except Exception as e:  # noqa: BLE001
+        print(f"# zaim_link_log skip: {type(e).__name__}", file=sys.stderr)
     print(json.dumps(results + skipped, ensure_ascii=False, indent=2))
     if any(r.get("reason") in ("otp_required", "captcha") for r in results):
         return 3

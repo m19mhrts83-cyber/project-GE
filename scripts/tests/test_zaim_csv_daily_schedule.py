@@ -24,6 +24,18 @@ class DailyScheduleTests(unittest.TestCase):
             i = RUNNER.index(name)
             self.assertNotIn("HEAVY", RUNNER[max(0, i - 80):i])
 
+    def test_snapshot_refresh_is_read_only_and_before_the_playwright_lock(self):
+        """アイテム825: 写しが今日の物でない日だけ、連携設定ページを読み直す（押さない・共有ロックの前）。"""
+        i = RUNNER.index("jarvis_zaim_link_kpi.py --snapshot-today")
+        j = RUNNER.index('PW_LOCK="${LOG_DIR}/zaim_playwright.lock"')
+        self.assertLess(i, j)  # 共有ロックを持った後では fetch 自身がロックを取れない
+        block = RUNNER[i - 600:RUNNER.index('PW_LOCK="${LOG_DIR}/zaim_playwright.lock"')]
+        self.assertIn("JARVIS_ZAIM_SNAPSHOT_DAILY_DISABLE", block)
+        self.assertIn("jarvis_zaim_online_accounts.py --fetch --headless", block)
+        for pressing in ("--keepalive", "--manual-only", "--from-stale", "jarvis_zaim_reconnect"):
+            self.assertNotIn(pressing, block)
+        self.assertIn("|| true", block)  # 失敗しても CSV 取込みは続ける
+
 
 if __name__ == "__main__":
     unittest.main()
