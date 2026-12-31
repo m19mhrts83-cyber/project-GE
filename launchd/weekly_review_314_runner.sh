@@ -6,6 +6,8 @@
 #   2. scripts/jarvis_ai_usage_weekly.py --push        611 AI 使用量の週次集計
 #   3. scripts/jarvis_ai_usage_watch.py --weekly --push --post   611 見張りの週の振り返り（警告があった週だけ #ai-hub）
 #   4. scripts/jarvis_loopware_weekly.py --publish     ループウェア「今週の学び」の候補
+#   4b. scripts/jarvis_owner_decisions_weekly.py --obsidian-dir …  ループウェアの週報を Obsidian に書き、Drive へ上げる（iPhone 用）。
+#                                                     失敗した時だけ #ops に1行（scripts/jarvis_slack_webhook_post.py）
 #   5. scripts/jarvis_loopware_status.py               見張りファイルの更新（315 鮮度監視が見る）
 #   6. scripts/jarvis_agent_weekly_activity.py --push  AI社員・Grok Bot の週次稼働
 #   7. scripts/jarvis_agent_stage_review.py --push     AI社員の段階の上げる／戻す提案
@@ -23,7 +25,7 @@
 # いつ動く: 土曜 9:00（~/Library/LaunchAgents/com.matsunoma.jarvis.weekly-review-314.plist が引数なしで呼ぶ。
 #   登録は launchd/install_weekly_review_314_launchd.sh。このランナーは登録を変えない）。
 # ログ: 1 は <611 ログ置き場>/cursor_fetch.log、3 は同じ置き場の watch.log（既定 ~/Library/Logs/jarvis_ai_usage）。
-#   4・5 は <リポ>/.jarvis_state/loopware/weekly.md・weekly.err。それ以外と失敗の一行は plist の
+#   4・4b・5 は <リポ>/.jarvis_state/loopware/weekly.md・decisions.md・weekly.err。それ以外と失敗の一行は plist の
 #   ~/Library/Logs/jarvis_weekly_review_314/launchd.out.log / launchd.err.log。
 #
 # 要る設定（どれも省略時は従来どおりの動き）:
@@ -67,6 +69,8 @@ fi
 AI_LOG_DIR="${WEEKLY_REVIEW_314_AI_USAGE_LOG_DIR:-${HOME}/Library/Logs/jarvis_ai_usage}"
 LW_DIR="$REPO_DIR/.jarvis_state/loopware"
 S="$REPO_DIR/scripts"
+# 週報の置き場所（既定の Vault の中。ここだけ Drive へ上がる）
+LW_NOTE_DIR="$HOME/Documents/500_Obsidian_r1/03_Literature Note(まとめノート)/仕事術・AI連携/ループウェア週次"
 
 if [[ "${WEEKLY_REVIEW_314_RUNNER_DRY_RUN:-}" == "1" ]]; then
   echo "weekly_review_314_runner: dry-run（Python は起動しない）"
@@ -78,6 +82,7 @@ if [[ "${WEEKLY_REVIEW_314_RUNNER_DRY_RUN:-}" == "1" ]]; then
   echo "  2: $PY $S/jarvis_ai_usage_weekly.py --push"
   echo "  3: $PY $S/jarvis_ai_usage_watch.py --weekly --push --post"
   echo "  4: $PY $S/jarvis_loopware_weekly.py --publish"
+  echo "  4b: $PY $S/jarvis_owner_decisions_weekly.py --obsidian-dir $LW_NOTE_DIR --out $LW_DIR/decisions.md"
   echo "  5: $PY $S/jarvis_loopware_status.py"
   echo "  6: $PY $S/jarvis_agent_weekly_activity.py --push"
   echo "  7: $PY $S/jarvis_agent_stage_review.py --push"
@@ -100,6 +105,14 @@ mkdir -p "$AI_LOG_DIR"
 mkdir -p "$LW_DIR"
 "$PY" "$S/jarvis_loopware_weekly.py" --publish \
   > "$LW_DIR/weekly.md" 2>> "$LW_DIR/weekly.err" || true
+# 4b. ループウェアの週報: Obsidian の ループウェア週次/YYYY-Www.md に書き、続けて Drive へ上げる（AI なし・アイテム444）
+# 失敗しても 314 は止めない。#ops に1行だけ出す（要らなくなったら下の post の2行を消せば戻る）
+if ! "$PY" "$S/jarvis_owner_decisions_weekly.py" --obsidian-dir "$LW_NOTE_DIR" --out "$LW_DIR/decisions.md" \
+  >> "$LW_DIR/weekly.err" 2>&1; then
+  echo "loopware weekly note failed" >&2
+  "$PY" "$S/jarvis_slack_webhook_post.py" --channel ops --agent 314 --signal off --no-fb-footer \
+    --text "【ops】314 ループウェア週報を Obsidian か Drive に置けなかった。ログ: .jarvis_state/loopware/weekly.err" >/dev/null 2>&1 || true
+fi
 # 5. 見張りファイルも更新（315 鮮度監視が weekly.published_at を見る）
 "$PY" "$S/jarvis_loopware_status.py" >> "$LW_DIR/weekly.err" 2>&1 || true
 # 6. AI社員・Grok Bot の週次稼働（起動・実働・件数・失敗・Slack 報告・Grok の成果物メール）。AI なし・失敗しても 314 は止めない

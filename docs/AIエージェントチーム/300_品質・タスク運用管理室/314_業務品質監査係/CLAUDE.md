@@ -165,7 +165,7 @@ Orca が閉じている・Mac が止まっていると 9:40 の回は走らな�
 
 ### Loopware への候補公開とルール帳
 
-`--loopware` は機械で束ねたルール候補（最大3件）・効いたルール・残っている理由を週次 MD に加え、候補を Loopware「今週の学び」に置く。`--improvement-logs` は各社員の改善ログを更新し、`--obsidian-dir` は週報を保存する。
+`--loopware` は機械で束ねたルール候補（最大3件）・効いたルール・残っている理由を週次 MD に加え、候補を Loopware「今週の学び」に置く。`--improvement-logs` は各社員の改善ログを更新し、`--obsidian-dir` は週報を保存する。週報は土曜9:00の runner（`launchd/weekly_review_314_runner.sh` の 4b・AI なし）が Obsidian の `ループウェア週次/YYYY-Www.md` に書いて Drive へも上げるので、上の手順1に `--obsidian-dir` は足さない（失敗時だけ #ops に1行・アイテム444）。
 
 AI が要るのは `needs_ai`（言い回し）の候補だけ。差分を読んで文言を1行にし、ルール帳 `learned_rules.md` の `## 仮説` に置く。その他は機械の結果を使う。ルール帳を直し先の第一候補とし、Loopware で松野さんが「採用」したルールを `scripts/jarvis_loopware_apply_rules.py --commit` で `## 確定ルール`（最大10行）へ反映する。効果は `payload.applied_rules` で確認する。
 

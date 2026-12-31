@@ -19,11 +19,14 @@ RUNNER = REPO / "launchd" / "weekly_review_314_runner.sh"
 ZSH = shutil.which("zsh") or "/bin/zsh"
 DROP = ("WEEKLY_REVIEW_314", "JARVIS_WEEKLY_REVIEW_314", "JARVIS_PRIVATE", "JARVIS_PYTHON",
         "JARVIS_SUPABASE", "DUMMY_SECRET", "FAKE_FAIL")
+NOTE_DIR = "Documents/500_Obsidian_r1/03_Literature Note(まとめノート)/仕事術・AI連携/ループウェア週次"
+NOTE_STEP = "jarvis_owner_decisions_weekly.py"
 STEPS = [
     ("jarvis_cursor_usage_fetch.py", ""),
     ("jarvis_ai_usage_weekly.py", "--push"),
     ("jarvis_ai_usage_watch.py", "--weekly --push --post"),
     ("jarvis_loopware_weekly.py", "--publish"),
+    (NOTE_STEP, "--obsidian-dir {home}/" + NOTE_DIR + " --out {root}/.jarvis_state/loopware/decisions.md"),
     ("jarvis_loopware_status.py", ""),
     ("jarvis_agent_weekly_activity.py", "--push"),
     ("jarvis_agent_stage_review.py", "--push"),
@@ -85,6 +88,9 @@ class WeeklyReview314RunnerTests(unittest.TestCase):
         return subprocess.run([ZSH, str(self.runner)], env=env, capture_output=True, text=True,
                               timeout=30, cwd=str(cwd or self.d))
 
+    def _steps(self) -> list[tuple[str, str]]:
+        return [(n, a.format(home=self.home, root=self.root)) for n, a in STEPS]
+
     def _calls(self) -> list[list[str]]:
         if not self.log.exists():
             return []
@@ -94,7 +100,9 @@ class WeeklyReview314RunnerTests(unittest.TestCase):
         r = self._run()
         self.assertEqual(r.returncode, 0, r.stderr)
         calls = self._calls()
-        self.assertEqual([(c[0], c[1]) for c in calls], STEPS)
+        # macOS は /var と /private/var の見え方が違うので、そろえて比べる
+        self.assertEqual([(c[0], c[1].replace("/private/var/", "/var/")) for c in calls],
+                         [(n, a.replace("/private/var/", "/var/")) for n, a in self._steps()])
         root = str(self.root.resolve())
         for c in calls:
             self.assertEqual(Path(c[2]).resolve(), Path(root), "リポのルートで動く")
@@ -132,6 +140,16 @@ class WeeklyReview314RunnerTests(unittest.TestCase):
         self.assertIn("agent_handoff_weekly failed", r.stderr)
         r2 = self._run(FAKE_FAIL="jarvis_weekly_review_314.py")
         self.assertEqual(r2.returncode, 1)
+
+    def test_note_failure_posts_one_line_to_ops_and_continues(self):
+        r = self._run(FAKE_FAIL=f"{NOTE_STEP} jarvis_slack_webhook_post.py")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        names = [c[0] for c in self._calls()]
+        self.assertEqual(names.count("jarvis_slack_webhook_post.py"), 1)
+        self.assertEqual(names[-1], "jarvis_weekly_review_314.py")
+        post = next(c[1] for c in self._calls() if c[0] == "jarvis_slack_webhook_post.py")
+        self.assertIn("--channel ops", post)
+        self.assertIn("ループウェア週報", post)
 
     def test_missing_env_stops_clearly_without_calling(self):
         r = self._run(WEEKLY_REVIEW_314_ENV_FILE=str(self.d / "nope.env"))
@@ -176,7 +194,7 @@ class WeeklyReview314RunnerTests(unittest.TestCase):
         self.assertEqual(self._calls(), [])
         self.assertFalse(self.ai_log.exists())
         root = str(self.root)  # pwd の見え方（/var と /private/var）はそろえず、そのまま比べる
-        for name, args in STEPS:
+        for name, args in self._steps():
             self.assertIn(f"{root}/scripts/{name} {args}".rstrip(), r.stdout)
         self.assertNotIn("dummy-secret-value", r.stdout)
 
