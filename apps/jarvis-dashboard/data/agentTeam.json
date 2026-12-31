@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-31T07:35:54+09:00",
+  "updated": "2026-12-31T11:47:59+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -6560,7 +6560,7 @@
           {
             "id": "schedule",
             "on": true,
-            "detail": "火・金 **09:00** JST — bank check ＋（設定時）stale 更新 ＋ Watch（`--skip-finance`） / 毎日 **12:00** JST（2026-12-06 松野さん決定） — CSV 取込 → learn → Watch → snapshot / GHA `zaim-finance-sync` — check と Watch（**更新ボタンは押さない**） / 毎日 **13:00** JST（12:00 の取込の後）— Orca 定時。**事前チェックつき**（`scripts/precheck_zaim_613.py`）で、**知らせるのは変化があった時だけ**。報告先は **#ops**。手順は §6b-2",
+            "detail": "火・金 **09:00** JST — bank check ＋（設定時）stale 更新 ＋ Watch（`--skip-finance`） / 毎日 **12:00** JST（2026-12-06 松野さん決定） — **PayPayカードの連携更新（1日1回・§6 A-2）** → CSV 取込 → learn → Watch → snapshot / 火・金 **09:00** JST — Orca 定時の事前チェックが更新を押す（§6 A-2） / GHA `zaim-finance-sync` — check と Watch（**更新ボタンは押さない**） / 毎日 **13:00** JST（12:00 の取込の後）— Orca 定時。**事前チェックつき**（`scripts/precheck_zaim_613.py`）で、**知らせるのは変化があった時だけ**。報告先は **#ops**。手順は §6b-2",
             "raw": "**時間（本線・朝）**: 火・金 **09:00** JST — bank check ＋（設定時）stale 更新 ＋ Watch（`--skip-finance`）"
           },
           {

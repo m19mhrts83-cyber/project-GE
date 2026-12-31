@@ -134,6 +134,8 @@ class _Parser(HTMLParser):
             name = key.split(".", 1)[1]
             # 同じ名前が複数回出るもの（faqLink 等）は先勝ち
             self.cur.setdefault(name, text)
+            if name == "textMuted" and text.startswith("更新中"):
+                self.cur["processing"] = "1"
 
 
 def parse_online_accounts_html(html: str) -> list[dict[str, Any]]:
@@ -141,7 +143,8 @@ def parse_online_accounts_html(html: str) -> list[dict[str, Any]]:
 
     返す値: website（サービス名）, account（口座名）, last_updated（JST の ISO か None）,
     auto_unsupported, notice（エラー・注意の文言か None）, group（Zaim の更新区分）,
-    periodic_only（『定期更新のみ』表示）, link_broken（『連携できない』表示）。
+    periodic_only（『定期更新のみ』表示）, link_broken（『連携できない』表示）,
+    processing（『更新中...』表示。注意文は前のまま残ることがある）。
     """
     p = _Parser()
     p.feed(html or "")
@@ -164,6 +167,7 @@ def parse_online_accounts_html(html: str) -> list[dict[str, Any]]:
                 "group": r.get("group"),
                 "periodic_only": "定期更新のみ" in (f.get("caution") or ""),
                 "link_broken": "連携できない" in (f.get("faqLink") or ""),
+                "processing": bool(f.get("processing")),
             }
         )
     return out
