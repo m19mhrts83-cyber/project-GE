@@ -48,7 +48,7 @@
 
 - [x] **時間（本線・朝）**: 火・金 **09:00** JST — bank check ＋（設定時）stale 更新 ＋ Watch（`--skip-finance`）
 - [x] **時間（本線・昼）**: 毎日 **12:00** JST（2026-12-06 松野さん決定） — **PayPayカードの連携更新（1日1回・§6 A-2）** → CSV 取込 → learn → Watch → snapshot
-- [x] **時間（手動更新だけの口座）**: 火・金 **09:00** JST — Orca 定時（事前チェック `~/.local/bin/zaim-manual-only-precheck`）→ `jarvis_zaim_bank_sync_manual.py --manual-only`
+- [x] **時間（自動取得非対応の口座）**: 火・金 **09:00** JST — Orca 定時の事前チェックが更新を押す（§6 A-2）
 - [x] **時間／CI**: GHA `zaim-finance-sync` — check と Watch（**更新ボタンは押さない**）
 - [x] **人が頼む（副）**: 「Zaim 見て」「再接続して」「費目直して」等 → runner／reconnect
 - [x] **ダッシュキュー**: `/zaim`「今すぐ更新」→ Mac `refresh_queue` poll
@@ -128,7 +128,7 @@
 Zaim が PayPayカードの更新中に「追加の質問（確認コード）」を出した時だけ、Mac の iMessage に届いたコードを1回入れる。部品は `scripts/jarvis_zaim_question_otp.py`、画面の流れは `jarvis_zaim_bank_sync_manual.py`。
 
 - **対象**: `config/zaim_bank_sync_watch.yaml` の `question_auto`（許可リスト）だけ。今は PayPayカードのみ。銀行の IB・送金・618 の取得器では使わない
-- **いつ押すか**: 1日1回だけ（再ログイン台帳 `paypay_card` で数える。22〜7時は押さない）。火・金は 09:00 の手動口座の回、ほかの日は 12:00 の CSV 取込みの前。最終更新が今日または6時間以内・更新中なら押さない（人や Zaim が更新した直後）。質問がすでに開いている時も押さない（人が答えている途中かもしれない）。`--from-stale` はこの口座を押さない
+- **いつ押すか**: 1日1回だけ（再ログイン台帳 `paypay_card` で数える。22〜7時は押さない）。火・金は 09:00 の Orca 定時（`~/.local/bin/zaim-manual-only-precheck` → `--manual-only`）、ほかの日は 12:00 の CSV 取込みの前。最終更新が今日または6時間以内・更新中なら押さない（人や Zaim が更新した直後）。質問がすでに開いている時も押さない（人が答えている途中かもしれない）。`--from-stale` はこの口座を押さない
 - **読む通知**: chat.db を読み取り専用で開き、押した時刻から5分以内・受信だけ・許可した送り主だけを SQL で絞る。本文の型（`@login.yahoo.co.jp #コード` まで全文一致）に合う一番新しい1通。小窓を開いてから最長90秒待つ
 - **入れる条件**: 小窓の見出しが口座のサービス名と同じ・質問文が合う・欄が1つ・［送信］が1つ。パスワード欄（ログイン情報の小窓）・画像認証・別の質問なら何も入れない。送信は同じ回で1回だけ。2度目の質問は人へ
 - **人へ回る時**: 結果が `needs_human`（終了コード 3）。`question` に理由の語（`no_code`・`login_form`・`other_question` など）だけが出る
