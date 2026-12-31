@@ -53,14 +53,8 @@ KIND_LABEL = {
 }
 # C の理由に出す言い方（物件そのものが無い型は「物件ではない」、まとめメールは別の内訳）
 KIND_C_REASON = {"multi_listing_digest": "まとめメール（複数の物件）は1物件として出さない"}
-_DIGEST_TITLE = re.compile(r"[(（]\s*(\d+)\s*件\s*[)）]")
-
-
-def is_multi_listing_digest(title: str) -> bool:
-    """件名に「（5件）」のような件数がある、新着・値下げ物件のまとめメールか（2件以上）。"""
-    t = nfkc(title)
-    m = _DIGEST_TITLE.search(t)
-    return bool(m and int(m.group(1)) >= 2 and re.search(r"物件|新着|値下げ", t))
+# 取込・117と共通の判定を使う。
+from jarvis_kurashift_mail_not_listing import is_multi_listing_digest
 
 
 def c_reason(kind: str) -> str:

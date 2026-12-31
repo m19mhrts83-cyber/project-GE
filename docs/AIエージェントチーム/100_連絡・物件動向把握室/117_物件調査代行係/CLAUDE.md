@@ -136,3 +136,5 @@ python3 scripts/jarvis_property_research_117.py status
 - 工程05（公開情報の調査）を手で行う AI（今は Orca 上の Claude）。ログインの要るサイト・送信は使わない
 - ダッシュボード: `apps/jarvis-dashboard` の `/agent-handoffs`（台帳の画面）
 - 動作確認: `python3 scripts/jarvis_property_research_117.py status`・テスト `python3 -m unittest scripts/tests/test_property_research_117.py`
+
+- アイテム749再発調査・判定追加（2026-12-31）: [事実・推測・未確認と検証](./再発調査_20261231.md)。フォーム送信通知・修繕候補の専用印・複数物件通知を共通判定へ。既存行は変更しない。

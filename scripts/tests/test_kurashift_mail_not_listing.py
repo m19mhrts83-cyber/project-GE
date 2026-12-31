@@ -23,6 +23,10 @@ NO_LISTING_BODY = (
 
 # すべて架空。希望予算・引用の物件情報があっても控えは紹介物件ではない。
 NEW_NON_LISTINGS = (
+    ("ホームページの『お問い合わせ』より送信", "架空ホームページの『お問い合わせ』よりメールがありました。\n"
+     "お問い合わせ内容：戸建を探しています。予算700万円です。", "own_inquiry_copy"),
+    ("[Grok修繕候補] 架空市 内装", "bot: 修繕業者開拓\n候補一覧：架空施工店", "vendor_directory"),
+    ("値下げ＆新着物件（7件）", "架空地域の物件まとめ", "multi_listing_digest"),
     ("お問い合わせの控え", "戸建を探しています。予算は700万円、土地100㎡を希望します。", "own_inquiry_copy"),
     ("お問い合わせ内容のご確認", "お問い合わせをいただき誠にありがとうございます。自動返信メールです。\n"
      "お問い合わせ内容：戸建を探しています。予算700万円。", "own_form_receipt"),
@@ -78,6 +82,8 @@ class AdditionalNotListingTest(unittest.TestCase):
             ("Re: お問い合わせ", "お問い合わせありがとうございます。下記の物件はいかがでしょうか。価格700万円"),
             ("お問い合わせありがとうございます", "お問い合わせ内容：戸建。物件資料をお送りいたします。"),
             ("Re: お問い合わせの控え", "物件資料を添付しました。\n> 戸建を探しています。"),
+            ("新着物件（1件）", "架空市の戸建"),
+            ("架空ホームページのお問い合わせ", "こちらの物件資料をお送りいたします。価格700万円"),
             ("物件一覧まとめ", "架空市の戸建2件をご案内します。"),
             ("修繕業者一覧付き物件紹介", "所在地：架空市\n価格700万円"),
             ("物件のご紹介", "架空市の戸建です。修繕業者一覧もご案内できます。"),
@@ -90,7 +96,7 @@ class AdditionalNotListingTest(unittest.TestCase):
                 self.assertEqual(nl.not_listing_reason(subject, body), "")
 
     def test_receipt_guard_switch_is_preserved(self):
-        subject, body, _ = NEW_NON_LISTINGS[1]
+        subject, body, _ = next(x for x in NEW_NON_LISTINGS if x[2] == "own_form_receipt")
         with patch.dict(os.environ, {nl.RECEIPT_GUARD_DISABLE_ENV: "1"}):
             self.assertEqual(nl.not_listing_reason(subject, body), "")
 

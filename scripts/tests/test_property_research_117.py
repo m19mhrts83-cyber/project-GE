@@ -859,19 +859,20 @@ class CandidatesSkipNotListing(AutoCandidates):
     def test_inquiry_receipt_and_vendor_directory_are_skipped_without_changing_rows(self):
         import copy
         rows = [
-            _deal(1, title="お問い合わせの控え", summary_json={"snippet": "戸建を探しています。予算700万円です。"}),
+            _deal(1, title="ホームページの『お問い合わせ』より送信", summary_json={"snippet": "架空ホームページの『お問い合わせ』よりメールがありました。戸建を探しています。予算700万円です。"}),
             _deal(2, title="お問い合わせ内容のご確認", summary_json={"snippet":
                   "お問い合わせをいただき誠にありがとうございます。自動返信メールです。お問い合わせ内容：戸建を探しています。"}),
-            _deal(3, title="修繕業者一覧", summary_json={"snippet": "架空工務店A・架空修理店Bをまとめました。"}),
+            _deal(3, title="[Grok修繕候補] 架空市 内装", summary_json={"snippet": "架空工務店A・架空修理店Bをまとめました。"}),
             _deal(4, title="架空市の戸建紹介", summary_json={"snippet": "所在地：架空市。価格700万円。土地100㎡。"}),
         ]
         self.sb.tables["kurashift_re_deals"] = rows
+        rows.append(_deal(5, title="値下げ＆新着物件（7件）", summary_json={"snippet": "複数の物件のお知らせ"}))
         before = copy.deepcopy(rows)
         code, out, rid = self.prepare("orca", "--mode", "dry-run")
         self.assertEqual(code, 0, out)
         run = m.load_run(rid)
         self.assertEqual([t["deal_id"] for t in run["targets"]], ["d4"])
-        self.assertEqual(run["stages"]["n05"]["from_deals"]["skipped"]["not_listing"], 3)
+        self.assertEqual(run["stages"]["n05"]["from_deals"]["skipped"]["not_listing"], 4)
         self.assertEqual(self.sb.tables["kurashift_re_deals"], before)
 
 
