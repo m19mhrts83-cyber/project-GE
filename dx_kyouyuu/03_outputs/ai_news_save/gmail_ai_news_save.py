@@ -56,7 +56,7 @@ from dx_shared_folder import find_in_shared_folder
 
 # 設定
 SCRIPT_DIR = Path(__file__).resolve().parent
-# フォルダーの名前は config/dx_shared_folder_names.txt（新旧どちらの名前でも見つかる）
+# 置き場は config/dx_shared_folder_names.txt（新旧どちらの置き場でも見つかる）
 DEFAULT_SAVE_PATH = find_in_shared_folder("05_knowledge/いけともAIニュース")
 # credentials は 215 フォルダの gmail_to_yoritoori と共通
 DEFAULT_CREDENTIALS_DIR = Path(
