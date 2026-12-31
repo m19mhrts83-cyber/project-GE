@@ -1,5 +1,5 @@
 # 共有ドライブ「東海DX互助会 メンバー共有」の中の、資料フォルダーの名前（1行に1つ・上から順に探す）
 # 名前を変える時は、新しい名前を一番上に足す。古い名前は、Drive 側の変更が済むまで残す。
-# 使う所: dx_kyouyuu/03_outputs/ai_news_save/dx_shared_folder.py、sync_to_git.sh
+# 使う所: dx_kyouyuu/03_outputs/ai_news_save/dx_shared_folder.py
 資料ライブラリ
 DX互助会_共有フォルダ

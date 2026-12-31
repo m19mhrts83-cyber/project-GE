@@ -68,7 +68,7 @@ class BlockTests(unittest.TestCase):
     def test_plain_text_fallback(self):
         text = blk.build_consult_text([ITEM], md_note="2026-10-23_s9_candidates.md")
         self.assertIn("採用／見送りは上のボタンで", text)
-        self.assertIn("次: Jarvisに依頼", text)
+        self.assertIn("次: 大佐に依頼", text)
 
 
 class DecisionApplyTests(unittest.TestCase):

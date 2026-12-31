@@ -1,8 +1,8 @@
 {
  "id": "ask-link-proof",
  "title": "判断ログ・質問台帳へのつながりの実証",
- "as_of": "2026-12-31T13:05:00+09:00",
- "due_note": "期限は案（大佐の了承待ち）",
+ "as_of": "2026-12-31T13:26:00+09:00",
+ "due_note": "期限は 12/31 に大佐が了承",
  "scope_rule": "直近14日に動いていて、松野さんに質問を出す AI 担当。同じ基盤でも担当ごとに1と数える",
  "closed": null,
  "agents": [
@@ -38,7 +38,7 @@
     },
     "4": {
      "state": "untested",
-     "note": "期限切れ・未回答・保留の試験行はまだ"
+     "note": "試験行（質問ID 57〜60）はできた。本人が引くのはこれから"
     },
     "5": {
      "state": "untested",
@@ -51,7 +51,7 @@
    "next": [
     {
      "who": "ジュゲム",
-     "what": "期限切れ・未回答・保留・失敗の試験行を1回ずつ引く"
+     "what": "81_ の手順の文で、回答済み・期限切れ・未回答・保留・失敗を1回ずつ引く"
     },
     {
      "who": "松野さん",
@@ -199,18 +199,21 @@
    "id": "taisa",
    "name": "大佐",
    "group": "Orca",
-   "connection": "none",
+   "connection": "shared",
    "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 378回・判断DM 48回",
    "due": "2027-01-09",
    "checks": {
     "1": {
-     "state": "fail",
-     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
+     "state": "exception",
+     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い。この形を例外として松野さんが認めた",
      "evidence": [
+      "アイテム642 の松野さんの答え 12/31",
       "config:scripts/ask_ledger.py AGENT_RE",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
-     ]
+     ],
+     "ok_ref": "アイテム642 の松野さんの答え 12/31",
+     "ok_at": "2026-12-31"
     },
     "2": {
      "state": "waiting",
@@ -230,10 +233,6 @@
     }
    },
    "next": [
-    {
-     "who": "大佐",
-     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
-    },
     {
      "who": "大佐",
      "what": "自分のチャットで試験行の手順を1回通す"
@@ -244,18 +243,21 @@
    "id": "captain_100",
    "name": "こんぶ隊長（100）",
    "group": "Orca",
-   "connection": "none",
+   "connection": "shared",
    "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 20回・判断DM 18回",
    "due": "2027-01-15",
    "checks": {
     "1": {
-     "state": "fail",
-     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
+     "state": "exception",
+     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い。この形を例外として松野さんが認めた",
      "evidence": [
+      "アイテム642 の松野さんの答え 12/31",
       "config:scripts/ask_ledger.py AGENT_RE",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
-     ]
+     ],
+     "ok_ref": "アイテム642 の松野さんの答え 12/31",
+     "ok_at": "2026-12-31"
     },
     "2": {
      "state": "waiting",
@@ -275,10 +277,6 @@
     }
    },
    "next": [
-    {
-     "who": "大佐",
-     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
-    },
     {
      "who": "こんぶ隊長（100）",
      "what": "自分のチャットで試験行の手順を1回通す"
@@ -289,18 +287,21 @@
    "id": "captain_300",
    "name": "ラス隊長（300）",
    "group": "Orca",
-   "connection": "none",
+   "connection": "shared",
    "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 13回・判断DM 10回",
    "due": "2027-01-15",
    "checks": {
     "1": {
-     "state": "fail",
-     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
+     "state": "exception",
+     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い。この形を例外として松野さんが認めた",
      "evidence": [
+      "アイテム642 の松野さんの答え 12/31",
       "config:scripts/ask_ledger.py AGENT_RE",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
-     ]
+     ],
+     "ok_ref": "アイテム642 の松野さんの答え 12/31",
+     "ok_at": "2026-12-31"
     },
     "2": {
      "state": "waiting",
@@ -320,10 +321,6 @@
     }
    },
    "next": [
-    {
-     "who": "大佐",
-     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
-    },
     {
      "who": "ラス隊長（300）",
      "what": "自分のチャットで試験行の手順を1回通す"
@@ -338,18 +335,21 @@
    "id": "captain_500",
    "name": "ペド隊長（500）",
    "group": "Orca",
-   "connection": "none",
+   "connection": "shared",
    "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 16回・判断DM 13回",
    "due": "2027-01-15",
    "checks": {
     "1": {
-     "state": "fail",
-     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
+     "state": "exception",
+     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い。この形を例外として松野さんが認めた",
      "evidence": [
+      "アイテム642 の松野さんの答え 12/31",
       "config:scripts/ask_ledger.py AGENT_RE",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
-     ]
+     ],
+     "ok_ref": "アイテム642 の松野さんの答え 12/31",
+     "ok_at": "2026-12-31"
     },
     "2": {
      "state": "waiting",
@@ -369,10 +369,6 @@
     }
    },
    "next": [
-    {
-     "who": "大佐",
-     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
-    },
     {
      "who": "ペド隊長（500）",
      "what": "自分のチャットで試験行の手順を1回通す"
@@ -383,18 +379,21 @@
    "id": "captain_600",
    "name": "ラコ隊長（600）",
    "group": "Orca",
-   "connection": "none",
+   "connection": "shared",
    "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 32回・判断DM 30回",
    "due": "2027-01-15",
    "checks": {
     "1": {
-     "state": "fail",
-     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
+     "state": "exception",
+     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い。この形を例外として松野さんが認めた",
      "evidence": [
+      "アイテム642 の松野さんの答え 12/31",
       "config:scripts/ask_ledger.py AGENT_RE",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
-     ]
+     ],
+     "ok_ref": "アイテム642 の松野さんの答え 12/31",
+     "ok_at": "2026-12-31"
     },
     "2": {
      "state": "waiting",
@@ -414,10 +413,6 @@
     }
    },
    "next": [
-    {
-     "who": "大佐",
-     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
-    },
     {
      "who": "ラコ隊長（600）",
      "what": "自分のチャットで試験行の手順を1回通す"
@@ -428,18 +423,21 @@
    "id": "captain_800",
    "name": "ポン隊長（800）",
    "group": "Orca",
-   "connection": "none",
+   "connection": "shared",
    "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 3回・判断DM 3回",
    "due": "2027-01-15",
    "checks": {
     "1": {
-     "state": "fail",
-     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い",
+     "state": "exception",
+     "note": "Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い。この形を例外として松野さんが認めた",
      "evidence": [
+      "アイテム642 の松野さんの答え 12/31",
       "config:scripts/ask_ledger.py AGENT_RE",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
-     ]
+     ],
+     "ok_ref": "アイテム642 の松野さんの答え 12/31",
+     "ok_at": "2026-12-31"
     },
     "2": {
      "state": "waiting",
@@ -459,10 +457,6 @@
     }
    },
    "next": [
-    {
-     "who": "大佐",
-     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
-    },
     {
      "who": "ポン隊長（800）",
      "what": "自分のチャットで試験行の手順を1回通す"
@@ -473,18 +467,21 @@
    "id": "sp_jonathan",
    "name": "ジョナサン（DX・AI教育）",
    "group": "Orca",
-   "connection": "none",
-   "route": "無し（台帳に名前が無い）",
+   "connection": "shared",
+   "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 26回・判断DM 0回",
    "due": "2027-01-22",
    "checks": {
     "1": {
-     "state": "fail",
-     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "state": "exception",
+     "note": "名前は登録済み（specialist_001・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い。この形を例外として松野さんが認めた",
      "evidence": [
-      "config:scripts/ask_ledger.py AGENT_RE",
+      "アイテム642 の松野さんの答え 12/31",
+      "migration 20270108_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
-     ]
+     ],
+     "ok_ref": "アイテム642 の松野さんの答え 12/31",
+     "ok_at": "2026-12-31"
     },
     "2": {
      "state": "waiting",
@@ -504,10 +501,6 @@
     }
    },
    "next": [
-    {
-     "who": "大佐",
-     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
-    },
     {
      "who": "ジョナサン（DX・AI教育）",
      "what": "自分のチャットで試験行の手順を1回通す"
@@ -518,18 +511,21 @@
    "id": "sp_joseph",
    "name": "ジョセフ（神大家AI推進）",
    "group": "Orca",
-   "connection": "none",
-   "route": "無し（台帳に名前が無い）",
+   "connection": "shared",
+   "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 44回・判断DM 0回",
    "due": "2027-01-22",
    "checks": {
     "1": {
-     "state": "fail",
-     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "state": "exception",
+     "note": "名前は登録済み（specialist_002・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い。この形を例外として松野さんが認めた",
      "evidence": [
-      "config:scripts/ask_ledger.py AGENT_RE",
+      "アイテム642 の松野さんの答え 12/31",
+      "migration 20270108_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
-     ]
+     ],
+     "ok_ref": "アイテム642 の松野さんの答え 12/31",
+     "ok_at": "2026-12-31"
     },
     "2": {
      "state": "waiting",
@@ -549,10 +545,6 @@
     }
    },
    "next": [
-    {
-     "who": "大佐",
-     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
-    },
     {
      "who": "ジョセフ（神大家AI推進）",
      "what": "自分のチャットで試験行の手順を1回通す"
@@ -563,18 +555,21 @@
    "id": "sp_dio",
    "name": "ディオ（物件コンセプト）",
    "group": "Orca",
-   "connection": "none",
-   "route": "無し（台帳に名前が無い）",
+   "connection": "shared",
+   "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 19回・判断DM 15回",
    "due": "2027-01-22",
    "checks": {
     "1": {
-     "state": "fail",
-     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "state": "exception",
+     "note": "名前は登録済み（specialist_003・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い。この形を例外として松野さんが認めた",
      "evidence": [
-      "config:scripts/ask_ledger.py AGENT_RE",
+      "アイテム642 の松野さんの答え 12/31",
+      "migration 20270108_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
-     ]
+     ],
+     "ok_ref": "アイテム642 の松野さんの答え 12/31",
+     "ok_at": "2026-12-31"
     },
     "2": {
      "state": "waiting",
@@ -594,10 +589,6 @@
     }
    },
    "next": [
-    {
-     "who": "大佐",
-     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
-    },
     {
      "who": "ディオ（物件コンセプト）",
      "what": "自分のチャットで試験行の手順を1回通す"
@@ -608,18 +599,21 @@
    "id": "sp_wham",
    "name": "ワムウ（大家業・買い進め）",
    "group": "Orca",
-   "connection": "none",
-   "route": "無し（台帳に名前が無い）",
+   "connection": "shared",
+   "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 24回・判断DM 22回",
    "due": "2027-01-22",
    "checks": {
     "1": {
-     "state": "fail",
-     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "state": "exception",
+     "note": "名前は登録済み（specialist_004・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い。この形を例外として松野さんが認めた",
      "evidence": [
-      "config:scripts/ask_ledger.py AGENT_RE",
+      "アイテム642 の松野さんの答え 12/31",
+      "migration 20270108_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
-     ]
+     ],
+     "ok_ref": "アイテム642 の松野さんの答え 12/31",
+     "ok_at": "2026-12-31"
     },
     "2": {
      "state": "waiting",
@@ -639,10 +633,6 @@
     }
    },
    "next": [
-    {
-     "who": "大佐",
-     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
-    },
     {
      "who": "ワムウ（大家業・買い進め）",
      "what": "自分のチャットで試験行の手順を1回通す"
@@ -653,18 +643,21 @@
    "id": "sp_bucciarati",
    "name": "ブチャラティ（経営・税務・法務）",
    "group": "Orca",
-   "connection": "none",
-   "route": "無し（台帳に名前が無い）",
+   "connection": "shared",
+   "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 8回・判断DM 0回",
    "due": "2027-01-22",
    "checks": {
     "1": {
-     "state": "fail",
-     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "state": "exception",
+     "note": "名前は登録済み（specialist_005・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い。この形を例外として松野さんが認めた",
      "evidence": [
-      "config:scripts/ask_ledger.py AGENT_RE",
+      "アイテム642 の松野さんの答え 12/31",
+      "migration 20270108_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
-     ]
+     ],
+     "ok_ref": "アイテム642 の松野さんの答え 12/31",
+     "ok_at": "2026-12-31"
     },
     "2": {
      "state": "waiting",
@@ -684,10 +677,6 @@
     }
    },
    "next": [
-    {
-     "who": "大佐",
-     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
-    },
     {
      "who": "ブチャラティ（経営・税務・法務）",
      "what": "自分のチャットで試験行の手順を1回通す"
@@ -698,18 +687,21 @@
    "id": "sp_speedwagon",
    "name": "スピードワゴン（投資・資産運用）",
    "group": "Orca",
-   "connection": "none",
-   "route": "無し（台帳に名前が無い）",
+   "connection": "shared",
+   "route": "Mac の CLI（共用の鍵）",
    "basis": "直近14日の質問: 判断待ちの札 20回・判断DM 0回",
    "due": "2027-01-22",
    "checks": {
     "1": {
-     "state": "fail",
-     "note": "台帳に名前の登録が無く、引いても自分の名前で残らない",
+     "state": "exception",
+     "note": "名前は登録済み（specialist_006・12/31）。Mac の共用の鍵（管理者の権限）で、名前は自己申告。本人専用の口が無い。この形を例外として松野さんが認めた",
      "evidence": [
-      "config:scripts/ask_ledger.py AGENT_RE",
+      "アイテム642 の松野さんの答え 12/31",
+      "migration 20270108_ask_ledger_specialist_names.sql（12/31 適用）",
       "db:direct_tokens（12/31 確認・この担当の鍵なし）"
-     ]
+     ],
+     "ok_ref": "アイテム642 の松野さんの答え 12/31",
+     "ok_at": "2026-12-31"
     },
     "2": {
      "state": "waiting",
@@ -729,10 +721,6 @@
     }
    },
    "next": [
-    {
-     "who": "大佐",
-     "what": "①の形を決める（共用の鍵を例外にするか、専用の鍵を作るか）"
-    },
     {
      "who": "スピードワゴン（投資・資産運用）",
      "what": "自分のチャットで試験行の手順を1回通す"

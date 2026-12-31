@@ -19,7 +19,7 @@ defaults:
     secrets_note: "社員 .env は最小セット。マスターは .env.jarvis_private"
   grok:
     secrets_policy: none
-    secrets_note: "サイトID／パスワード・APIトークンは持たない。Mac実行・秘密は Jarvis（JarvisBox フォーク）"
+    secrets_note: "サイトID／パスワード・APIトークンは持たない。Mac実行・秘密は大佐側（大佐の工兵かミス・レモン。JarvisBox フォーク）"
     human_gate: "対外送信・金・削除は松野了承／Jarvis ゲート"
 
 # AI社員（agents_registry の id）

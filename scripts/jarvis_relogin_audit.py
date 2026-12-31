@@ -46,9 +46,13 @@ ALLOWED_FIELDS = frozenset(
         "criteria_id",  # 適用した基準の id
         "launchd",  # launchd 起動か（bool）
         "check",  # 事前点検の項目名
+        # 確認コードの「見るだけ」の真偽（zaim_question_observe。値は入らない・bool だけ）
+        "heading_match", "question_match", "one_field", "one_submit", "code_arrived", "body_match",
     }
 )
 
+# bool 以外は受けない項目（真偽に見せかけた値を書かせない）
+BOOL_FIELDS = frozenset({"heading_match", "question_match", "one_field", "one_submit", "code_arrived", "body_match"})
 _MAX_STR = 80
 _CODE_LIKE = re.compile(r"^\d{4,8}$")
 _secrets_lock = threading.Lock()
@@ -103,7 +107,7 @@ def sanitize(fields: dict[str, Any]) -> dict[str, Any]:
     for k, v in fields.items():
         if k not in ALLOWED_FIELDS:
             continue
-        out[k] = _scrub(v)
+        out[k] = bool(v) if k in BOOL_FIELDS else _scrub(v)
     return out
 
 

@@ -58,3 +58,5 @@ export function sourceGroups(consults: LoanConsult[], loans: LoanInfo[], intel: 
     {id:"reference",title:"その他の参考資料",description:"既存資料・出どころ未確認の情報。本人の記録と区別しています。",events:timeline([],[],intel.filter(i=>!["manual","kamiooya_qa"].includes(i.source_kind)))},
   ];
 }
+
+export const RELATIONSHIP_DEFINITION = "取引中＝口座または借入がある銀行。打診中は含めません。";

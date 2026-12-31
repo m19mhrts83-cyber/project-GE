@@ -170,14 +170,54 @@ def parse_field(body: str, keys: list[str]) -> str:
     return ""
 
 
-def parse_cards(text: str, *, source: str, source_id: str = "") -> list[dict[str, Any]]:
+WANT_KEYS = ["やりたいこと", "欲しいもの", "裏の怪しさ", "怪しさ"]
+# 週次の材料カードはこの見出しで書かれてくる（2026-10〜12 は拾えず、題が「- アプリ: …」だけになっていた）
+WANT_KEYS_MORE = ["知りたいこと", "確認したいこと", "聞きたいこと"]
+_META_KEYS = {"アプリ", "対象アプリ", "リスク"}
+_SIDE_KEYS = {"触りそうな場所", "用途", "見る画面", "見る場所", "完了条件", "確認観点", "返し方"}
+_BLANK_VALUES = {"", "-", "—", "ー", "なし", "未記入", "（未記入）", "(未記入)"}
+_FIELD_LINE_RE = re.compile(r"^([^:：\s]{1,12})\s*[:：]\s*(.*)$")
+
+
+def card_content(body: str) -> tuple[str, bool]:
+    """(用件とみなす最初の行, 中身が空か)。アプリ名とリスクだけのカードを空とする。"""
+    want = ""
+    has_any = False
+    for ln in (body or "").splitlines():
+        s = ln.strip().lstrip("-*・ ").strip()
+        if not s or set(s) <= set("`-—"):
+            continue
+        m = _FIELD_LINE_RE.match(s)
+        key, val = (m.group(1), m.group(2).strip()) if m else ("", s)
+        if key in _META_KEYS or val in _BLANK_VALUES:
+            continue
+        has_any = True
+        if not want and key not in _SIDE_KEYS:
+            want = val if key in WANT_KEYS + WANT_KEYS_MORE else s
+    return want, not has_any
+
+
+def week_of(*texts: str) -> str:
+    """件名・ファイル名の最後の日付（週の印）。無ければ空。"""
+    for t in texts:
+        found = re.findall(r"20\d{2}-\d{2}-\d{2}", t or "")
+        if found:
+            return found[-1]
+    return ""
+
+
+def parse_cards(
+    text: str, *, source: str, source_id: str = "", week: str = ""
+) -> list[dict[str, Any]]:
     cards: list[dict[str, Any]] = []
     for m in CARD_BLOCK_RE.finditer(text or ""):
         kind = m.group("kind")
         body = (m.group("body") or "").strip()
         app = parse_field(body, ["アプリ", "対象アプリ"])
-        want = parse_field(body, ["やりたいこと", "欲しいもの", "裏の怪しさ", "怪しさ"])
-        where = parse_field(body, ["触りそうな場所", "用途", "見る画面"])
+        id_want = parse_field(body, WANT_KEYS)
+        first_want, empty = card_content(body)
+        want = id_want or parse_field(body, WANT_KEYS_MORE) or first_want
+        where = parse_field(body, ["触りそうな場所", "用途", "見る画面", "見る場所"])
         risk_raw = parse_field(body, ["リスク"])
         risk = (
             "—"
@@ -188,19 +228,21 @@ def parse_cards(text: str, *, source: str, source_id: str = "") -> list[dict[str
                 else ("低" if "低" in risk_raw else "不明")
             )
         )
-        done = parse_field(body, ["完了条件", "確認観点"])
+        done = parse_field(body, ["完了条件", "確認観点", "返し方"])
         suspect = parse_field(body, ["裏の怪しさ", "怪しさ"])
         raw = m.group(0).strip()
+        # 番号は前と同じ材料で作る（変えると、起票済みのカードがもう一度起票される）
         cid = hashlib.sha1(
-            f"{kind}|{app}|{want}|{risk}|{raw[:200]}".encode("utf-8")
+            f"{kind}|{app}|{id_want}|{risk}|{raw[:200]}".encode("utf-8")
         ).hexdigest()[:12]
         cards.append(
             {
                 "id": cid,
                 "kind": kind,
                 "app": app or "（未記入）",
-                "want": want
-                or (body.splitlines()[0][:120] if body else "（未記入）"),
+                "want": want or "（未記入）",
+                "empty": empty,
+                "week": week or week_of(source_id),
                 "where": where,
                 "risk": risk,
                 "done": done,
@@ -305,6 +347,7 @@ def collect_cards(
                         mail["body"],
                         source="gmail",
                         source_id=mail["id"],
+                        week=week_of(mail.get("subject") or ""),
                     )
                 )
                 if mail["id"] not in processed:

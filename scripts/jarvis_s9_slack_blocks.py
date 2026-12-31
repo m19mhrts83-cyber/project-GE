@@ -267,7 +267,7 @@ def build_consult_text(
     if handoff:
         lines += [
             "",
-            "次: Jarvisに依頼",
+            "次: 大佐に依頼",
             "",
             f"担当メモ: 採用分は jarvis_s9_decision_apply.py で台帳へ（元 MD: {md_note or '-'}）",
             "",

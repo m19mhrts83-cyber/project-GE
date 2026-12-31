@@ -29,12 +29,24 @@ class DailyScheduleTests(unittest.TestCase):
         i = RUNNER.index("jarvis_zaim_link_kpi.py --snapshot-today")
         j = RUNNER.index('PW_LOCK="${LOG_DIR}/zaim_playwright.lock"')
         self.assertLess(i, j)  # 共有ロックを持った後では fetch 自身がロックを取れない
-        block = RUNNER[i - 600:RUNNER.index('PW_LOCK="${LOG_DIR}/zaim_playwright.lock"')]
+        # 写しの読み直しの段だけを見る（前の段の question-only／先回りの行は含めない）
+        block = RUNNER[RUNNER.index("連携設定ページの写しが今日の物でなければ"):RUNNER.index("同意の台帳を更新する")]
         self.assertIn("JARVIS_ZAIM_SNAPSHOT_DAILY_DISABLE", block)
         self.assertIn("jarvis_zaim_online_accounts.py --fetch --headless", block)
         for pressing in ("--keepalive", "--manual-only", "--from-stale", "jarvis_zaim_reconnect"):
             self.assertNotIn(pressing, block)
         self.assertIn("|| true", block)  # 失敗しても CSV 取込みは続ける
+
+    def test_keepalive_runs_in_the_question_step_and_is_not_forced_on(self):
+        """アイテム822 段2: 先回りは 12:00 の question-only の回に相乗りする。有効にするのは YAML の enabled だけ。"""
+        line = next(l for l in RUNNER.splitlines() if "jarvis_zaim_bank_sync_manual.py --question-only" in l)
+        for flag in ("--keepalive", "--headless", "--lock-wait 120", "--wait-sec 420"):
+            self.assertIn(flag, line)
+        # コメント以外で --keepalive を渡すのはこの1行だけ（有効にするのは YAML の keepalive.enabled）
+        runs = [l for l in RUNNER.splitlines() if "--keepalive" in l and not l.lstrip().startswith("#")]
+        self.assertEqual(runs, [line])
+        self.assertIn("keepalive.enabled", RUNNER)
+        self.assertIn("JARVIS_ZAIM_KEEPALIVE_DISABLE", RUNNER)
 
 
 if __name__ == "__main__":

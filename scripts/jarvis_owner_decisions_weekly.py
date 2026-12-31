@@ -16,6 +16,9 @@
   python scripts/jarvis_owner_decisions_weekly.py --ledger <314>/output/improvements.md
   python scripts/jarvis_owner_decisions_weekly.py --loopware --improvement-logs --obsidian-dir <dir>
 
+--obsidian-dir が既定の Vault の中なら、週報を書いた直後に jarvis_obsidian_ogd_retag.py で Drive へ上げる（iPhone の Pull 用）。
+判断が読めなかった時は週報を書かない（前に書いた分を欠けた数字で上書きしない）。どちらの失敗も終了コード 1。
+
 DB は読むだけ（--mark-reviewed のときだけ review_week を書く）。秘密の値は出さない。
 """
 from __future__ import annotations
@@ -23,6 +26,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import os
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
@@ -33,6 +37,8 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 JST = ZoneInfo("Asia/Tokyo")
+OBSIDIAN_VAULT = Path.home() / "Documents/500_Obsidian_r1"  # jarvis_obsidian_ogd_retag.py の VAULT と同じ
+OGD_RETAG = Path(__file__).resolve().with_name("jarvis_obsidian_ogd_retag.py")
 
 # triage の lane → 提案した社員（判定 / 下書き）
 LANE_EMPLOYEE = {
@@ -540,6 +546,27 @@ def split_weeks(
     return cur, prev
 
 
+def push_note_to_drive(note: Path) -> bool:
+    """週報を Drive（iPhone の Pull が見る所）へ上げる。既定の Vault の外なら何もしない。"""
+    try:
+        rel = note.relative_to(OBSIDIAN_VAULT).as_posix()
+    except ValueError:
+        print("# drive: 既定の Vault の外なので上げない", file=sys.stderr)
+        return True
+    try:
+        done = subprocess.run([sys.executable, str(OGD_RETAG), rel], capture_output=True, text=True,
+                              timeout=180, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"# drive: 失敗 {type(exc).__name__}", file=sys.stderr)
+        return False
+    if done.returncode != 0:
+        why = (done.stderr.strip().splitlines() or ["-"])[-1][:200]
+        print(f"# drive: 失敗 exit={done.returncode} {why}", file=sys.stderr)
+        return False
+    print(f"# drive: ok {rel}", file=sys.stderr)
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--days", type=int, default=7)
@@ -551,7 +578,7 @@ def main(argv: list[str] | None = None) -> int:
         help="改善台帳（効果測定に使う）",
     )
     ap.add_argument("--loopware", action="store_true", help="ループウェアの節・候補・改善ログを追加し、候補をLoopwareに置く")
-    ap.add_argument("--obsidian-dir", help="松野さん用の週報を <dir>/YYYY-Www.md に書く")
+    ap.add_argument("--obsidian-dir", help="松野さん用の週報を <dir>/YYYY-Www.md に書く（既定の Vault の中なら Drive へも上げる）")
     ap.add_argument("--improvement-logs", action="store_true", help="各社員フォルダの logs/改善ログ.md に今週の行を足す")
     args = ap.parse_args(argv)
 
@@ -563,6 +590,7 @@ def main(argv: list[str] | None = None) -> int:
     rows, prev_rows = split_weeks(both, since=since)
     ledger_path = Path(args.ledger)
     ledger = parse_ledger(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else []
+    rc = 0
     md = summarize(rows, since=since, until=until, prev_rows=prev_rows, ledger=ledger, read_errors=errors)
     if args.loopware or args.obsidian_dir or args.improvement_logs:
         import jarvis_loopware_weekly as lw
@@ -572,12 +600,17 @@ def main(argv: list[str] | None = None) -> int:
         if args.loopware:
             md += lw.sections(rows, cands)
             lw.publish_candidates(sb, cands, week=week)
-        if args.obsidian_dir:
+        if args.obsidian_dir and errors:
+            print("# 週報は書かない（判断を読めなかった）: " + " / ".join(errors), file=sys.stderr)
+            rc = 1
+        elif args.obsidian_dir:
             d = Path(args.obsidian_dir).expanduser()
             d.mkdir(parents=True, exist_ok=True)
             note_path = d / f"{week}.md"
             note_path.write_text(lw.obsidian_note(rows, cands, week=week), encoding="utf-8")
             print(f"# wrote {note_path}", file=sys.stderr)
+            if not push_note_to_drive(note_path):
+                rc = 1
         if args.improvement_logs:
             import jarvis_learned_rules as lr
 
@@ -602,7 +635,7 @@ def main(argv: list[str] | None = None) -> int:
         for i in range(0, len(ids), 200):
             sb.table("owner_decisions").update({"review_week": week}).in_("id", ids[i : i + 200]).execute()
         print(f"# marked review_week={week} rows={len(ids)}", file=sys.stderr)
-    return 0
+    return rc
 
 
 if __name__ == "__main__":

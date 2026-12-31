@@ -123,11 +123,12 @@ def process_file(
             continue
         pending.append(c)
 
+    pending = sync.split_empty(pending, state, mark=apply and not dry_run)
     created = 0
     errors = 0
     results: list[dict[str, Any]] = []
     for card in pending[: max(0, max_cards)]:
-        res = sync.create_todoist(card, dry_run=dry_run or not apply)
+        res = sync.register_card(card, dry_run=dry_run or not apply)
         results.append({"card_id": card.get("id"), **res})
         if not res.get("ok"):
             errors += 1

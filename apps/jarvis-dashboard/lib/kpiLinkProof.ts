@@ -6,13 +6,13 @@
 import type { KpiSignal } from "./kpi.ts";
 
 export type ProofState = "pass" | "fail" | "untested" | "waiting" | "exception";
-export type ProofCheck = { state: ProofState; note: string; evidence?: string[]; /** 例外を松野さんが了承した記録（判断の番号・日付） */ ok_ref?: string };
+export type ProofCheck = { state: ProofState; note: string; evidence?: string[]; /** 例外を松野さんが了承した記録（判断の番号・日付） */ ok_ref?: string; /** 了承の日（YYYY-MM-DD） */ ok_at?: string };
 export type ProofAgent = {
   id: string;
   name: string;
   group: string;
-  /** own＝自分の口でつながった／unknown＝鍵はあるが本人の接続は未確認／none＝自分の口が無い */
-  connection: "own" | "unknown" | "none";
+  /** own＝自分の口でつながった／shared＝共用の口でつなぐ形を松野さんが例外として了承（①〜⑤の本人の実証は別に見る）／unknown＝鍵はあるが本人の接続は未確認／none＝自分の口が無い */
+  connection: "own" | "shared" | "unknown" | "none";
   route: string;
   basis: string;
   due: string;
@@ -39,12 +39,14 @@ export const PROOF_CHECKS: [string, string][] = [
   ["5", "失敗で止まる・漏えいなし"],
 ];
 
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+
 export const passed = (c: ProofCheck | undefined) => c?.state === "pass" || (c?.state === "exception" && !!c.ok_ref);
 
 export function checkText(c: ProofCheck | undefined): { text: string; sig: KpiSignal } {
   if (!c) return { text: "未検証", sig: "none" };
   if (c.state === "pass") return { text: "合格", sig: "green" };
-  if (c.state === "exception") return c.ok_ref ? { text: "例外", sig: "green" } : { text: "例外の了承待ち", sig: "yellow" };
+  if (c.state === "exception") return c.ok_ref ? { text: c.ok_at ? `例外（本人了承 ${md(c.ok_at)}）` : "例外", sig: "green" } : { text: "例外の了承待ち", sig: "yellow" };
   if (c.state === "fail") return { text: "未達", sig: "yellow" };
   return { text: c.state === "waiting" ? "未検証（口の完成待ち）" : "未検証", sig: "none" };
 }
@@ -62,14 +64,15 @@ export type ProofView = {
   total: number;
   achieved: number;
   counts: Record<AgentStatus, number>;
+  /** 済んだ項目（合格＋了承つきの例外） */
   checksPassed: number;
+  /** そのうち了承つきの例外 */
+  checksException: number;
   checksTotal: number;
   rows: { agent: ProofAgent; status: AgentStatus; passed: number; due: { text: string; over: boolean } }[];
   /** 全部済み。あとは松野さんの確認だけ */
   ready: boolean;
 };
-
-const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
 /** 画面に出す中身。終わった KPI（全部達成＋松野さんの確認）は null＝出さない */
 export function proofView(d: ProofData, now: number): ProofView | null {
@@ -88,5 +91,5 @@ export function proofView(d: ProofData, now: number): ProofView | null {
   const achieved = counts.done + counts.exception;
   const ready = rows.length > 0 && achieved === rows.length;
   if (ready && d.closed) return null;
-  return { total: rows.length, achieved, counts, checksPassed: rows.reduce((n, r) => n + r.passed, 0), checksTotal: rows.length * PROOF_CHECKS.length, rows, ready };
+  return { total: rows.length, achieved, counts, checksPassed: rows.reduce((n, r) => n + r.passed, 0), checksException: d.agents.reduce((n, a) => n + PROOF_CHECKS.filter(([k]) => a.checks[k]?.state === "exception" && passed(a.checks[k])).length, 0), checksTotal: rows.length * PROOF_CHECKS.length, rows, ready };
 }

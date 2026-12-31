@@ -61,7 +61,7 @@ cd ~/git-repos && /Users/matsunomasaharu2/selenium_env/venv/bin/python \
    `limit` は YAML の `limit_per_channel`（目安8）。  
    state の `channels.*.last_ts` より新しいものだけに注目。
 3. 新規があればチャットに報告ブロック。**全部貼らない**（各ch最大3件・1行要約）。  
-   `#consult` に `次: Jarvisに依頼` があれば本題や次手に接続してよい。  
+   `#consult` に `次: 大佐に依頼`（旧表記: `Jarvisに依頼`）があれば本題や次手に接続してよい。  
    `#ai-hub` はエージェント共有の相乗り提案向き。
 4. 記録:
 

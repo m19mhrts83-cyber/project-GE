@@ -20,7 +20,7 @@
 
 - **`/adjust_cash`**（スキルコマンド）→ 上記 CLAUDE を読んで **【617 資金移動係（J専）】起動**
 - 「寄せて」「資金移動」「Olive に足りるように」
-- 616 の `#consult` 手渡し（「次: Jarvisに依頼」）→ 人が `/adjust_cash` または一声
+- 616 の `#consult` 手渡し（「次: 大佐に依頼」）→ 人が `/adjust_cash` または一声
 
 ## Jarvis の必須動作
 

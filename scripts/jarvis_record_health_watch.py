@@ -11,6 +11,8 @@
   4. 日記の中身: 直近30日の日記が Mac と Drive で同じ中身か（md5）。違う・確かめられないは欠け
      直近7日に日記が届いた日・届いていない日（書かない日もあるので、続けて届かない日数が
      3・7・14・21・28日になった朝だけ欠けとして知らせる）
+  5. パートナーの用件の止まり（アイテム826・中身は scripts/jarvis_partner_matter.py の watch）。期限切れ・待ちが長い・
+     本人の判断待ちだけを、社＋用件ごとに1回（フォローが無ければあと1回）出す。1〜4 とは別に動き、片方の失敗で止まらない
 結果は integrity_checks に1項目1行で残す（--apply のとき）。是正ループ:
   - miss の行には担当ボット（surface から決める。分からなければ大佐）を owner_bot に入れる
   - 翌朝また同じ項目を見て、直っていれば前の miss 行に fixed_at を入れる
@@ -24,6 +26,7 @@
   python3 scripts/jarvis_record_health_watch.py                 # dry-run（書かない・取り込まない）
   python3 scripts/jarvis_record_health_watch.py --apply         # 毎朝 7:10（Orca 定時実行の precheck）
   python3 scripts/jarvis_record_health_watch.py --diary-since 2026-11-24   # 日記をさかのぼって点検
+  python3 scripts/jarvis_record_health_watch.py --only partners [--as-of 2026-01-16]   # パートナーだけ（--as-of は見るだけ）
 """
 from __future__ import annotations
 
@@ -332,6 +335,7 @@ def known_gap(name: str, gaps: Iterable[dict[str, str]] | None = None) -> dict[s
 
 def open_misses(sb, before: date) -> list[dict]:
     res = (sb.table("integrity_checks").select("id,check_date,check_name,status,owner_bot")
+           .neq("check_group", "partners")  # パートナーの分は jarvis_partner_matter.watch が閉じる
            .in_("status", ["miss", "escalated"]).is_("fixed_at", "null")
            .lt("check_date", before.isoformat()).execute())
     return getattr(res, "data", None) or []
@@ -394,22 +398,48 @@ def render(rows: list[dict], target: date) -> str:
     return "\n".join(lines)
 
 
-def run(argv: list[str] | None = None, *, sb=None, sync_fn=None, now: datetime | None = None) -> int:
+def partner_part(sb, now: datetime, *, apply: bool, verbose: bool = False) -> int:
+    """パートナーの用件の止まり。失敗しても記録の健康の結果は変えない（知らせるだけ）。"""
+    try:
+        import jarvis_partner_matter as pm  # noqa: PLC0415
+        text = pm.watch(sb, now, apply=apply)
+    except Exception as exc:  # noqa: BLE001
+        print(f"パートナーの止まり：判定できない（{type(exc).__name__}: {str(exc)[:200]}）")
+        return RUN
+    if text or verbose:
+        print(text or "パートナーの止まり：知らせる物なし")
+    return RUN if text else SKIP
+
+
+def run(argv: list[str] | None = None, *, sb=None, sync_fn=None, now: datetime | None = None,
+        partner_fn: Callable[..., int] = partner_part) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--apply", action="store_true", help="integrity_checks に書き、アイテムの答えの漏れを取り込む")
     ap.add_argument("--date", default=None, help="対象日 YYYY-MM-DD（既定は前日 JST）")
     ap.add_argument("--diary-since", default=None, help="この日以降に delivered の日記も点検（さかのぼり）")
     ap.add_argument("--verbose", action="store_true", help="欠けが無くても要約を出す")
+    ap.add_argument("--only", choices=["records", "partners"], default=None, help="片方だけ動かす")
+    ap.add_argument("--as-of", default=None, help="パートナーをこの日として見る（書かない・--only partners と一緒に）")
     args = ap.parse_args(argv)
     now = now or datetime.now(JST)
-    today = now.date()
-    target = date.fromisoformat(args.date) if args.date else today - timedelta(days=1)
+    if args.as_of:
+        if args.apply or args.only != "partners":
+            ap.error("--as-of は --only partners の見るだけで使う")
+        now = datetime.combine(date.fromisoformat(args.as_of), now.timetz())
     if sb is None:
         _load_env_file()
         sb = supabase_client()
     if sb is None:
         print("記録の健康：判定できない（Supabase の設定が読めない）")
         return RUN
+    records = SKIP if args.only == "partners" else run_records(args, sb, sync_fn, now)
+    partners = SKIP if args.only == "records" else partner_fn(sb, now, apply=args.apply, verbose=args.verbose)
+    return RUN if RUN in (records, partners) else SKIP
+
+
+def run_records(args: argparse.Namespace, sb, sync_fn, now: datetime) -> int:
+    today = now.date()
+    target = date.fromisoformat(args.date) if args.date else today - timedelta(days=1)
     try:
         week_start, _ = jst_day_bounds(target - timedelta(days=6))
         _, day_end = jst_day_bounds(target)

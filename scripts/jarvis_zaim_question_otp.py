@@ -13,6 +13,10 @@
   すべて満たした時だけ入れる。パスワード欄が見えていたら（ログイン情報の小窓）何もしない。
 - コード・本文・送り主は、戻り値・ログ・例外・監査のどれにも出さない。返すのは決まった短い語だけ。
   Playwright の例外文には入力値が載ることがあるので、例外は中で受けて文を捨てる。
+- 許可リストの口座は 1 口座ずつ処理する（呼び出し側）。同じ通知（chat.db の行番号。値ではないのでメモリにだけ持つ）は、
+  同じ実行の中で二度使わない。
+- mode: observe の口座は、質問が出た時に小窓の形と通知の型を確かめるだけで、何も入れずに閉じる。残すのは真偽だけ
+  （監査の zaim_question_observe）。active に替えるのは別の PR。
 """
 from __future__ import annotations
 
@@ -44,10 +48,11 @@ SECOND_QUESTION_SEC = 45  # 送信後、これを過ぎても質問が出てい�
 class OneTimeCode:
     """コードの入れ物。文字列にしても中身は出ない。"""
 
-    __slots__ = ("_v",)
+    __slots__ = ("_v", "source_id")
 
-    def __init__(self, value: str) -> None:
+    def __init__(self, value: str, source_id: int | None = None) -> None:
         self._v = value
+        self.source_id = source_id  # 使った通知の行番号（値ではない）。同じ実行で二度使わないために持つ
 
     def reveal(self) -> str:
         return self._v
@@ -68,6 +73,8 @@ class Rule:
     window_sec: int = 300
     code_wait_sec: int = 90
     skip_recent_hours: float = 6
+    mode: str = "active"  # active＝入れる／observe＝見るだけ（何も入れずに閉じる）
+    press_weekdays: tuple[int, ...] = ()  # 空＝毎日。月=0…日=6（見るだけの口座を火・金だけ押す時に使う）
 
     def __repr__(self) -> str:  # 送り主を出さない
         return f"Rule({self.site})"
@@ -90,7 +97,10 @@ def load_rules(cfg: dict[str, Any], environ: dict[str, str] | None = None) -> li
             body_re = re.compile(str(raw.get("body_pattern") or ""))
         except re.error:
             body_re = re.compile("")
-        if not (site and website and question and senders and "code" in body_re.groupindex):
+        mode = str(raw.get("mode") or "active").strip()
+        days = tuple(int(d) for d in (raw.get("press_weekdays") or []) if isinstance(d, int) and 0 <= d <= 6)
+        # 送り主・型がそろっていなければ、入れる口座も見るだけの口座も使わない（今までどおり人へ回る）
+        if mode not in ("active", "observe") or not (site and website and question and senders and "code" in body_re.groupindex):
             print(f"# question_auto {site or '?'}: 設定が足りないので使わない", file=sys.stderr)
             continue
         out.append(
@@ -103,6 +113,8 @@ def load_rules(cfg: dict[str, Any], environ: dict[str, str] | None = None) -> li
                 window_sec=int(raw.get("window_sec") or 300),
                 code_wait_sec=int(raw.get("code_wait_sec") or 90),
                 skip_recent_hours=float(raw.get("skip_recent_hours") or 6),
+                mode=mode,
+                press_weekdays=days,
             )
         )
     return out
@@ -139,6 +151,8 @@ def plan(
 ) -> tuple[str, str]:
     """(press / skip / human, 理由)。rows は規則に合う画面の行（1 行のはず）。"""
     now = now or datetime.now(JST)
+    if rule.press_weekdays and now.astimezone(JST).weekday() not in rule.press_weekdays:
+        return "skip", "not_press_day"
     if len(rows) != 1:
         return "human", "row_not_single"
     row = rows[0]
@@ -172,8 +186,8 @@ def _apple_ns(epoch: float) -> int:
     return int((float(epoch) - login_otp._APPLE_EPOCH) * 1_000_000_000)
 
 
-def read_code(rule: Rule, *, since_epoch: float, db: Path | None = None) -> OneTimeCode | None:
-    """条件に合う一番新しい 1 通のコード。無ければ None。読めない時は OtpFetchError（値は含まない）。"""
+def _fetch_rows(rule: Rule, since_epoch: float, db: Path | None) -> list[Any]:
+    """SQL の段階で絞った候補（押した後〜window_sec・受信だけ・許可した送り主だけ）。読めない時は OtpFetchError。"""
     path = db or login_otp.MESSAGES_DB
     failed = False
     rows: list[Any] = []
@@ -183,7 +197,7 @@ def read_code(rule: Rule, *, since_epoch: float, db: Path | None = None) -> OneT
             marks = ",".join("?" * len(rule.senders))
             rows = con.execute(
                 f"""
-                SELECT m.text, m.attributedBody
+                SELECT m.text, m.attributedBody, m.ROWID
                 FROM message m JOIN handle h ON m.handle_id = h.ROWID
                 WHERE m.is_from_me = 0 AND m.date > ? AND m.date <= ? AND h.id IN ({marks})
                 ORDER BY m.date DESC, m.ROWID DESC LIMIT 20
@@ -196,11 +210,36 @@ def read_code(rule: Rule, *, since_epoch: float, db: Path | None = None) -> OneT
         failed = True
     if failed:
         raise login_otp.OtpFetchError("messages_db_unreadable")
-    for text, body in rows:
+    return rows
+
+
+def read_code(
+    rule: Rule, *, since_epoch: float, db: Path | None = None, exclude: Any = ()
+) -> OneTimeCode | None:
+    """条件に合う一番新しい 1 通のコード。無ければ None。読めない時は OtpFetchError（値は含まない）。
+
+    exclude … すでに使った通知の行番号。同じ実行の中で同じ通知を二度使わない。返したコードの source_id が使った行番号。
+    """
+    if not rule.senders:
+        return None
+    for text, body, rowid in _fetch_rows(rule, since_epoch, db):
+        if rowid in exclude:
+            continue
         m = rule.body_re.fullmatch((text or login_otp._decode_attributed_body(body)).strip())
         if m:
-            return OneTimeCode(m.group("code"))
+            return OneTimeCode(m.group("code"), rowid)
     return None
+
+
+def observe_notification(
+    rule: Rule, *, since_epoch: float, db: Path | None = None, exclude: Any = ()
+) -> tuple[bool, bool]:
+    """見るだけの口座用: (許可した送り主から時間内に届いたか, 本文が型に全文一致したか)。値は返さない。"""
+    if not rule.senders:
+        return False, False
+    rows = [r for r in _fetch_rows(rule, since_epoch, db) if r[2] not in exclude]
+    matched = any(rule.body_re.fullmatch((t or login_otp._decode_attributed_body(b)).strip()) for t, b, _ in rows)
+    return bool(rows), matched
 
 
 def wait_code(
@@ -212,11 +251,12 @@ def wait_code(
     db: Path | None = None,
     clock=time.time,
     sleep=time.sleep,
+    exclude: Any = (),
 ) -> OneTimeCode | None:
     """届くまで短い間隔で待つ。上限（timeout_sec と、押してから window_sec）で打ち切って None。"""
     deadline = min(clock() + max(0, timeout_sec), since_epoch + rule.window_sec)
     while True:
-        code = read_code(rule, since_epoch=since_epoch, db=db)
+        code = read_code(rule, since_epoch=since_epoch, db=db, exclude=exclude)
         if code is not None or clock() >= deadline:
             return code
         sleep(poll_sec)
@@ -256,6 +296,50 @@ def find_question_form(page, rule: Rule) -> tuple[Any, Any, str]:
     return inputs[0], buttons[0], "ok"
 
 
+OBSERVE_KEYS = ("heading_match", "question_match", "one_field", "one_submit", "code_arrived", "body_match")
+
+
+def inspect_form(page, rule: Rule) -> tuple[dict[str, bool], str]:
+    """見るだけの口座用: 小窓の形の真偽 4 つ（見出し・質問文・欄が 1 つ・送信が 1 つ）。何も入れない。値は読まない。"""
+    t = {"heading_match": False, "question_match": False, "one_field": False, "one_submit": False}
+    if _visible(page.locator('input[type="password"]')):
+        return t, "login_form"
+    inputs = _visible(page.locator(ANSWER_INPUT))
+    if len(inputs) != 1:
+        return t, "no_question_form"
+    modal = inputs[0].locator("xpath=ancestor::*[.//h2][1]")
+    if modal.count() != 1:
+        return t, "no_question_form"
+    heads = modal.locator("h2")
+    t["heading_match"] = heads.count() == 1 and heads.first.inner_text().strip() == rule.website
+    t["question_match"] = _squash(rule.question_text) in _squash(modal.inner_text())
+    t["one_field"] = len(_visible(modal.locator("input, textarea, select"))) == 1
+    t["one_submit"] = len(_visible(modal.get_by_role("button", name="送信", exact=True))) == 1
+    return t, "ok"
+
+
+def _observe(
+    page, rule: Rule, *, since_epoch: float, budget_sec: float, db: Path | None, used: set[int]
+) -> tuple[str, dict[str, bool]]:
+    """小窓を開いて形と通知の型を確かめ、何も入れずに閉じる。(理由の語, 真偽 6 つ)。"""
+    truths = {k: False for k in OBSERVE_KEYS}
+    if _pw_debug_on():
+        return "debug_logging", truths
+    if not open_question(page, rule):
+        return "no_question_menu", truths
+    form, why = inspect_form(page, rule)
+    truths.update(form)
+    deadline = time.time() + max(0.0, min(rule.code_wait_sec, budget_sec))
+    deadline = min(deadline, since_epoch + rule.window_sec)
+    while True:
+        arrived, matched = observe_notification(rule, since_epoch=since_epoch, db=db, exclude=used)
+        truths["code_arrived"], truths["body_match"] = arrived, matched
+        if (arrived and matched) or time.time() >= deadline:
+            break
+        time.sleep(3.0)
+    return ("observed" if why == "ok" else why), truths
+
+
 def open_question(page, rule: Rule) -> bool:
     """口座の行の「連携設定」→「追加の質問を入力する」だけを押す（解除・リセットは押さない）。"""
     name = page.locator(
@@ -282,8 +366,11 @@ def _pw_debug_on() -> bool:
     return "pw" in (os.environ.get("DEBUG") or "")
 
 
-def _answer(page, rule: Rule, *, since_epoch: float, budget_sec: float, db: Path | None) -> tuple[str, bool]:
+def _answer(
+    page, rule: Rule, *, since_epoch: float, budget_sec: float, db: Path | None, used: set[int] | None = None
+) -> tuple[str, bool]:
     """(結果, コードが見つかったか)。sent 以外は送っていない（send_unknown だけは不明）。"""
+    used = used if used is not None else set()
     if _pw_debug_on():
         return "debug_logging", False
     if not open_question(page, rule):
@@ -292,10 +379,12 @@ def _answer(page, rule: Rule, *, since_epoch: float, budget_sec: float, db: Path
     if why != "ok":
         return why, False
     code = wait_code(
-        rule, since_epoch=since_epoch, timeout_sec=min(rule.code_wait_sec, budget_sec), db=db
+        rule, since_epoch=since_epoch, timeout_sec=min(rule.code_wait_sec, budget_sec), db=db, exclude=used
     )
     if code is None:
         return "no_code", False
+    if code.source_id is not None:
+        used.add(code.source_id)  # 送れても送れなくても、この通知は同じ実行でもう使わない
     audit.register_secret(code.reveal())
     # 待っている間に小窓が変わっていないか、入れる直前にもう一度確かめる
     inp, btn, why = find_question_form(page, rule)
@@ -312,11 +401,18 @@ def answer_question(
     budget_sec: float,
     run_id: str = "",
     db: Path | None = None,
+    used: set[int] | None = None,
 ) -> str:
-    """質問に 1 回だけ答える。例外は外へ出さず、決まった短い語だけを返す。同じ回で 2 度呼ばないこと。"""
+    """質問に 1 回だけ答える。例外は外へ出さず、決まった短い語だけを返す。同じ回で 2 度呼ばないこと。
+
+    used … 同じ実行で使った通知の行番号の入れ物（呼び出し側が口座をまたいで持つ）。
+    mode: observe の口座は何も入れず、結果は observed（または止まった理由の語）。
+    """
+    if rule.mode == "observe":
+        return observe_question(page, rule, since_epoch=since_epoch, budget_sec=budget_sec, run_id=run_id, db=db, used=used)
     found = False
     try:
-        result, found = _answer(page, rule, since_epoch=since_epoch, budget_sec=budget_sec, db=db)
+        result, found = _answer(page, rule, since_epoch=since_epoch, budget_sec=budget_sec, db=db, used=used)
     except login_otp.OtpFetchError:
         result = "messages_db_unreadable"
     except Exception as e:
@@ -331,6 +427,38 @@ def answer_question(
         result="ok" if result == "sent" else "stopped", reason=result,
         otp_obtained=found, otp_channel="sms_messages",
         launchd=login_otp.launched_by_launchd(),
+    )
+    return result
+
+
+def observe_question(
+    page,
+    rule: Rule,
+    *,
+    since_epoch: float,
+    budget_sec: float,
+    run_id: str = "",
+    db: Path | None = None,
+    used: set[int] | None = None,
+) -> str:
+    """見るだけ。何も入れずに閉じ、監査に真偽 6 つだけを残す。例外は外へ出さない。"""
+    truths = {k: False for k in OBSERVE_KEYS}
+    try:
+        result, truths = _observe(
+            page, rule, since_epoch=since_epoch, budget_sec=budget_sec, db=db, used=used if used is not None else set()
+        )
+    except login_otp.OtpFetchError:
+        result = "messages_db_unreadable"
+    except Exception as e:
+        result = f"error_{type(e).__name__}"
+    try:
+        page.keyboard.press("Escape")  # 入れずに閉じる
+    except Exception:
+        pass
+    audit.record(
+        "zaim_question_observe", run_id=run_id, site=rule.site, actor="program",
+        result="ok" if all(truths.values()) else "partial", reason=result,
+        launchd=login_otp.launched_by_launchd(), **truths,
     )
     return result
 

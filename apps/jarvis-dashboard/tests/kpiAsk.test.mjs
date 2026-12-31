@@ -13,6 +13,7 @@ test('誰が・何を・いつまでに・次にいつ聞くか を1行に出す
   assert.deepEqual([i.who, i.title, i.next, i.due.text, i.due.over, i.sig], ['番頭', '質問の要旨1', '次に聞く 1/11 08:00', '回答 1/12 12:00', false, 'green']);
   assert.match(i.detail, /テーマ・全体・進めてよいか・聞いた 1\/10 09:00/);
   assert.equal(askHolder('captain_300'), '300 隊長');
+  assert.equal(askHolder('specialist_004'), 'ワムウ');
 });
 
 test('期限を過ぎた物が先。フォロー済み・送信中は大佐が確かめる物', () => {

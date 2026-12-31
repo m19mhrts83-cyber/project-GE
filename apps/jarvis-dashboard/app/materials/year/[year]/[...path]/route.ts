@@ -7,6 +7,7 @@ import {
   isInlineHtml,
   isYear,
   saveName,
+  withSaveName,
 } from "@/lib/privateMaterials";
 import { isMaterialsMember, loadManifest } from "@/lib/privateMaterialsStore";
 import { createServiceClient } from "@/lib/supabase/admin";
@@ -44,13 +45,10 @@ export async function GET(
     if (error || !data) return text("資料の本体を読めません", 502);
     return new NextResponse(await data.arrayBuffer(), { headers: HTML_HEADERS });
   }
-  const { data, error } = await bucket.createSignedUrl(
-    file.key,
-    SIGNED_URL_SECONDS,
-    { download: saveName(path, request.nextUrl.searchParams.has("save")) },
-  );
+  const { data, error } = await bucket.createSignedUrl(file.key, SIGNED_URL_SECONDS);
   if (error || !data) return text("資料の本体を読めません", 502);
-  return NextResponse.redirect(data.signedUrl, {
+  const name = saveName(path, request.nextUrl.searchParams.has("save"));
+  return NextResponse.redirect(withSaveName(data.signedUrl, name), {
     status: 302,
     headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" },
   });

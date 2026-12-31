@@ -1,0 +1,262 @@
+{
+ "today": "2026-01-10",
+ "cases": [
+  {
+   "name": "資料待ち・期限前",
+   "row": {
+    "occurred_at": "2026-01-01T01:00:00Z",
+    "work_status": "drafted",
+    "due_on": "2026-01-10",
+    "payload": {
+     "matter": {
+      "label": "架空の用件",
+      "wait": "docs",
+      "since": "2026-01-07"
+     }
+    }
+   },
+   "expect": {
+    "state": "doing",
+    "wait": "docs",
+    "days": 3,
+    "reasons": []
+   }
+  },
+  {
+   "name": "期限の翌日は期限切れ",
+   "row": {
+    "occurred_at": "2026-01-01T01:00:00Z",
+    "work_status": "drafted",
+    "due_on": "2026-01-09",
+    "payload": {
+     "matter": {
+      "label": "架空の用件",
+      "wait": "docs",
+      "since": "2026-01-07"
+     }
+    }
+   },
+   "expect": {
+    "state": "doing",
+    "wait": "docs",
+    "days": 3,
+    "reasons": [
+     "overdue"
+    ]
+   }
+  },
+  {
+   "name": "相手待ち・期限あり",
+   "row": {
+    "occurred_at": "2026-01-01T01:00:00Z",
+    "work_status": "waiting",
+    "due_on": "2026-01-20",
+    "payload": {
+     "matter": {
+      "label": "架空の用件"
+     }
+    }
+   },
+   "expect": {
+    "state": "waiting",
+    "wait": "them",
+    "days": 9,
+    "reasons": []
+   }
+  },
+  {
+   "name": "相手待ち・期限なし7日",
+   "row": {
+    "occurred_at": "2026-01-01T01:00:00Z",
+    "work_status": "waiting",
+    "due_on": null,
+    "payload": {
+     "matter": {
+      "label": "架空の用件",
+      "since": "2026-01-03"
+     }
+    }
+   },
+   "expect": {
+    "state": "waiting",
+    "wait": "them",
+    "days": 7,
+    "reasons": [
+     "long"
+    ]
+   }
+  },
+  {
+   "name": "相手待ち・期限なし6日",
+   "row": {
+    "occurred_at": "2026-01-01T01:00:00Z",
+    "work_status": "waiting",
+    "due_on": null,
+    "payload": {
+     "matter": {
+      "label": "架空の用件",
+      "since": "2026-01-04"
+     }
+    }
+   },
+   "expect": {
+    "state": "waiting",
+    "wait": "them",
+    "days": 6,
+    "reasons": []
+   }
+  },
+  {
+   "name": "本人の判断待ち",
+   "row": {
+    "occurred_at": "2026-01-01T01:00:00Z",
+    "work_status": "drafted",
+    "due_on": "2026-01-20",
+    "payload": {
+     "matter": {
+      "label": "架空の用件",
+      "wait": "owner",
+      "since": "2026-01-10"
+     }
+    }
+   },
+   "expect": {
+    "state": "doing",
+    "wait": "owner",
+    "days": 0,
+    "reasons": [
+     "owner"
+    ]
+   }
+  },
+  {
+   "name": "判断待ちで期限切れ",
+   "row": {
+    "occurred_at": "2026-01-01T01:00:00Z",
+    "work_status": "drafted",
+    "due_on": "2026-01-05",
+    "payload": {
+     "matter": {
+      "label": "架空の用件",
+      "wait": "owner",
+      "since": "2026-01-01"
+     }
+    }
+   },
+   "expect": {
+    "state": "doing",
+    "wait": "owner",
+    "days": 9,
+    "reasons": [
+     "overdue",
+     "owner"
+    ]
+   }
+  },
+  {
+   "name": "根拠のある完了",
+   "row": {
+    "occurred_at": "2026-01-01T01:00:00Z",
+    "work_status": "done",
+    "due_on": "2026-01-05",
+    "payload": {
+     "matter": {
+      "label": "架空の用件",
+      "confirmed": {
+       "at": "2026-01-09",
+       "basis": "台帳とTodoistを読んだ"
+      }
+     }
+    }
+   },
+   "expect": {
+    "state": "done",
+    "wait": null,
+    "days": 9,
+    "reasons": []
+   }
+  },
+  {
+   "name": "根拠の無い完了は未確認",
+   "row": {
+    "occurred_at": "2026-01-01T01:00:00Z",
+    "work_status": "done",
+    "due_on": "2026-01-05",
+    "payload": {
+     "matter": {
+      "label": "架空の用件"
+     }
+    }
+   },
+   "expect": {
+    "state": "unconfirmed",
+    "wait": null,
+    "days": 9,
+    "reasons": []
+   }
+  },
+  {
+   "name": "根拠が空白の完了は未確認",
+   "row": {
+    "occurred_at": "2026-01-01T01:00:00Z",
+    "work_status": "done",
+    "due_on": null,
+    "payload": {
+     "matter": {
+      "label": "架空の用件",
+      "confirmed": {
+       "at": "2026-01-09",
+       "basis": " "
+      }
+     }
+    }
+   },
+   "expect": {
+    "state": "unconfirmed",
+    "wait": null,
+    "days": 9,
+    "reasons": []
+   }
+  },
+  {
+   "name": "日付は日本時間",
+   "row": {
+    "occurred_at": "2026-01-02T15:30:00Z",
+    "work_status": "waiting",
+    "due_on": null,
+    "payload": {
+     "matter": {
+      "label": "架空の用件"
+     }
+    }
+   },
+   "expect": {
+    "state": "waiting",
+    "wait": "them",
+    "days": 7,
+    "reasons": [
+     "long"
+    ]
+   }
+  },
+  {
+   "name": "未着手",
+   "row": {
+    "occurred_at": "2026-01-01T01:00:00Z",
+    "work_status": "needs_reply",
+    "due_on": null,
+    "payload": {
+     "matter": {
+      "label": "架空の用件"
+     }
+    }
+   },
+   "expect": {
+    "state": "todo",
+    "wait": null,
+    "days": 9,
+    "reasons": []
+   }
+  }
+ ]
+}

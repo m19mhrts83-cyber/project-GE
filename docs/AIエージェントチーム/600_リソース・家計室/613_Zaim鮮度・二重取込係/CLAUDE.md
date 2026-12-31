@@ -87,7 +87,7 @@
 | `#consult` | 要判断。末尾「次の担当」3行必須 |
 | `#ops` | 障害・失敗・枠切れ |
 
-`#consult` 末尾: `次: Grokで続行 | Jarvisに依頼 | 人判断のみ` ＋ `担当メモ` ＋ `橋渡し`  
+`#consult` 末尾: `次: Grokで続行 | 大佐に依頼 | 人判断のみ` ＋ `担当メモ` ＋ `橋渡し`  
 正本: [`38_Slack書き出し_FRIDAY_Jarvis_20261018.md`](../../38_Slack書き出し_FRIDAY_Jarvis_20261018.md) · [`36_`](../../36_Slack_consult手渡し_次の担当_20261018.md)
 
 ## 5. 成果物の置き場
@@ -127,7 +127,7 @@
 
 Zaim が PayPayカードの更新中に「追加の質問（確認コード）」を出した時だけ、Mac の iMessage に届いたコードを1回入れる。部品は `scripts/jarvis_zaim_question_otp.py`、画面の流れは `jarvis_zaim_bank_sync_manual.py`。
 
-- **対象**: `config/zaim_bank_sync_watch.yaml` の `question_auto`（許可リスト）だけ。今は PayPayカードのみ。銀行の IB・送金・618 の取得器では使わない
+- **対象**: `config/zaim_bank_sync_watch.yaml` の `question_auto`（許可リスト）だけ。入れるのは PayPayカードのみ（Vポイントサイトは見るだけ・下の段4）。銀行の IB・送金・618 の取得器では使わない
 - **いつ押すか**: 1日1回だけ（再ログイン台帳 `paypay_card` で数える。22〜7時は押さない）。火・金は 09:00 の Orca 定時（`~/.local/bin/zaim-manual-only-precheck` → `--manual-only`）、ほかの日は 12:00 の CSV 取込みの前。最終更新が今日または6時間以内・更新中なら押さない（人や Zaim が更新した直後）。質問がすでに開いている時も押さない（人が答えている途中かもしれない）。`--from-stale` はこの口座を押さない
 - **読む通知**: chat.db を読み取り専用で開き、押した時刻から5分以内・受信だけ・許可した送り主だけを SQL で絞る。本文の型（`@login.yahoo.co.jp #コード` まで全文一致）に合う一番新しい1通。小窓を開いてから最長90秒待つ
 - **入れる条件**: 小窓の見出しが口座のサービス名と同じ・質問文が合う・欄が1つ・［送信］が1つ。パスワード欄（ログイン情報の小窓）・画像認証・別の質問なら何も入れない。送信は同じ回で1回だけ。2度目の質問は人へ
@@ -136,9 +136,15 @@ Zaim が PayPayカードの更新中に「追加の質問（確認コード）�
 - **送り主の設定**: `.env.jarvis_private` の `ZAIM_QUESTION_SENDERS_PAYPAY_CARD`（1か所だけ・値はリポに書かない）。無ければこの機能は働かず、今までどおり人へ回る。番号が変わったら、ここだけ直す
 - **止める**: `JARVIS_ZAIM_QUESTION_DISABLE=1`
 
+**段4（2026-12-31・アイテム822・松野さんの答え D5）**: 許可リストを広げるための2つ。
+- **1口座ずつ処理**: 許可リストの口座は、他の口座と混ぜず「押す→更新されるか人へ回るまで見届ける→次の口座」の順。押した時刻は口座ごと（前の口座が終わった後）。同じ送り主から複数の口座にコードが届いても、前の口座の物を後の口座に入れない。`read_code` は使った通知の行番号（値ではない・ログに出さない）を返し、同じ実行の中で二度使わない。持ち時間は `--wait-sec` を残りの組で分ける
+- **`mode: observe`（見るだけ）**: 質問が出た時、小窓を開いて形と通知の型を確かめるだけで、**何も入れずに閉じる**（その回は人へ回る・終了コード 3・結果の `question` は `observed`）。残すのは真偽6つだけ（`relogin_audit.jsonl` の `zaim_question_observe`: 見出し `heading_match`・質問文 `question_match`・欄が1つ `one_field`・送信が1つ `one_submit`・許可した送り主から時間内に届いた `code_arrived`・本文が型に全文一致 `body_match`。bool 以外は書けない）。コード・本文・送り主は残さない
+- **Vポイントサイト**: `question_auto` に `v_point` を `mode: observe` で足した（質問文・本文の型は PayPayカードと同じ物を「期待」に置いてある・【未確認】）。押すのは火・金だけ（`press_weekdays: [1, 4]`・1日1回・夜なし）。送り主は `.env.jarvis_private` の `ZAIM_QUESTION_SENDERS_V_POINT`（松野さんが1回確かめて置く。**無い間はこの口座は働かない**）。6つが全部真の観察が1回取れて、型が PayPayカードと同じなら、`mode: active` に替える別の PR（それまで入れない）。違った時は、その型をこの口座の `question_text`・`body_pattern` に直して、もう一度 observe から
+- **Vポイントサイトの `--from-stale`**: 許可リストに入ったので、他の口座と同じく `--from-stale` は押さなくなった（Zaim の自動更新に任せる。火・金の観察の回だけ押す）
+
 ### A-3. Zaim 連携の「成功」と「残り」を見える形に（2026-12-31・アイテム822 の段1・読むだけ）
 
-「成功した口座と、何をして成功したか／残り」を `/kpi/all#zaim-detail` に出す。段1は**記録と表だけ**で、先回りの更新・同意の台帳・同意の自動更新・確認コードの拡張・残高の「取れた時刻」は入れていない（段2以降。本人の了承待ちの物は了承が出るまで入れない）。口座名・人名・金額・値は、記録にも表にも入れない（口座は名簿の id か、名前の短いハッシュ）。
+「成功した口座と、何をして成功したか／残り」を `/kpi/all#zaim-detail` に出す。段1は**記録と表だけ**で、同意の台帳・同意の自動更新・確認コードの拡張・残高の「取れた時刻」は入れていない（段3以降。先回りは A-4。本人の了承待ちの物は了承が出るまで入れない）。口座名・人名・金額・値は、記録にも表にも入れない（口座は名簿の id か、名前の短いハッシュ）。
 
 - **行動の記録**: `scripts/jarvis_zaim_link_log.py`。更新を押した・確認コードを入れた・再接続した結果を、`.jarvis_state/zaim_link_actions.jsonl` に1行ずつ足す（at・key・action・trigger・result・run_id だけ。値なし）。`jarvis_zaim_bank_sync_manual.py` の3つの出口（`--manual-only`／`--question-only` の押した口座・確認コード・`--from-stale`／`--names`）と `jarvis_zaim_reconnect.py` から呼ぶ。書けなくても本線は止めない。件数だけ見る: `python3 scripts/jarvis_zaim_link_log.py --status`
 - **口座×日の記録**: Supabase `zaim_link_daily`（migration `apps/jarvis-dashboard/supabase/migrations/20270105_zaim_link_daily.sql`。**適用は大佐の了承後**。画面は名簿の人が読むだけ・書くのは Mac の service_role）。毎日 12:00 の `jarvis_zaim_link_kpi.py --push` が同じ日の行を上書きする。その日の連携設定ページの写しが今日の物でない日は `unverified`（正常とも止まりとも数えない）。表が無い間は、過去分を「読めない」として新しい物差しを「測れない」と出し、今の KPI だけを送る
@@ -147,6 +153,34 @@ Zaim が PayPayカードの更新中に「追加の質問（確認コード）�
 - **銀行側の停止**: `.jarvis_state/zaim_link_decisions.private.json` に `{"decisions": {"口座名の一部": {"kind": "external", "until": "YYYY-MM-DD", "note": "…"}}}`。期限つきだけ読み、期限を過ぎたら自動で外れる。止まりのまま数え（割合は動かさない）、「自分たちで直せる止まり」からは外す
 - **人の手なしの数え方**: 今の分母のうち、今日 ok で、直近30日に止まりの日（銀行側の停止の日を除く）も人の行動も無く、「手動で続ける」でない口座。30日のうち写しの無い日が6日以上の口座は「判定できない」。誰が直したかは、ボットの成功の記録があれば bot（見た）、無ければ原因の型から human／zaim_auto（**推定**と表示）
 - **テスト（ネット・ブラウザ・本番の表に出ない）**: `python3 -m unittest scripts/tests/test_zaim_link_kpi.py scripts/tests/test_zaim_link_log.py scripts/tests/test_zaim_reconnect_log.py scripts/tests/test_jarvis_zaim_bank_sync_manual.py scripts/tests/test_zaim_csv_daily_schedule.py`、画面側は `cd apps/jarvis-dashboard && node --experimental-strip-types --test tests/kpi.test.mjs`
+
+### A-4. 先回りの更新（2026-12-31・アイテム822 の段2・松野さんの答え D4）
+
+同意の期限（口座R1〜R3は許可が7日）が切れる前に、API 銀行の「連携データを更新」を毎日の回で押す。今までの「10〜21日止まってから押す」（`--from-stale`）は安全網として残す。**公開の名簿の `keepalive.enabled` は `false` のまま。有効にしているのは非公開の上書き側だけ（2026-12-31 に口座M2の1件で1回確かめ、最終更新が進んだので、同日 大佐の了承で `only_ids` を空にして R1〜R3 以外の全口座に広げた。実際に押すのは翌日12:00の回から）。**
+
+- **対象（12口座）**: `config/zaim_bank_sync_watch.yaml` の `keepalive_days: 3` がある口座。口座R1〜R3・PayPay銀行・三井住友 刈谷・三菱UFJ 2口（`mufg_ap`・口座M2）・滋賀・東海労金・大垣共立・名古屋・SBJ（口座J）。京都（更新ボタンが無い）・住信SBI 2口（銀行側の停止中）・カード・ポイント類は付けない。`link_method`（api／idpw／none）は全口座に書いてある（KPI の「方式」に使う）
+- **押す条件（全部。`select_keepalive`・画面を開かずにテストできる純粋な関数）**: 写しの行がちょうど1つ／更新中でない／定期更新のみ・自動取得非対応でない／注意文・連携不可の表示なし／最終更新が3日以上前／冷却（20時間・`--from-stale` と同じ名前で共有）の外／再ログイン台帳が可（**1口座1日1回・22〜7時なし**・停止中でない・読める）／`question_auto` の口座でない。外れた口座は理由の語（`fresh`・`notice`・`cooldown`・`night`・`daily_limit`・`stopped`・`row_not_single`・`over_limit` など）で `--list` と結果の `keepalive.held` に出る。1回の実行は古い順に**6件まで**
+- **いつ**: 毎日 12:00 の CSV runner の `--question-only --keepalive --headless --lock-wait 120 --wait-sec 420`。無効の日は画面も開かない。火・金 09:00 の `--from-stale` は残る（冷却を共有するので同じ口座を同じ日に二度押さない）
+- **押し方**: 押す直前に再ログイン台帳へ1回数える（途中で落ちても同じ日に押し直さない）。成功は「最終更新が押した時刻より後になった」時だけ（押せたことを成功にしない）。口座名の一致は完全一致。結果・ログ・行動の記録（`trigger: keepalive`）は **id だけ**で、口座名は出さない
+- **止まる**: 同じ口座が3日続けて進まない（pending・メニューが決まらない）→ 再ログイン台帳 `stop`＋依頼の行（kind `unknown_screen`）。人が解くまで押さない。注意文が出た口座は押さず（`notice`）、同意の更新（段6）の持ち場。止めスイッチ: `JARVIS_ZAIM_KEEPALIVE_DISABLE=1`／YAML か非公開の上書きの `keepalive.enabled`
+- **有効にする順（大佐の了承ごと）**: ①規約を読む（済み・下） → ②`--keepalive --list`（押さない）で対象を目で見る → ③`only_ids` で**最初の1口座は口座R1〜R3以外（同意が生きている API 銀行）から選び**、1口座で1回だけ有効にして最終更新が進むか確かめる → ④問題なければ `only_ids` を空にして全部（口座R1〜R3は下の印で外れたまま）。有効化は大佐の指示後。②の確かめ方: `$PY scripts/jarvis_zaim_bank_sync_manual.py --keepalive --list --headless --lock-wait 120`（Zaim の連携設定ページを読むだけ。銀行のサイトは開かない。出力は id と理由だけ）
+- **Zaim の利用規約（2026-12-31 に読んだ結果）**: `https://kufu.jp/terms/zaim`（改定 2025/10/27）。プログラム・ボット・自動化を名指しで禁じる条は無い。ただし第15条第1項第5号「通常に本サービスを利用する行為を超えてサーバーに負荷をかける行為」が、機械的な更新の頻度によっては問われうる。規約だけでは「当たる／当たらない」を決められない。そのため1口座1日1回・3日より古い時だけ・1回6件まで・夜なし・止めスイッチつきにしてある。**禁止と読む材料は見つかっていない**が、判断は大佐
+- **口座R1〜R3は同意し直すまで外す（2026-12-31 大佐）**: 22日止まりで許可が切れている見込み。非公開の上書きの `"hold": {"bank_r1": "pending_reconsent", …}`（id 指定・理由の語）を付けた口座は、先回りで押さず（理由 `pending_reconsent`）、止まりの判定・知らせ（`zaim_bank_sync.json` の stale・Todoist の知らせ）にも出さない（`reconsent_wait` に控える。画面の KPI は止まりのまま数える）。印は公開の名簿には書かない。復帰（印を外す）は大佐の指示で、松野さんが同意し直した後
+- **口座R1〜R3（許可が7日の型）の確かめ方（同意し直した後）**: 「更新を押すと7日の許可が延びる」は規定からの推測。松野さんが3口座を1回同意し直す → 先回りを有効に → 14日間、同意し直しなしで最終更新が進み続ければ成立（8日目を越えた時点で一次判定）。2回続けて切れたら、この3口座の先回りを止めて松野さんへ選択肢（同意の自動更新に回す／Zaim から外す／そのまま）
+- **名簿の人名**: 口座R1〜R3・口座J・口座M2 は YAML に `id`＋一般的な `label`＋`private_only: true` だけ。画面上の名前（`online_match`）・CSV の名前（`match`）・表示名（`label`）は `.jarvis_state/zaim_bank_sync_watch.private.json` の `online_match`／`match`／`label`（口座 id → 値）に置く。この上書きが読めない環境（GHA）では `private_only` の口座を判定から外す（「未検出」を出さない）。上書きの `keepalive`（`enabled`・`only_ids`）で、PR なしに有効・無効を切り替えられる
+- **テスト**: `python3 -m unittest scripts/tests/test_zaim_keepalive.py scripts/tests/test_jarvis_zaim_bank_sync_manual.py scripts/tests/test_zaim_csv_daily_schedule.py scripts/tests/test_zaim_question_otp.py scripts/tests/test_zaim_bank_sync_online.py`
+
+### A-5. 同意の台帳と知らせ（2026-12-31・アイテム822 の段3・松野さんの答え D8・読むだけ）
+
+API 銀行の同意の期限を口座ごとに持ち、期限の前に人へ知らせ、切れたらすぐ知らせる。**銀行のサイトも、Zaim の「連携データを更新」も触らない**（同意の自動更新は段6で、まだ着手しない）。口座は名簿の `id` で持ち、口座名・番号・金額・人名は台帳にもログにも書かない。
+
+- **台帳**: `.jarvis_state/zaim_consent_ledger.private.json`（`JARVIS_ZAIM_CONSENT_LEDGER` で差し替え・公開リポに入れない・読めない時は作り直さず止める）。初期値は非公開の `.jarvis_state/zaim_consent_seed.private.json`（`JARVIS_ZAIM_CONSENT_SEED`）から1回だけ。対象は名簿の `link_method: api`（`consent_track: false` の口座＝銀行側の停止中の住信SBI 2口は除く）
+- **期限の決め方（推測で延ばさない）**: ①画面・規約で確かめた期限（基準「画面で確認」「規定」）→ ②延長型（口座R1〜R3）は「最後の更新成功＋7日」→ ③非延長型は「最終同意日＋日数」。日数が分からなければ **90日を仮に置き、基準を「推定」と明記**（観測した寿命があれば短い方）→ ④最終同意日が分からなければ**「未確認」**（期限を作らない）。最終同意日は、切れを観測したあと更新が通った日（誰がしたかは行動の記録に `consent_renew` の成功があれば bot、無ければ不明）か、松野さんが済んだと伝えた日（`--mark-owner`）
+- **次の更新は誰か（`renew_mode`）**: `human`（人）→ `observe`（見るだけ）→ `armed_once`（1回だけ）→ `auto`。止める `stopped` はどこからでも。進める順はコードで固定（`--set-mode`）。今は全口座 `human`。段6までは `auto` にしない
+- **知らせ（D8）**: ①**止まった時**はすぐ #ai-hub に1行（`--update` の中。夜22〜7時は出さない・同じ止まりでは1回・同意し直し待ちの印がある口座は出さない）②**正常に更新した時**（bot が同意を更新・延長型の残り2日以下・手動の銀行が期限14日以内）は朝(7時以降の最初の再ログイン listener の周)に1通にまとめて1回だけ（Slack に届いたと確かめられた時だけ「出した」と記録・同意し直し待ちの印がある口座は出さない）③**手動の銀行**は期限の14日前に Todoist へ1件起票（期日は期限の7日前・口座の呼び名・期限・基準・店番号や1Password の項目名のような手がかりだけで、口座番号・ID・パスワードは書かない）。**重複起票しない・閉じない・コメントまで**（復旧を確認したら「同意の更新を確認。最終更新 ◯/◯」と1回コメント。同じ期間で期限の見込みだけ変わったら新しい起票でなくコメント）。起票に失敗したら記録せず次の回にやり直す
+- **KPI**: `jarvis_zaim_link_kpi.py` が台帳を読み、口座の行の `consent`（期限・残り日数・基準・次は誰）と `consent_due`／`consent_due_human`／`consent_unknown` を埋める。台帳が読めない・空の時は「測っていない」（0件と書かない）
+- **いつ**: 毎日 12:00 の CSV runner の中、写しの読み直しの後に `jarvis_zaim_consent_ledger.py --update --seed --notify`（読むだけ・失敗しても続ける・止める: `JARVIS_ZAIM_CONSENT_DISABLE=1`）。朝の1通は `jarvis_relogin_listener.py` の周
+- **テスト**: `python3 -m unittest scripts/tests/test_zaim_consent_ledger.py scripts/tests/test_zaim_link_kpi.py scripts/tests/test_zaim_csv_daily_schedule.py`（架空の口座・日付だけ。Todoist・Slack は実際には呼ばない）
 
 ### B. 毎日 12:00（CSV＋学習。前年 metrics・MQ月次 refresh・エアウォレット確認は金曜のみ）
 
