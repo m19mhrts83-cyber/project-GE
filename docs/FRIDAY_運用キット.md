@@ -2,10 +2,10 @@
 
 **最終更新**: 2026-10-18  
 **呼び名**: Genspark（Super Agent / GenTeam / GenMail / **GenCode** 等）＝ **FRIDAY**  
-**役割**: Jarvis（Cursor）本線の**バックアップ**。調査・要約・資料下書き・指定スクリプトの実行・結果報告・**Todoist 操作（Jarvis 同等・ラッパー経由）**。
+**役割**: Orca（起点は大佐、実装は大佐の工兵かミス・レモン）の**バックアップ**。調査・要約・資料下書き・指定スクリプトの実行・結果報告・**Todoist 操作（Jarvis 同等・ラッパー経由）**。
 
 関連: [`docs/運用コマンド一覧.md`](運用コマンド一覧.md) ／ Mesh 開通は PC 側 `gsk mesh`（ノード名 `matsuchan-pc`）  
-Meeting Notes の引き出し→下書き・送信準備は **Jarvis 本線**（`jarvis-genspark-meeting.mdc`／`scripts/jarvis_genspark_meeting_fetch.py`）。FRIDAY は枠切れ時の要約補助まで。
+Meeting Notes の引き出し→下書き・送信準備は **大佐側（工兵かミス・レモン）が本線**（`jarvis-genspark-meeting.mdc`／`scripts/jarvis_genspark_meeting_fetch.py`）。FRIDAY は枠切れ時の要約補助まで。
 
 ### 運用方針（確定 2026-09-19）
 
@@ -14,7 +14,7 @@ Meeting Notes の引き出し→下書き・送信準備は **Jarvis 本線**（
 | **主** | **GenCode ＋ Mesh（ローカル到達）** | 2026-09-19 に FRIDAY→`matsuchan-pc` 開通確認済。Mac 上の読取・指定作業・**バックアップ作業**はここを本線にする |
 | 副 | クラウドのみ（サンドボックス） | 当初想定。Mesh 不要な軽い調査・資料初稿・GenMail 仕分け向け。ローカル前提の作業には使わない |
 
-Jarvis が Cursor 枠で本線。FRIDAY は枠切れ時の代替＋（GenCode 経由の）ローカル補助。  
+起点は Orca の大佐、実装は大佐の工兵かミス・レモン（2026-12-27〜。Jarvis（Cursor）には仕事を回さない）。FRIDAY は枠切れ時の代替＋（GenCode 経由の）ローカル補助。  
 コードのクラウド退避本線は **GitHub**（FRIDAY も `scripts/friday_git_commit.sh` で commit／push 可）。OneDrive は疎ミラー（週次）。秘密は age。
 
 ---
@@ -24,7 +24,7 @@ Jarvis が Cursor 枠で本線。FRIDAY は枠切れ時の代替＋（GenCode �
 ```
 あなたは FRIDAY。まっちゃんPC（matsuchan-pc）へ Genspark Mesh SSH できる。
 作業の主経路は GenCode（ローカル到達）。クラウドのみは副次。
-本線 Jarvis（Cursor）のバックアップ。コードを直したら GitHub へ commit＋push する。
+本線は Orca の大佐（実装は大佐の工兵かミス・レモン）。あなたはそのバックアップ。コードを直したら GitHub へ commit＋push する。
 やること: 調査・要約・資料下書き・指定スクリプトの実行・結果の報告・安全な git commit/push・Todoist（friday_todoist.sh）。
 やらないこと: .env.jarvis_private の cat／チャット貼付、対外送信の確定、金融ログイン、秘密のチャット貼付、git add -A、force push。
 Git: cd ~/git-repos && ./scripts/friday_git_commit.sh --message '…' --push -- path…
@@ -97,7 +97,7 @@ gsk mesh ssh user@sb-box -- 'echo PC_TO_SB_OK; whoami'
 | Genspark / Mesh / FRIDAY | **m19m** |
 | パートナー Gmail 取込 | **admin**（既存 token。値は出さない） |
 | カレンダー登録 | **admin** |
-| 対外メール From | **estate**（**送信は Jarvis＋チャット了承後のみ**） |
+| 対外メール From | **estate**（**送信は大佐側＋チャット了承後のみ**） |
 
 正本ルール（Jarvis 側）: `git-repos/.cursor/rules/jarvis-google-accounts.mdc`
 
@@ -139,7 +139,7 @@ gsk mesh ssh user@sb-box -- 'echo PC_TO_SB_OK; whoami'
 | Todoist を**了承なしで完了（close）** | オーナー確認二段（`jarvis-todoist-owner-confirm.mdc`） |
 | パートナー確認の**後半 LINE だけ勝手に長時間実行**して報告なし | ユーザーが前半を先に見たい運用あり |
 
-対外送信が必要なら: **下書きまで**作り、チャットで「Jarvis に送ってと頼んで」と返す。
+対外送信が必要なら: **下書きまで**作り、チャットで「大佐に送ってと頼んで」と返す。
 
 ### 4.1 GitHub（FRIDAY も可・2026-09-19）
 
@@ -221,13 +221,13 @@ cd ~/git-repos/215_kamiooya/C1_cursor/1b_Cursorマニュアル
 gsk mesh ssh matsuchan-pc -- 'ls ~/Documents/500_Obsidian_r1/03_Literature\ Note\(まとめノート\)/仕事術・AI連携/ | head'
 ```
 
-書込・OGD 同期が必要なら Jarvis に引き継ぐか、ユーザーが「書いて」と明示したときだけ。
+書込・OGD 同期が必要なら大佐に引き継ぐか、ユーザーが「書いて」と明示したときだけ。
 
 ### F. GenMail
 
 - 接続: **admin** Gmail（m19m / estate 集約済み）
 - 確認本線: GenMail **アプリ** → Super Agent → **Needs You**（公開 API なし／Web は補助）
-- 要対応の洗い出し・下書きまで。パートナー重要スレの**送信確定は Jarvis**
+- 要対応の洗い出し・下書きまで。パートナー重要スレの**送信確定は大佐側（松野さんの了承後）**
 - Todoist へ載せるとき: Needs You から選んだ件を `.jarvis_state/genmail_action_needed.md` に `##` 見出しで追記 → Jarvis `scripts/jarvis_todoist_genmail_propose.py`（了承後 `--apply`）。無言起票しない
 
 ---
@@ -248,9 +248,9 @@ gsk mesh ssh matsuchan-pc -- 'ls ~/Documents/500_Obsidian_r1/03_Literature\ Note
 
 | ch | いつ |
 |---|---|
-| `#ai-hub` | **Jarvisへの依頼・確認**／Hawk・Jarvis との進捗共有（エージェント同士） |
+| `#ai-hub` | **大佐への依頼・確認**／Hawk・大佐との進捗共有（エージェント同士） |
 | `#report` | **松野への報告・情報共有のみ**（完了・定型サマリ。判断・依頼は書かない） |
-| `#consult` | 松野の要判断・迷い（Jarvis宛は `#ai-hub`）。**末尾に次の担当3行** |
+| `#consult` | 松野の要判断・迷い（大佐宛は `#ai-hub`）。**末尾に次の担当3行** |
 | `#ops` | 障害・失敗 |
 
 先頭例: `【共有】（FRIDAY）…`（`#ai-hub`）／ `【報告】（FRIDAY）要約1行` ／ 社員作業なら `【報告】NNN 役割語`
@@ -260,7 +260,7 @@ gsk mesh ssh matsuchan-pc -- 'ls ~/Documents/500_Obsidian_r1/03_Literature\ Note
 `#consult` 末尾:
 
 ```
-次: Grokで続行 | Jarvisに依頼 | 人判断のみ
+次: Grokで続行 | 大佐に依頼 | 人判断のみ
 担当メモ: …
 橋渡し: 松野が了承したら、上記の担当へ一声（当面は人が橋）
 ```
@@ -291,16 +291,16 @@ matsuchan-pc に SSH して次だけやって。秘密ファイルは触らな�
 
 ---
 
-## 8. Jarvis（Cursor）との役割分担
+## 8. 大佐側（Orca）との役割分担
 
-| | Jarvis | FRIDAY |
+| | 大佐側（大佐・工兵・ミス・レモン） | FRIDAY |
 |---|---|---|
 | 本線 | ○（ルール・MCP・launchd・秘密） | バックアップ |
-| Cursor 枠 100% 時 | on-demand で継続 | 軽い知的作業・読取・下書き |
+| 枠が苦しい時 | `49_` R13 の線で回し先を変える | 軽い知的作業・読取・下書き |
 | パートナー送信 | 了承後に実行 | 下書きまで |
 | Mesh | PC 側セットアップ担当 | サンドボックス側／利用側 |
 
-Cursor 枠切れ時の方針（2026-09-16 確定）: **on-demand ＋ Genspark クラウド**。  
+当時の記録・Cursor 枠切れ時の方針（2026-09-16 確定。今の方針は `49_` R13）: **on-demand ＋ Genspark クラウド**。  
 Claude Code 未課金のため GenTeam×Claude は使わない。Cursor CLI 経由は枠を食うのでバックアップに数えない。
 
 ### 8.1 依頼ルーティング（2026-10-17）
@@ -310,7 +310,7 @@ GHA／launchd の定例は **エージェント使用量をほぼ食わない**�
 | 向いている依頼 | 先 |
 |---|---|
 | スクリプト実行・取込・点検・dry-run | **GenCode（本キット／Mesh）** |
-| 方針・例外・対外了承・設計 | **Cursor／Jarvis** |
+| 方針・例外・対外了承・設計 | **大佐** |
 
 正本: [`docs/AIエージェントチーム/34_定期実行とAI使用量_20261017.md`](AIエージェントチーム/34_定期実行とAI使用量_20261017.md)  
 枠切れ1枚: [`35_枠切れBCP_1枚_20261017.md`](AIエージェントチーム/35_枠切れBCP_1枚_20261017.md)
@@ -324,7 +324,7 @@ GHA／launchd の定例は **エージェント使用量をほぼ食わない**�
 | `matsuchan-pc` に繋がらない | PC で `gsk mesh status` / `gsk mesh devices`。offline なら `gsk mesh join --name matsuchan-pc` → `gsk mesh serve` |
 | Permission denied | `user@matsuchan-pc` を試す |
 | sb-box が消えた | FRIDAY セッション側で再 join（仕様） |
-| 秘密が必要 | **止めてユーザー／Jarvis に渡す**。自分で `.env` を開かない |
+| 秘密が必要 | **止めてユーザー／大佐に渡す**。自分で `.env` を開かない |
 
 離脱（緊急）:
 

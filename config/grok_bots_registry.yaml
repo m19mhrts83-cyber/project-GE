@@ -317,7 +317,7 @@ departments:
         code: A
         name: アプリ開発統括
         kind: manager
-        work: 週次点検・怪しさ・壁打ち（コード実装はJarvis）
+        work: 週次点検・怪しさ・壁打ち（コード実装は大佐の工兵かミス・レモン）
         schedule: 週次
         drive_target: app_dev
         paste: config/grok_app_dev_manager_grok_paste.md

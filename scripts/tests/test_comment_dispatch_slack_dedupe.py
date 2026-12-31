@@ -140,7 +140,7 @@ class TestSlackReportLayout(unittest.TestCase):
     def test_failover_marker_and_next_line(self):
         text = cd.build_report(path="failover", fb_rc=0, wh_rc=0, notes=self._notes(), phase_b=[])
         self.assertIn("（Mac停止中・GHA）", text)
-        self.assertIn("次: 判断待ちはJarvisに一声", text)
+        self.assertIn("次: 判断待ちは大佐に一声", text)
 
     def test_clip_cuts_on_boundary(self):
         out = cd._clip("あいうえお。かきくけこさしすせそ", 9)
@@ -182,7 +182,7 @@ class TestReportShape(unittest.TestCase):
         self.assertIn("同じ内容の判断 3件 → 項目でまとめて", out)
         self.assertEqual(out.count("やめてよいですか"), 0)
         self.assertIn("来週にずらす？", out)
-        self.assertIn("次: 判断待ちはJarvisに一声", out)
+        self.assertIn("次: 判断待ちは大佐に一声", out)
 
     def test_no_next_line_when_no_decision_pending(self):
         notes = [self._note(1, "ダミー", "確認済み、了承です", kind="要判断")]

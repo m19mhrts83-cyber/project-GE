@@ -133,7 +133,7 @@ Cursor／Jarvis の正本ルール: `.cursor/rules/jarvis-multi-agent-share.mdc`
 `#consult` 末尾型:
 
 ```
-次: Grokで続行 | Jarvisに依頼 | Claude Codeで続行 | 人判断のみ
+次: Grokで続行 | 大佐に依頼 | Claude Codeで続行 | 人判断のみ
 担当メモ: …
 橋渡し: 松野が了承したら、上記の担当へ一声（当面は人が橋）
 ```

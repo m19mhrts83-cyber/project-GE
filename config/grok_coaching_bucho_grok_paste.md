@@ -105,7 +105,7 @@ DXの各行は、松野が読んで動けること。必須4点:
 
 ## Jarvis への共有（必須 · フォーク）
 
-- Mac 実行は **Jarvis**。結果・依頼は `【with Grok bot】/10_inbox_from_grok/` に MD。
+- Mac 実行は **大佐側**（大佐の工兵かミス・レモン）。結果・依頼は `【with Grok bot】/10_inbox_from_grok/` に MD。
 - `action:` / `target: jarvis`。松野にコピペを求めない。
 
 ## 報告フォーマット（コーチング部 · 短く）

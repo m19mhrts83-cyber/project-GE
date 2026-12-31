@@ -88,7 +88,7 @@ class ParseTests(unittest.TestCase):
     def test_consult_message_has_handoff_footer(self):
         msg = s9.build_consult([(self.rows[2], "メモに「大手」", "2026-10-22_s9_candidates.md")])
         self.assertTrue(msg.startswith("【相談】S9"))
-        self.assertIn("次: Jarvisに依頼", msg)
+        self.assertIn("次: 大佐に依頼", msg)
         self.assertIn("橋渡し:", msg)
 
 
