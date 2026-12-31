@@ -44,8 +44,9 @@ config/kurashift_job_worker.example.env）:
   - 行が failed・error_text="stale_running_reaped": running のまま
     --reap-stale-minutes（既定30分）を超えた。子のログ（log_text）を見る
   - 問合せ送信（re_deal_inquiry_send）は全停止中なら queued のまま残る（send_stopped）
-  - 子が失敗すると returncode と stderr を error_text に残す。秘密の書込み
-    （secrets_upsert）は payload を空にし、ログから値を伏せる
+  - 子が失敗すると error_text に残す。順は KURASHIFT_RESULT の error →
+    警告（FutureWarning 等）を除いた stderr →「exit N」（アイテム813）。秘密の書込み
+    （secrets_upsert）は payload を空にし、ログと error_text から値を伏せる
 
 画面なし（headless）について（2026-12-21 試行）:
   worker 本体は画面を使わない。画面に頼るのは re_ops_form_fill（Playwright の
@@ -61,6 +62,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -102,6 +104,48 @@ def form_fill_mode(env: dict[str, str] | None = None) -> str:
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+_WARNING_LINE = re.compile(r"^\S.*:\d+: [A-Za-z_]*Warning: ")
+
+
+def strip_warning_lines(stderr: str) -> str:
+    """stderr から Python の警告（「…:行: XxxWarning: …」と続く字下げ行）を除く（アイテム813）。"""
+    out: list[str] = []
+    in_warning = False
+    for line in (stderr or "").splitlines():
+        if _WARNING_LINE.match(line):
+            in_warning = True
+            continue
+        if in_warning and line[:1] in (" ", "\t"):
+            continue
+        in_warning = False
+        out.append(line)
+    return "\n".join(out).strip()
+
+
+def job_error_text(stdout: str, stderr: str, returncode: int, limit: int) -> str:
+    """失敗した子の error_text。KURASHIFT_RESULT の error を先に、無ければ警告を除いた stderr、空なら exit N。
+
+    子は本当のエラーを stdout の KURASHIFT_RESULT に書き、stderr には警告だけが出ることがある。
+    stderr をそのまま入れると error_text が警告だけで埋まる（アイテム813）。
+    """
+    err = ""
+    for line in reversed((stdout or "").splitlines()):
+        if not line.startswith("KURASHIFT_RESULT:"):
+            continue
+        try:
+            parsed = json.loads(line[len("KURASHIFT_RESULT:") :])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict) and parsed.get("error"):
+            err = str(parsed.get("error"))
+        break
+    if not err:
+        err = strip_warning_lines(stderr)
+    if not err:
+        err = f"exit {returncode}"
+    return err[:limit]
 
 
 def merge_result_preserving_ack(
@@ -500,9 +544,13 @@ def run_secrets_upsert(sb: Any, row: dict[str, Any], *, dry_run: bool) -> str:
         )
         log = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
         # 値をログから落とす（念のため）
-        for k, v in updates.items():
-            if v and str(v) in log:
-                log = log.replace(str(v), "***")
+        def _scrub(text: str) -> str:
+            for v in updates.values():
+                if v and str(v) in text:
+                    text = text.replace(str(v), "***")
+            return text
+
+        log = _scrub(log)
         ok = proc.returncode == 0
         result: dict[str, Any] = {"returncode": proc.returncode, "keys": sorted(updates.keys())}
         for line in (proc.stdout or "").splitlines():
@@ -524,7 +572,7 @@ def run_secrets_upsert(sb: Any, row: dict[str, Any], *, dry_run: bool) -> str:
                 "payload": {},  # 秘密を残さない
                 "log_text": log[-20000:],
                 "result": result,
-                "error_text": None if ok else (proc.stderr or f"exit {proc.returncode}")[:2000],
+                "error_text": None if ok else _scrub(job_error_text(proc.stdout or "", proc.stderr or "", proc.returncode, 2000)),
                 "finished_at": now_iso(),
             }
         ).eq("id", job_id).execute()
@@ -730,7 +778,9 @@ def run_one(sb: Any, row: dict[str, Any], *, dry_run: bool) -> str:
                 "status": "succeeded" if ok else "failed",
                 "log_text": log[-50000:],
                 "result": result,
-                "error_text": None if ok else (proc.stderr or f"exit {proc.returncode}")[:4000],
+                "error_text": None
+                if ok
+                else job_error_text(proc.stdout or "", proc.stderr or "", proc.returncode, 4000),
                 "artifacts": (result.get("parsed") or {}).get("artifacts") or [],
                 "finished_at": now_iso(),
             }

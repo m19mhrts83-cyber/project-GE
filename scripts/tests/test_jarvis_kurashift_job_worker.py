@@ -228,5 +228,61 @@ class SecretsUpsertTest(unittest.TestCase):
         self.assertNotIn("s3cret-value", final["log_text"])
 
 
+WARN = (
+    "/x/site-packages/google/api_core/_python_version_support.py:266: FutureWarning: "
+    "You are using a Python version that is past its end of life.\n"
+    "  warnings.warn(message, FutureWarning)\n"
+)
+
+
+class ErrorTextTest(unittest.TestCase):
+    """error_text が警告だけで埋まらない（アイテム813）。値は架空。"""
+
+    def test_result_error_wins_over_warning(self):
+        out = 'log\nKURASHIFT_RESULT:{"ok": false, "error": "send_failed:HttpError 403"}\n'
+        self.assertEqual(w.job_error_text(out, WARN, 1, 4000), "send_failed:HttpError 403")
+
+    def test_warning_only_stderr_falls_back_to_exit(self):
+        self.assertEqual(w.job_error_text("", WARN, 3, 4000), "exit 3")
+
+    def test_warning_removed_real_error_kept(self):
+        err = WARN + "Traceback (most recent call last):\n  File \"a.py\", line 1\nValueError: bad\n"
+        got = w.job_error_text("no result line", err, 1, 4000)
+        self.assertNotIn("FutureWarning", got)
+        self.assertTrue(got.startswith("Traceback"))
+        self.assertIn("ValueError: bad", got)
+        self.assertIn('  File "a.py", line 1', got)
+
+    def test_result_without_error_uses_stderr(self):
+        out = 'KURASHIFT_RESULT:{"ok": false}\n'
+        self.assertEqual(w.job_error_text(out, "boom", 2, 4000), "boom")
+
+    def test_limit(self):
+        self.assertEqual(len(w.job_error_text("", "x" * 50, 1, 10)), 10)
+
+    def test_run_one_failure_uses_result_error(self):
+        sb = FakeSB()
+        with mock.patch.object(w, "load_allowed", return_value={"secrets_status"}):
+            row = {"id": "j1", "job_type": "secrets_status", "payload": {}}
+            proc = SimpleNamespace(
+                returncode=1,
+                stdout='KURASHIFT_RESULT:{"ok": false, "error": "send_failed"}\n',
+                stderr=WARN,
+            )
+            with mock.patch.object(w.subprocess, "run", return_value=proc), redirect_stdout(io.StringIO()):
+                self.assertEqual(w.run_one(sb, row, dry_run=False), "fail")
+        self.assertEqual(sb.updates[-1][0]["error_text"], "send_failed")
+
+    def test_secrets_failure_masks_value_in_error_text(self):
+        sb = FakeSB()
+        row = {"id": "j9", "job_type": "secrets_upsert", "payload": {"updates": {"K": "s3cret-value"}}}
+        proc = SimpleNamespace(returncode=1, stdout="", stderr=WARN + "bad value s3cret-value\n")
+        with mock.patch.object(w.subprocess, "run", return_value=proc), redirect_stdout(io.StringIO()):
+            w.run_secrets_upsert(sb, row, dry_run=False)
+        et = sb.updates[-1][0]["error_text"]
+        self.assertNotIn("s3cret-value", et)
+        self.assertNotIn("FutureWarning", et)
+
+
 if __name__ == "__main__":
     unittest.main()
