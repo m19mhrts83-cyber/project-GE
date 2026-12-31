@@ -5,6 +5,7 @@
 「お礼・了承だけ」とは見なさない。
 
 使う所: jarvis_night_triage.find_unreplied_chat（候補を作る時）／jarvis_mail_ops_signal（赤を数える時）
+メールの返信は is_mail_ack_only（引用と署名を外してから同じ見分け。赤を数える時だけ使う）
 """
 from __future__ import annotations
 
@@ -132,3 +133,59 @@ def has_ask(body: str, self_re: re.Pattern[str] | None = None) -> bool:
     """質問か依頼が入っている。お礼・ファイルの前の発言へ戻るかどうかの判断に使う。"""
     text = unicodedata.normalize("NFKC", message_text(body, self_re)[0])
     return bool(_ASK_RE.search(_CLOSING_RE.sub("", text)))
+
+
+# ---- メールの返信（引用と署名を外してから見る・2026-12-31 アイテム589） ----
+_QUOTE_START_RE = re.compile(
+    r"^\s*(?:-{2,}\s*(?:Original Message|元のメッセージ|転送メッセージ|Forwarded message)\s*-{2,}.*"
+    r"|>.*|(?:From|差出人)\s*[:：].*|On\s.+wrote:|\d{4}[年/-]\d{1,2}[月/-]\d{1,2}.*[:：<>])\s*$",
+    re.I | re.M,
+)
+_QUOTE_HEADER_RE = re.compile(r"^[>\s]*(?:From|Sent|To|Cc|Date|Subject|差出人|送信日時|宛先|件名)\s*[:：].*$", re.I | re.M)
+_SLOT_RE = re.compile(r"(\d{1,2})/(\d{1,2})(?:\s*\([月火水木金土日]\))?の?\s*(\d{1,2}):(\d{2})")
+# こちらの依頼をそのまま受けた一言（募集の継続など）と、メールの書き出しのあいさつ
+_MAIL_ACCEPT_RE = re.compile(
+    r"^\s*(?:お世話になります"
+    r"|(?:引き続き|こちらの内容で)+募集(?:を(?:継続|開始))?(?:させて(?:頂き|いただき)|いたし|致し|し)ます)[。\s]*$",
+    re.M,
+)
+_SIGNATURE_MAX_LINES = 4
+_SIGNATURE_LINE_MAX = 30
+
+
+def _normalize_slots(text: str) -> str:
+    """日時の書き方をそろえる（12月28日（月）の11時30分 → 12/28(月)の11:30）。"""
+    t = unicodedata.normalize("NFKC", text)
+    t = re.sub(r"(\d{1,2})月\s*(\d{1,2})日", r"\1/\2", t)
+    t = re.sub(r"(\d{1,2})時\s*(\d{1,2})分", r"\1:\2", t)
+    return re.sub(r"(\d{1,2})時(?!間)", r"\1:00", t)
+
+
+def _slots(text: str) -> set[tuple[int, ...]]:
+    return {tuple(int(x) for x in m.groups()) for m in _SLOT_RE.finditer(text)}
+
+
+def is_mail_ack_only(body: str) -> bool:
+    """メールの返信が、お礼・了承だけ。迷ったら False（要対応のまま）。
+
+    - 引用（元のメール）より前だけを見る。引用の無いメールは、何への了承か分からないので False。
+    - 末尾の署名は、短い行が数行だけの時に外す。電話・URL・文が混じる署名は外さない（＝False になる）。
+    - 日時は、こちらが引用の中で書いた日時と同じ時だけ了承の復唱とみなす。違う日時は予定の相談として残す。
+    """
+    raw = str(body or "").replace("\r\n", "\n")
+    m = _QUOTE_START_RE.search(raw)
+    if not m:
+        return False
+    head = _normalize_slots(raw[: m.start()])
+    offered = _slots(_normalize_slots(_QUOTE_HEADER_RE.sub("", raw[m.start():])))
+    head = _SLOT_RE.sub(lambda x: "" if tuple(int(v) for v in x.groups()) in offered else x.group(0), head)
+    lines = [ln.strip() for ln in head.splitlines() if ln.strip()]
+    ends = [i for i, ln in enumerate(lines) if re.search(r"[。!]$", ln)]
+    if not ends:
+        return False
+    sign = lines[ends[-1] + 1:]
+    if len(sign) > _SIGNATURE_MAX_LINES or any(
+        len(ln) > _SIGNATURE_LINE_MAX or _NEEDS_REPLY_RE.search(ln) or re.search(r"[。、]|です|ます", ln) for ln in sign
+    ):
+        return False
+    return is_ack_only(_MAIL_ACCEPT_RE.sub("", "\n".join(lines[: ends[-1] + 1])))

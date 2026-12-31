@@ -6,6 +6,7 @@
 
   毎朝: 🔴 のときだけ投稿（パートナー／人が書いたメールが平日3日以上止まっている、
         または queue の更新が2日以上止まっている）。🟡🟢 は投稿しない。
+  戻り: KPI の「続いている赤」に 116 が開いていて、止まりも判断待ちも0件に戻った日に 🟢 を1回。
   日曜: 週次まとめ（今週見る 3〜5 件・判断デスクへのリンク）を必ず1本。
   毎回: 流し読み（skim）で7日たったものは自動で「見た」（skipped）にする。
 
@@ -116,6 +117,9 @@ def main() -> int:
     elif now.date() < CHANGED_ON + timedelta(days=7):
         # 立ち上げ・変更から約1週間は 🟢🟡 も報告（共通ルール18）
         posts.append(("daily", s["level"], ms.status_text(s)))
+    # 🟢 を出さないと、0件に戻った日があっても KPI /kpi/red では赤が続いた扱いになる（2026-12-31 アイテム589）
+    if source == "supabase" and (stale_days or 0) < 2 and ms.is_recovered(s) and ms.red_streak_open():
+        posts.append(("recovered", "green", ms.recovered_text(s)))
     if (stale_days or 0) >= 2:
         posts.append(("stale", "red", stale_text(int(stale_days or 0))))
     if not posts:

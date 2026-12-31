@@ -9,7 +9,8 @@
   🔴 パートナー／人が書いたメールが、平日 STALE_WEEKDAYS 日以上たまっている
   🟡 パートナー／人が書いたメールはあるがまだ新しい、または流し読み・通知が多いだけ
   🟢 上のどれでもない
-通知するのは 🔴 だけ。🟡 は日曜の週次まとめ（今週見る 3〜5 件）に載せる。
+通知するのは 🔴 と、赤が 0 件に戻った時の 🟢 1回（KPI /kpi/red の続きを閉じる）。
+🟡 は日曜の週次まとめ（今週見る 3〜5 件）に載せる。
 
 データは Supabase の triage_items（ダッシュ・判断デスクで閉じた状態が正）。
 読めないときは Mac の queue.json で代わりに数える。
@@ -29,7 +30,7 @@ from typing import Any, Iterable
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
-from jarvis_chat_ack import is_ack_only, is_file_only  # noqa: E402
+from jarvis_chat_ack import is_ack_only, is_file_only, is_mail_ack_only  # noqa: E402
 from jarvis_mail_human import is_navi_approval_notice, looks_human_mail  # noqa: E402
 
 JST = timezone(timedelta(hours=9))
@@ -322,6 +323,11 @@ def is_chat_no_reply(it: dict[str, Any]) -> bool:
     return is_file_only(body, self_re) or is_ack_only(body, self_re)
 
 
+def is_mail_no_reply(it: dict[str, Any]) -> bool:
+    """メールで、こちらの連絡へのお礼・了承だけの返信。赤に入れず通知（参考の件数）に数える（2026-12-31）。"""
+    return it.get("kind") == "mail" and is_mail_ack_only(str(it.get("original_body") or ""))
+
+
 def is_inquiry_reminder(it: dict[str, Any]) -> bool:
     """511 の問合せ催促の下書き（こちらから出す1通の了承待ち）。届いたメールではないので 116 の赤に入れない。"""
     if str(it.get("id") or "").startswith("inquiry-reminder-"):
@@ -378,8 +384,8 @@ def is_human_item(it: dict[str, Any], vendors: VendorSenders | None = None) -> b
     # [Grok調査] などエージェント間の受け渡しは、パートナーのフォルダに入っていても人のメールではない
     if is_agent_handoff(it):
         return False
-    # AIナビの承認依頼の自動通知は 002 の持ち物。お礼・了承だけ／ファイルだけのチャットは返信が要らない
-    if is_navi_approval_notice(str(it.get("subject") or "")) or is_chat_no_reply(it):
+    # AIナビの承認依頼の自動通知は 002 の持ち物。お礼・了承だけ（チャット・メール）／ファイルだけのチャットは返信が要らない
+    if is_navi_approval_notice(str(it.get("subject") or "")) or is_chat_no_reply(it) or is_mail_no_reply(it):
         return False
     lane = it.get("lane") or "partner"
     if lane == "openchat":
@@ -496,6 +502,42 @@ def daily_text(s: dict[str, Any], *, desk_url: str) -> str:
         f"次: 判断デスクで 返信／返信不要／Todoistへ を決める <{desk_url}|判断デスクを開く>",
     ]
     return "\n".join(lines)
+
+
+RED_SIGNAL_KEY = "116 メール要対応"  # jarvis_red_streaks.ALIASES の鍵
+
+
+def red_streak_open() -> bool:
+    """KPI の「続いている赤」に 116 が開いたまま残っているか。読めない時は False（🟢 を出さない）。
+
+    手元の状態ファイルは Mac と GHA で別なので、収集済みの表（red_signals）で見る。
+    """
+    creds = _sb()
+    if not creds:
+        return False
+    url, key = creds
+    q = f"{url}/rest/v1/red_signals?signal_key=eq.{urllib.parse.quote(RED_SIGNAL_KEY)}&select=is_open"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(q, headers=_headers(key)), timeout=30) as r:
+            rows = json.loads(r.read().decode("utf-8"))
+    except Exception as e:  # noqa: BLE001
+        print(f"# mail_ops_signal: red_signals 読み込み失敗 {type(e).__name__}", file=sys.stderr)
+        return False
+    return bool(isinstance(rows, list) and rows and rows[0].get("is_open"))
+
+
+def is_recovered(s: dict[str, Any]) -> bool:
+    """平日3日以上の物が1件も無い。判断待ちで黄に下げた物が残る間は、戻ったとは言わない。"""
+    return not s["stale"] and not s["owner_wait"]
+
+
+def recovered_text(s: dict[str, Any]) -> str:
+    """赤が 0 件に戻った時に1回だけ出す 🟢。見出しは赤と同じ（同じ信号として閉じるため）。"""
+    return "\n".join([
+        "【ops】メール要対応（パートナー・人のメール）",
+        f"判定: 🟢 回っています — 平日{STALE_WEEKDAYS}日以上の止まりが0件に戻りました",
+        f"新しい要対応 {len(s['human'])}件（まだ平日{STALE_WEEKDAYS}日未満）",
+    ])
 
 
 def status_text(s: dict[str, Any]) -> str:
