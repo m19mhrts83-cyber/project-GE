@@ -67,9 +67,27 @@ question_auto:
     question_text: "送信された確認コードを入力してください"
     # 通知の本文の型（全文一致）。末尾の「@ドメイン #コード」と同じコードの時だけ使う
     body_pattern: 'ヤフー\s*確認コード[:：]\s*(?P<code>\d{4,8})\s[^@]*@login\.yahoo\.co\.jp #(?P=code)'
+    mode: active         # active＝コードを入れる／observe＝見るだけ（何も入れずに閉じる）
     window_sec: 300      # 更新を押してからこの秒数までに届いた物だけ
     code_wait_sec: 90    # 小窓を開いた後、通知を待つ上限
     skip_recent_hours: 6 # 最終更新が今日、またはこの時間以内なら押さない（人が更新した直後）
+  # Vポイントサイト（アイテム822 段4・2026-12-31 松野さん D5）。**mode: observe（見るだけ）**。
+  # 質問が出た時、小窓を開いて形と通知の型を確かめるだけで、何も入れずに閉じる。残すのは真偽6つだけ
+  # （見出し・質問文・欄が1つ・送信が1つ・許可した送り主から時間内に届いた・本文が型に全文一致）。コード・本文・送り主は残さない。
+  # 6つが全部真の観察が1回取れて、型が PayPayカードと同じなら、mode: active に替える別の PR を出す（それまでは入れない）。
+  # 質問文・本文の型は PayPayカードと同じ物を「期待」として置いてある（【未確認】。違えば観察で偽になる）。
+  # 送り主は .env.jarvis_private の ZAIM_QUESTION_SENDERS_V_POINT（松野さんが1回確かめて置く。無い間は働かず、今までどおり）。
+  # 押すのは火・金だけ（press_weekdays。月=0…日=6）。1日1回・夜なしは PayPayカードと同じ。
+  - id: v_point
+    website: "Vポイントサイト"   # 画面のサービス名と完全一致（2026-12-31 の写しで確認）
+    mode: observe
+    press_weekdays: [1, 4]
+    sender_env: ZAIM_QUESTION_SENDERS_V_POINT
+    question_text: "送信された確認コードを入力してください"
+    body_pattern: 'ヤフー\s*確認コード[:：]\s*(?P<code>\d{4,8})\s[^@]*@login\.yahoo\.co\.jp #(?P=code)'
+    window_sec: 300
+    code_wait_sec: 90
+    skip_recent_hours: 6
 
 # Zaim Web（手動更新の入口）
 zaim_accounts_url: "https://zaim.net/online_accounts"

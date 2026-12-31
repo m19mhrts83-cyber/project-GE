@@ -127,7 +127,7 @@
 
 Zaim が PayPayカードの更新中に「追加の質問（確認コード）」を出した時だけ、Mac の iMessage に届いたコードを1回入れる。部品は `scripts/jarvis_zaim_question_otp.py`、画面の流れは `jarvis_zaim_bank_sync_manual.py`。
 
-- **対象**: `config/zaim_bank_sync_watch.yaml` の `question_auto`（許可リスト）だけ。今は PayPayカードのみ。銀行の IB・送金・618 の取得器では使わない
+- **対象**: `config/zaim_bank_sync_watch.yaml` の `question_auto`（許可リスト）だけ。入れるのは PayPayカードのみ（Vポイントサイトは見るだけ・下の段4）。銀行の IB・送金・618 の取得器では使わない
 - **いつ押すか**: 1日1回だけ（再ログイン台帳 `paypay_card` で数える。22〜7時は押さない）。火・金は 09:00 の Orca 定時（`~/.local/bin/zaim-manual-only-precheck` → `--manual-only`）、ほかの日は 12:00 の CSV 取込みの前。最終更新が今日または6時間以内・更新中なら押さない（人や Zaim が更新した直後）。質問がすでに開いている時も押さない（人が答えている途中かもしれない）。`--from-stale` はこの口座を押さない
 - **読む通知**: chat.db を読み取り専用で開き、押した時刻から5分以内・受信だけ・許可した送り主だけを SQL で絞る。本文の型（`@login.yahoo.co.jp #コード` まで全文一致）に合う一番新しい1通。小窓を開いてから最長90秒待つ
 - **入れる条件**: 小窓の見出しが口座のサービス名と同じ・質問文が合う・欄が1つ・［送信］が1つ。パスワード欄（ログイン情報の小窓）・画像認証・別の質問なら何も入れない。送信は同じ回で1回だけ。2度目の質問は人へ
@@ -135,6 +135,12 @@ Zaim が PayPayカードの更新中に「追加の質問（確認コード）�
 - **残さない物**: コード・本文・送り主は、ログ・例外・監査・画面の写しのどれにも出さない。残るのは見つかったか・送ったかと時刻だけ（`.jarvis_state/relogin_audit.jsonl` の `zaim_question`、12:00 の回は `~/Library/Logs/jarvis_zaim/question_update.log`）
 - **送り主の設定**: `.env.jarvis_private` の `ZAIM_QUESTION_SENDERS_PAYPAY_CARD`（1か所だけ・値はリポに書かない）。無ければこの機能は働かず、今までどおり人へ回る。番号が変わったら、ここだけ直す
 - **止める**: `JARVIS_ZAIM_QUESTION_DISABLE=1`
+
+**段4（2026-12-31・アイテム822・松野さんの答え D5）**: 許可リストを広げるための2つ。
+- **1口座ずつ処理**: 許可リストの口座は、他の口座と混ぜず「押す→更新されるか人へ回るまで見届ける→次の口座」の順。押した時刻は口座ごと（前の口座が終わった後）。同じ送り主から複数の口座にコードが届いても、前の口座の物を後の口座に入れない。`read_code` は使った通知の行番号（値ではない・ログに出さない）を返し、同じ実行の中で二度使わない。持ち時間は `--wait-sec` を残りの組で分ける
+- **`mode: observe`（見るだけ）**: 質問が出た時、小窓を開いて形と通知の型を確かめるだけで、**何も入れずに閉じる**（その回は人へ回る・終了コード 3・結果の `question` は `observed`）。残すのは真偽6つだけ（`relogin_audit.jsonl` の `zaim_question_observe`: 見出し `heading_match`・質問文 `question_match`・欄が1つ `one_field`・送信が1つ `one_submit`・許可した送り主から時間内に届いた `code_arrived`・本文が型に全文一致 `body_match`。bool 以外は書けない）。コード・本文・送り主は残さない
+- **Vポイントサイト**: `question_auto` に `v_point` を `mode: observe` で足した（質問文・本文の型は PayPayカードと同じ物を「期待」に置いてある・【未確認】）。押すのは火・金だけ（`press_weekdays: [1, 4]`・1日1回・夜なし）。送り主は `.env.jarvis_private` の `ZAIM_QUESTION_SENDERS_V_POINT`（松野さんが1回確かめて置く。**無い間はこの口座は働かない**）。6つが全部真の観察が1回取れて、型が PayPayカードと同じなら、`mode: active` に替える別の PR（それまで入れない）。違った時は、その型をこの口座の `question_text`・`body_pattern` に直して、もう一度 observe から
+- **Vポイントサイトの `--from-stale`**: 許可リストに入ったので、他の口座と同じく `--from-stale` は押さなくなった（Zaim の自動更新に任せる。火・金の観察の回だけ押す）
 
 ### A-3. Zaim 連携の「成功」と「残り」を見える形に（2026-12-31・アイテム822 の段1・読むだけ）
 
