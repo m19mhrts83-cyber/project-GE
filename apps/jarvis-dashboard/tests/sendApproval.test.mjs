@@ -84,6 +84,7 @@ before(async () => {
   await db.exec(mig('20261107_owner_decisions.sql').split('create or replace function')[0]);
   await db.exec(mig('20261108_owner_decisions_idem_key.sql'));
   for (let i = 0; i < 2; i++) await db.exec(mig('20270102_send_approvals.sql'));
+  await db.exec(mig('20270110_send_approvals_versions.sql')); // アイテム835: 版・機械欄を足しても、ここの守りは同じ
 });
 beforeEach(async () => {
   await db.exec('truncate public.send_approvals, public.owner_decisions');
