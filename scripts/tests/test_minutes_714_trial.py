@@ -63,6 +63,9 @@ class TrialTests(unittest.TestCase):
         r = self.run_sample(prepared_dir=self.root / "empty")
         self.assertEqual(r["status"], "partial")
         self.assertEqual(r["meetings"][0]["status"], "waiting_curate")
+        place = r["meetings"][0]["place"]  # 整理待ちでも題と要約だけの仮の案を付ける
+        self.assertEqual((place["key"], place["basis"]), ("sample-loan", "title_summary"))
+        self.assertIn("置き場の案 sample-loan・題と要約だけの仮の案", trial.format_summary(r))
 
     def test_broken_state_is_failure_not_zero(self):
         bad = self.root / "bad.json"

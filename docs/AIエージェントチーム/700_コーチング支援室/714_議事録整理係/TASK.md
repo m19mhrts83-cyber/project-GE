@@ -74,3 +74,9 @@ python3 scripts/jarvis_minutes_714_trial.py skipped
 - 置き場の一覧 `config/meeting_places.private.json`（見本 `config/meeting_places.example.json`）を作る。無い間の案は全部 _Inbox
 - apply が了承の時に選んだ置き場へ作る所（今の apply は _Inbox だけ）
 - 整理済みの会議で一度通す（今は整理待ちで止まる）
+
+## 2027-01-01 置き場の一覧と試運転（アイテム520）
+
+- `config/meeting_places.private.json` を作成（Mac の本体 checkout・git 管理外・Notion は読むだけ）。`_Inbox` は試運転が選択肢に自動で足す
+- 整理待ちの件にも、題と要約だけの仮の置き場の案を付けるようにした
+- 残り: 一覧の一部の置き場は `NOTION_API_TOKEN` の連携から開けない（404）。apply が選んだ置き場へ作る前に、招待するか置き場を見直す。データベースの置き場（`parent_type: database`）は作り方が違う
