@@ -1867,6 +1867,16 @@ def notify_all_excluded_ops(sb: Any | None, stats: dict[str, Any], *, dry_run: b
 
 # 新しい pool 件の外にある「未提示」の要対応を何件まで足すか（古い順）
 UNSHOWN_BACKLOG_LIMIT = 20
+# 上の件数に絞る前に読む件数。業者返信・自動通知はカードに出ないまま残るので、
+# 先に20件で切ると古いそれらだけで枠が埋まり、人の要対応が一度も出なかった（2026-12-31 アイテム589）
+UNSHOWN_BACKLOG_SCAN = 300
+
+
+def pick_unshown_backlog(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """未提示の古い順の行から、116 が要対応として数える物だけを枠の件数まで選ぶ。"""
+    from jarvis_mail_ops_signal import is_human_item
+
+    return [x for x in rows if is_human_item(x)][:UNSHOWN_BACKLOG_LIMIT]
 
 
 def merge_unshown_backlog(
@@ -2016,10 +2026,10 @@ def load_pending_from_supabase(
             .in_("kind", ["mail", "chat"])
             .is_("payload->>slack_ma_posted_at", "null")
             .order("created_at", desc=False)
-            .limit(UNSHOWN_BACKLOG_LIMIT)
+            .limit(UNSHOWN_BACKLOG_SCAN)
             .execute()
         )
-        rows_all = merge_unshown_backlog(rows_all, list(backlog.data or []))
+        rows_all = merge_unshown_backlog(rows_all, pick_unshown_backlog(list(backlog.data or [])))
     except Exception as e:  # noqa: BLE001 — 補充の失敗で本線を止めない
         print(f"# unshown backlog load soft-fail: {e}", file=sys.stderr)
     if extra_rows:
