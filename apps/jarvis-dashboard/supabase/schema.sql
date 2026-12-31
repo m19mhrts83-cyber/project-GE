@@ -592,7 +592,7 @@ create policy glucon_carry_memos_auth_all on public.glucon_carry_memos
 -- yen_rate_daily（615 円動向・USD/JPY 日次投影）
 -- （migrations/20261017_yen_rate_daily.sql）
 -- obsidian_review_inbox（ChatGPT 日次レビューの一時受信箱）
--- （migrations/20261110_obsidian_review_inbox.sql）
+-- （migrations/20261110_obsidian_review_inbox.sql・保存確認の列は 20270105_obsidian_review_receipt.sql）
 -- obsidian_vault_read_requests / obsidian_review_agent_status（Vault読取要求・Mac heartbeat）
 -- （migrations/20261112_obsidian_vault_read_watchdog.sql）
 -- integrity_checks（記録の健康・毎朝の見張りと是正ループ）

@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServiceClient } from "@/lib/supabase/admin";
-import { enqueueDailyReview, submitKeyMatches, validateDailyReview } from "@/lib/obsidianReviewInbox";
+import {
+  enqueueDailyReview, REVIEW_ID_CONFLICT, REVIEW_ID_CONFLICT_TEXT, submitKeyMatches, validateDailyReview,
+} from "@/lib/obsidianReviewInbox";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -34,6 +36,9 @@ export async function POST(request: NextRequest) {
     );
   } catch (error) {
     const code = error instanceof Error ? error.message : "db_error";
+    if (code === REVIEW_ID_CONFLICT) {
+      return NextResponse.json({ ok: false, error: code, message: REVIEW_ID_CONFLICT_TEXT }, { status: 409 });
+    }
     console.error("obsidian_review_submit_failed", code);
     return NextResponse.json({ ok: false, error: "review_could_not_be_queued" }, { status: 500 });
   }

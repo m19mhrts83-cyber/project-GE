@@ -1,6 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServiceClient } from "@/lib/supabase/admin";
-import { enqueueDailyReview, submitKeyMatches, validateDailyReview } from "@/lib/obsidianReviewInbox";
+import {
+  enqueueDailyReview, REVIEW_ID_CONFLICT, REVIEW_ID_CONFLICT_TEXT, submitKeyMatches, validateDailyReview,
+} from "@/lib/obsidianReviewInbox";
+import { describeReviewStatus, REVIEW_STATUS_COLUMNS, type ReviewStatusRow } from "@/lib/obsidianReviewStatus";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -37,6 +40,24 @@ function rpcError(id: RpcRequest["id"], code: number, message: string) {
   );
 }
 
+async function reviewStatus(id: RpcRequest["id"], args: Record<string, unknown>) {
+  const reviewId = typeof args.review_id === "string" ? args.review_id.trim().toLowerCase() : "";
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(reviewId)) {
+    return rpc(id, { isError: true, content: [{ type: "text", text: "review_id must be a UUID" }] });
+  }
+  const supabase = createServiceClient();
+  const { data, error } = supabase
+    ? await supabase.from("obsidian_review_inbox").select(REVIEW_STATUS_COLUMNS).eq("review_id", reviewId).maybeSingle()
+    : { data: null, error: { code: "not_configured" } };
+  if (error) {
+    console.error("obsidian_review_status_failed", error.code || "db_error");
+    // 読めない事を「保存されていない」とは言わない
+    return rpc(id, { isError: true, content: [{ type: "text", text: "保存の状態を確かめられませんでした。少し待って確かめ直してください" }] });
+  }
+  const view = describeReviewStatus(data as ReviewStatusRow | null, Date.now());
+  return rpc(id, { content: [{ type: "text", text: JSON.stringify({ review_id: reviewId, ...view }) }] });
+}
+
 export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS });
 }
@@ -46,12 +67,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401, headers: CORS });
   }
   return NextResponse.json(
-    { ok: true, transport: "streamable-http", tools: ["submit_daily_review"] },
+    { ok: true, transport: "streamable-http", tools: ["submit_daily_review", "get_review_status"] },
     { headers: CORS },
   );
 }
 
-/** A narrowly scoped MCP endpoint: ChatGPT can submit daily review notes only. */
+/** A narrowly scoped MCP endpoint: ChatGPT can submit daily reviews and ask whether one was saved. */
 export async function POST(request: NextRequest) {
   if (!authorized(request)) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401, headers: CORS });
@@ -78,7 +99,7 @@ export async function POST(request: NextRequest) {
     return rpc(id, {
       protocolVersion: "2024-11-05",
       capabilities: { tools: {} },
-      serverInfo: { name: "jarvis-obsidian-review-inbox", version: "1.0.0" },
+      serverInfo: { name: "jarvis-obsidian-review-inbox", version: "1.1.0" },
     });
   }
   if (body.method === "ping") return rpc(id, {});
@@ -88,7 +109,7 @@ export async function POST(request: NextRequest) {
         {
           name: "submit_daily_review",
           description:
-            "日次レビューの確定時だけ使う。会話で確認できる範囲の生ログと、確定した戦術レビューを別々に送信してMacのObsidian保存待ち箱へ登録する。送信後は保存完了と断定せず、受付済みと伝える。",
+            "日次レビューの確定時だけ使う。会話で確認できる範囲の生ログと、確定した戦術レビューを別々に送信してMacのObsidian保存待ち箱へ登録する。送信後は保存完了と断定せず、同じreview_idでget_review_statusを呼び、返ったlineをそのまま伝える。",
           inputSchema: {
             type: "object",
             properties: {
@@ -101,16 +122,29 @@ export async function POST(request: NextRequest) {
             additionalProperties: false,
           },
         },
+        {
+          name: "get_review_status",
+          description:
+            "submit_daily_reviewで送ったレビューが保存まで済んだかを確かめる。送信の約30秒後に呼び、retry_after_secondsが数字ならその秒数だけ待って呼び直す。lineをそのまま松野さんに伝える。stateがsaved以外の時は保存完了と言わない。本文は返らない。",
+          inputSchema: {
+            type: "object",
+            properties: { review_id: { type: "string", description: "submit_daily_reviewに渡したUUID" } },
+            required: ["review_id"],
+            additionalProperties: false,
+          },
+          annotations: { readOnlyHint: true },
+        },
       ],
     });
   }
   if (body.method !== "tools/call") return rpcError(id, -32601, "Method not found");
 
   const params = body.params || {};
-  if (params.name !== "submit_daily_review") return rpcError(id, -32601, "Unknown tool");
   const args = (params.arguments && typeof params.arguments === "object"
     ? params.arguments
     : {}) as Record<string, unknown>;
+  if (params.name === "get_review_status") return reviewStatus(id, args);
+  if (params.name !== "submit_daily_review") return rpcError(id, -32601, "Unknown tool");
   const validated = validateDailyReview(args);
   if (!validated.ok) return rpc(id, { isError: true, content: [{ type: "text", text: validated.error }] });
 
@@ -123,6 +157,9 @@ export async function POST(request: NextRequest) {
     queued = await enqueueDailyReview(supabase, validated.value);
   } catch (error) {
     const code = error instanceof Error ? error.message : "db_error";
+    if (code === REVIEW_ID_CONFLICT) {
+      return rpc(id, { isError: true, content: [{ type: "text", text: REVIEW_ID_CONFLICT_TEXT }] });
+    }
     console.error("obsidian_review_submit_failed", code);
     return rpc(id, { isError: true, content: [{ type: "text", text: "review could not be queued" }] });
   }
