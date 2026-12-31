@@ -226,6 +226,9 @@ def insert_new_rows(sb, rows: list[dict[str, Any]], *, apply: bool) -> dict[str,
 # ---------------------------------------------------------------------------
 
 SCOPE_ALIASES = {"once": "once", "今回だけ": "once", "standing": "standing", "基準": "standing", "次回も": "standing"}
+# add で受けた古い書き方の読み替え。元の値は payload.scope_raw に残す
+_CLI_SCOPE = {**SCOPE_ALIASES, "one_time": "once",
+              **dict.fromkeys(["next_standard", "next", "次回基準", "always"], "standing")}
 _EMPTY = {"", "-", "－", "―", "記載なし", "なし", "指定なし", "—"}
 
 
@@ -242,6 +245,19 @@ def _scope(raw: str | None) -> str | None:
         if raw.startswith(k):
             return v
     return None
+
+
+def cli_scope(raw: str | None) -> tuple[dict[str, str], str | None]:
+    """--scope から (payload に入れる分, 警告)。書き方が違っても判断は落とさず、分からない時は unknown で残す。"""
+    s = (raw or "").strip()
+    if not s:
+        return {"scope": "unknown"}, "--scope が無いので unknown で書いた（再利用されない）。once か standing を付けて"
+    if s in ("once", "standing"):
+        return {"scope": s}, None
+    if s in _CLI_SCOPE:
+        return {"scope": _CLI_SCOPE[s], "scope_raw": s[:60]}, None
+    return ({"scope": "unknown", "scope_raw": s[:60]},
+            f"--scope の値「{s[:60]}」は分からないので unknown で書いた（再利用されない）。once か standing を付けて")
 
 
 def valid_until_iso(raw: str) -> str:
@@ -261,9 +277,7 @@ def valid_until_iso(raw: str) -> str:
 
 
 def cli_row(args: argparse.Namespace, *, now: float | None = None) -> dict[str, Any]:
-    payload: dict[str, Any] = {"entry": "cli"}
-    if args.scope:
-        payload["scope"] = SCOPE_ALIASES.get(args.scope, args.scope)
+    payload: dict[str, Any] = {"entry": "cli", **cli_scope(args.scope)[0]}
     if getattr(args, "valid_until", None):
         payload["valid_until"] = valid_until_iso(args.valid_until)
     if _blank(getattr(args, "condition", None)):
@@ -510,8 +524,8 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--final-text", required=True, help="松野さんの言葉そのまま")
     a.add_argument("--ai-proposal", default=None, help="AI案（無ければ省く）")
     a.add_argument("--reason", default=None, help="本人が述べた理由だけ。無ければ省く（補作しない）")
-    a.add_argument("--scope", default=None, choices=("once", "standing"),
-                   help="once（今回だけ） / standing（次回基準）。必須。取り消しの時だけ要らない")
+    a.add_argument("--scope", default=None, nargs="?",
+                   help="once（今回だけ） / standing（次回基準）。無い時・ほかの値は unknown で書き、警告を出す（再利用されない）")
     a.add_argument("--valid-until", default=None,
                    help="期限。YYYY-MM-DD（その日の終わりまで・日本時間）か時差つき ISO 時刻。本人が言った時だけ")
     a.add_argument("--condition", default=None, help="条件。本人が言った時だけ（補作しない）")
@@ -540,9 +554,6 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("取り消しの行に --valid-until・--condition は付けられない")
         if not revoking and not _blank(args.subject):
             ap.error("--subject（事項）が要る")
-        if not revoking and not args.scope:
-            ap.error("--scope が要る: once（今回だけ） か standing（次回も使う基準）。"
-                     "本人が次回もと言っていなければ once")
         try:
             if args.valid_until:
                 valid_until_iso(args.valid_until)
@@ -566,6 +577,9 @@ def main(argv: list[str] | None = None) -> int:
                 print("注意: 元の行に題目が無い。読む側は payload.revokes の ID でだけ取り消しと分かる", file=sys.stderr)
         else:
             row = cli_row(args)
+            warning = cli_scope(args.scope)[1]
+            if warning:
+                print(warning, file=sys.stderr)
         if args.dry_run:
             print(json.dumps(row, ensure_ascii=False, indent=1))
             return 0

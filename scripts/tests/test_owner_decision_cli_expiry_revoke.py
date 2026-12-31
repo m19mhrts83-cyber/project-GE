@@ -57,18 +57,31 @@ class CliTest(unittest.TestCase):
                 code = e.code
         return code, out.getvalue(), err.getvalue(), db.rows
 
-    def test_scope_is_required_and_two_values(self):
-        code, _, err, rows = self.run_cli(ADD)
-        self.assertEqual((code, rows), (2, []))
-        self.assertIn("--scope が要る", err)
-        for bad in ("one_time", "next_standard", "次回基準", "next", ""):
-            code, _, _, rows = self.run_cli(ADD + ["--scope", bad])
-            self.assertEqual((code, rows), (2, []), bad)
+    def scope_of(self, *flags):
+        code, _, err, rows = self.run_cli(ADD + list(flags))
+        self.assertEqual((code, len(rows)), (0, 1), flags)  # どの書き方でも1行残り、終了コードは 0
+        pl = rows[0]["payload"]
+        return pl["scope"], pl.get("scope_raw"), err.strip()
+
+    def test_scope_never_drops_a_row(self):
         for ok in ("once", "standing"):
-            code, _, _, rows = self.run_cli(ADD + ["--scope", ok])
-            self.assertEqual((code, rows[0]["payload"]["scope"]), (0, ok))
-            self.assertNotIn("valid_until", rows[0]["payload"])  # 言っていない期限・条件は書かない
-            self.assertNotIn("condition", rows[0]["payload"])
+            self.assertEqual(self.scope_of("--scope", ok), (ok, None, ""))
+        for raw, to in (("one_time", "once"), ("next_standard", "standing"), ("next", "standing"),
+                        ("次回基準", "standing"), ("always", "standing"), ("今回だけ", "once"), ("次回も", "standing")):
+            self.assertEqual(self.scope_of("--scope", raw), (to, raw, ""))
+        for flags in ((), ("--scope", ""), ("--scope",)):
+            self.assertEqual(self.scope_of(*flags), (
+                "unknown", None, "--scope が無いので unknown で書いた（再利用されない）。once か standing を付けて"))
+        scope, raw, err = self.scope_of("--scope", "たぶん")
+        self.assertEqual((scope, raw, len(err.splitlines())), ("unknown", "たぶん", 1))
+
+    def test_no_invented_expiry_or_condition(self):
+        pl = self.run_cli(ADD)[3][0]["payload"]
+        self.assertNotIn("valid_until", pl)
+        self.assertNotIn("condition", pl)
+
+    def test_unknown_scope_is_not_standing_in_hints(self):
+        self.assertIsNone(hints._scope(row(1, payload={"scope": "unknown"})))
 
     def test_subject_is_required(self):
         self.assertEqual(self.run_cli(BASE + ["--scope", "once"])[0], 2)

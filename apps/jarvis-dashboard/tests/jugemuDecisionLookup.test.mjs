@@ -158,6 +158,23 @@ test("引数: 何も無い・短い題目・片方だけの対象・余計な項
   assert.equal((await look({ topic: "。。、、" })).kind, "invalid_query"); // 記号だけの題目で全件を引けない
 });
 
+test("案（未適用）scope の書き方: 書く側が unknown・読み替えで残す形と、今までの「無し」「別の値」の行で、照会の扱いが同じ", async () => {
+  const pairs = [[{}, { scope: "unknown" }], [{ scope: "たぶん" }, { scope: "unknown", scope_raw: "たぶん" }], [{ scope: "one_time" }, { scope: "once", scope_raw: "one_time" }],
+    ...["next_standard", "次回基準", "always"].map((v) => [{ scope: v }, { scope: "standing", scope_raw: v }]), [{ scope: "next" }, { scope: "standing", scope_raw: "next" }]];
+  let id = 300;
+  for (const pl of pairs.flat()) await db.query("insert into public.owner_decisions (id, surface, action, target_type, target_id, subject, final_text, payload) values ($1::int, 'orca_chat', 'decide', 'chat', 's' || $1::int, '架空の書き方' || $1::int, '進める', $2)", [++id, pl]);
+  await db.exec(sql("drafts/jugemu_decision_lookup_live.sql"));
+  const seen = async (n) => Promise.all([{ topic: `架空の書き方${n}` }, { target_type: "chat", target_id: `s${n}` }].map(async (q) => { const r = (await look(q)).rows[0]; return [r.state, r.scope, r.reusable, r.not_reusable_reason]; }));
+  const got = [];
+  for (let i = 0; i < pairs.length; i++) got.push([await seen(301 + i * 2), await seen(302 + i * 2)]);
+  await db.exec("delete from public.owner_decisions where id between 301 and 399");
+  await db.exec(MIGRATION);
+  for (const [i, [old, now]] of got.slice(0, -1).entries()) assert.deepEqual(now, old, JSON.stringify(pairs[i]));
+  assert.deepEqual(got[0][1][0], ["decided", "unknown", false, "scope_unknown"]); // 題目で引いた時は再利用不可
+  // next だけは、照会が今まで知らない値だった。読み替えで standing になり、再利用可に変わる
+  assert.deepEqual(got.at(-1).map((x) => x[0]), [["decided", "unknown", false, "scope_unknown"], ["decided", "standing", true, null]]);
+});
+
 test("案（未適用）正本への切り替え: 許した入口だけを読み、後の保留・コメント・台帳の期限を見る。試験へ戻せ、消しても正本は残る", async () => {
   await db.exec(`insert into public.owner_decisions (id, decided_at, surface, action, target_id, subject, ai_proposal, final_text, payload) values
     (101, '2026-12-01', 'triage', 'decide', '1', '架空メールの件', null, '見えてはいけない', '{"scope":"standing"}'),
