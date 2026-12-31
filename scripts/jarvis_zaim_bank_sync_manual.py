@@ -13,9 +13,13 @@ Zaim の連携設定ページ（https://zaim.net/online_accounts）を Playwrigh
   $PY scripts/jarvis_zaim_bank_sync_manual.py --from-stale --try-otp
   $PY scripts/jarvis_zaim_bank_sync_manual.py --names '<口座名の一部>'
   $PY scripts/jarvis_zaim_bank_sync_manual.py --manual-only --headless
+  $PY scripts/jarvis_zaim_bank_sync_manual.py --question-only --headless
   （$PY は playwright を入れた Python。Mac では $HOME/selenium_env/venv/bin/python。
     --manual-only は『自動取得非対応』の口座をまとめて更新する。--list を足すと対象を出すだけで押さない。
-    画像認証が出るモバイルSuicaと、追加の入力を求めている口座は押さずに人へ回す。値は入力しない）
+    画像認証が出るモバイルSuicaと、追加の入力を求めている口座は押さずに人へ回す。値は入力しない。
+    例外は YAML の question_auto（許可リスト。今は PayPayカードだけ）の口座: 1日1回だけ更新を押し、
+    「追加の質問（確認コード）」が出た時だけ iMessage のコードを1回入れる。jarvis_zaim_question_otp.py。
+    --question-only はその口座だけを扱う。毎日 12:00 の CSV 取込みの前に runner から動く）
 
 前提
 ----
@@ -40,6 +44,9 @@ Zaim の連携設定ページ（https://zaim.net/online_accounts）を Playwrigh
 - JARVIS_ZAIM_LOG_DIR                共有ロックの置き場（既定: $HOME/Library/Logs/jarvis_zaim）。
                                      CSV 週次などと同じ場所でないとロックが効かないので、普段は変えない。
 - JARVIS_ZAIM_HEADLESS=1             --headless を付けなくても画面なしで動かす
+- ZAIM_QUESTION_SENDERS_PAYPAY_CARD   question_auto で許可する送り主（"|" 区切り。.env.jarvis_private だけに置く）。
+                                     無ければ自動入力は働かず、今までどおり人へ回す。
+- JARVIS_ZAIM_QUESTION_DISABLE=1     question_auto を止める
 - JARVIS_CAPTCHA_AI=1                --try-captcha-ai を既定で有効にする
 - 秘密（OTP を読む Gmail のトークンなど）は .env.jarvis_private と jarvis_login_otp 側が持つ。
   このスクリプトは値を受け取っても表示しない（audit.register_secret で伏せる）。
@@ -116,6 +123,8 @@ from jarvis_zaim_online_accounts import (  # noqa: E402
 import jarvis_captcha as captcha_mod  # noqa: E402
 import jarvis_login_otp as login_otp  # noqa: E402
 import jarvis_relogin_audit as audit  # noqa: E402
+import jarvis_relogin_ledger as ledger  # noqa: E402
+import jarvis_zaim_question_otp as question  # noqa: E402
 from jarvis_relogin_gate import (  # noqa: E402
     account_by_match,
     fill_form,
@@ -208,6 +217,8 @@ def names_from_stale(*, respect_automation: bool = True) -> list[str]:
     """state の stale から更新対象名を取る。automation:off / cooldown は除外。"""
     cfg = load_cfg()
     auto = load_json(AUTO_STATE)
+    # question_auto の口座は 1 日 1 回の専用の流れ（--manual-only / --question-only）が押す。ここでは押さない
+    question_sites = {r.site for r in question.load_rules(cfg)}
     cooldown_h = int(cfg.get("auto_update_cooldown_hours") or 20)
     data = load_json(STATE_PATH)
     out: list[str] = []
@@ -223,6 +234,8 @@ def names_from_stale(*, respect_automation: bool = True) -> list[str]:
             if acc.get("unlinkable"):
                 continue
             if is_automation_off(acc):
+                continue
+            if acc.get("id") in question_sites:
                 continue
         if respect_automation and in_cooldown(auto, name, cooldown_h):
             continue
@@ -456,8 +469,11 @@ def open_session(pw, *, headless: bool):
     return None
 
 
-def press_update(page, row: dict[str, Any]) -> bool:
-    """口座 1 行の「連携データを更新」を押す。行やメニューが 1 つに決まらなければ押さない。"""
+def press_update(page, row: dict[str, Any], *, before_click=None) -> bool:
+    """口座 1 行の「連携データを更新」を押す。行やメニューが 1 つに決まらなければ押さない。
+
+    before_click は押す直前に呼ぶ（時刻と回数の記録用。例外が出たら押さない）。
+    """
     if row.get("account"):
         el = page.locator('[class*="accountName"]', has_text=row["account"])
     else:
@@ -476,13 +492,33 @@ def press_update(page, row: dict[str, Any]) -> bool:
     item = page.get_by_text("連携データを更新", exact=True).locator("visible=true")
     if item.count() != 1:
         return False
+    if before_click:
+        before_click()
     item.click()
     page.wait_for_timeout(5000)
     return True
 
 
-def run_manual_only(*, headless: bool, lock_wait: int, wait_sec: int, list_only: bool) -> int:
-    """『自動取得非対応』の口座をまとめて更新し、最終更新が進んだかを画面で確かめる。"""
+def run_manual_only(
+    *,
+    headless: bool,
+    lock_wait: int,
+    wait_sec: int,
+    list_only: bool,
+    question_only: bool = False,
+    ignore_recent: bool = False,
+) -> int:
+    """『自動取得非対応』の口座をまとめて更新し、最終更新が進んだかを画面で確かめる。
+
+    question_auto（許可リスト）の口座は「自動取得非対応」の表示に関係なく 1 日 1 回だけ押し、
+    「追加の質問」が出たら確認コードを 1 回だけ入れる。question_only ならその口座だけを扱う。
+    """
+    rules = question.load_rules(load_cfg())
+    if question_only and not list_only:
+        gates = {r.site: question.ledger_gate(r) for r in rules}
+        if all(w and w != "ledger_unreadable" for w in gates.values()):  # 今日はもう押した・夜間・許可リストが空なら、画面を開かずに終わる
+            print(json.dumps({"ok": True, "results": [], "skipped": gates}, ensure_ascii=False))
+            return 0
     if not zaim.STORAGE_STATE.is_file():
         print(f"先に login: {zaim.STORAGE_STATE}", file=sys.stderr)
         return 1
@@ -507,10 +543,22 @@ def run_manual_only(*, headless: bool, lock_wait: int, wait_sec: int, list_only:
                 browser.close()
                 print(json.dumps({"ok": False, "reason": "parse_empty"}, ensure_ascii=False))
                 return 1
-            press, held = select_manual_only(accounts)
+            press, held = select_manual_only(
+                [] if question_only else [a for a in accounts if not question.rule_for(rules, a)]
+            )
             results = [
                 {"name": label(a), "result": "needs_human", "reason": a["reason"]} for a in held
             ]
+            q_rules: dict[tuple[str, str], question.Rule] = {}
+            for rule in rules:
+                rows = [a for a in accounts if question.rule_for([rule], a)]
+                verdict, why = question.plan(rule, rows, ignore_recent=ignore_recent)
+                if verdict == "press":
+                    press.append(rows[0])
+                    q_rules[key(rows[0])] = rule
+                else:
+                    kind = "needs_human" if verdict == "human" else "skipped"
+                    results.append({"name": rule.website, "result": kind, "reason": why})
             if list_only:
                 browser.close()
                 targets = [label(a) for a in press]
@@ -519,8 +567,18 @@ def run_manual_only(*, headless: bool, lock_wait: int, wait_sec: int, list_only:
             # 画面の最終更新は秒まで。同じ書式の文字列で比べる
             started = now_iso()
             waiting: dict[tuple[str, str], dict[str, Any]] = {}
+            run_id = audit.new_run_id("zaimq")
+            pressed_at: dict[tuple[str, str], float] = {}
+            answered: dict[tuple[str, str], tuple[str, float]] = {}  # 質問への結果と時刻（1 回だけ）
+
+            def mark_press(k: tuple[str, str]) -> None:
+                # 押す前に数える（途中で落ちても、同じ日にもう一度押さない）
+                ledger.record_attempt(q_rules[k].site, "pressed", run_id=run_id)
+                pressed_at[k] = time.time()
+
             for a in press:
-                if press_update(page, a):
+                k = key(a)
+                if press_update(page, a, before_click=(lambda k=k: mark_press(k)) if k in q_rules else None):
                     waiting[key(a)] = a
                 else:
                     results.append({"name": label(a), "result": "needs_human", "reason": "no_menu"})
@@ -529,12 +587,37 @@ def run_manual_only(*, headless: bool, lock_wait: int, wait_sec: int, list_only:
             while True:
                 accounts = parse_online_accounts_html(page.content())
                 now_rows = {key(a): a for a in accounts}
-                states = {
-                    k: manual_update_result(now_rows.get(k), started_at=started) for k in waiting
-                }
+                states = {}
+                for k, before in waiting.items():
+                    if k not in q_rules:
+                        states[k] = manual_update_result(now_rows.get(k), started_at=started)
+                        continue
+                    result, at = answered.get(k, ("", 0.0))
+                    if result and result != "sent":
+                        states[k] = "needs_human"
+                        continue
+                    states[k] = question.row_state(
+                        now_rows.get(k),
+                        started_at=started,
+                        old_notice=before.get("notice"),
+                        sent_ago=time.time() - at if result else None,
+                        pressed_ago=time.time() - pressed_at[k],
+                    )
+                    if states[k] == "question":
+                        result = question.answer_question(
+                            page,
+                            q_rules[k],
+                            since_epoch=pressed_at[k],
+                            budget_sec=deadline - time.time(),
+                            run_id=run_id,
+                        )
+                        answered[k] = (result, time.time())
+                        states[k] = "pending" if result == "sent" else "needs_human"
                 if "pending" not in states.values() or time.time() >= deadline:
                     break
-                page.wait_for_timeout(30_000)
+                # 質問には期限があるので、質問が出うる口座を待っている間は短い間隔で見る
+                quick = any(states[k] == "pending" for k in q_rules if k in states)
+                page.wait_for_timeout(8_000 if quick else 30_000)
                 open_online(page)
             for k, a in waiting.items():
                 row = now_rows.get(k) or {}
@@ -544,6 +627,7 @@ def run_manual_only(*, headless: bool, lock_wait: int, wait_sec: int, list_only:
                         "result": states[k],
                         "last_updated": row.get("last_updated"),
                         "notice": row.get("notice"),
+                        **({"question": answered[k][0]} if k in answered else {}),
                     }
                 )
             if accounts:
@@ -591,7 +675,17 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="『自動取得非対応』の口座をまとめて更新（画像認証・追加入力は人へ）",
     )
-    ap.add_argument("--list", action="store_true", help="--manual-only の対象を出すだけ（押さない）")
+    ap.add_argument(
+        "--question-only",
+        action="store_true",
+        help="YAML の question_auto の口座だけを 1 日 1 回更新（確認コードは iMessage から 1 回だけ入れる）",
+    )
+    ap.add_argument(
+        "--ignore-recent",
+        action="store_true",
+        help="question_auto の口座を、最終更新が今日でも押す（人の合図で確かめる時だけ。1 日 1 回は守る）",
+    )
+    ap.add_argument("--list", action="store_true", help="--manual-only / --question-only の対象を出すだけ（押さない）")
     ap.add_argument("--wait-sec", type=int, default=300, help="--manual-only の反映確認を待つ秒")
     ap.add_argument(
         "--from-stale",
@@ -634,8 +728,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
     headed = not args.headless
-    if args.manual_only:
+    if args.manual_only or args.question_only:
         return run_manual_only(
+            question_only=args.question_only,
+            ignore_recent=args.ignore_recent,
             headless=args.headless,
             lock_wait=args.lock_wait,
             wait_sec=args.wait_sec,

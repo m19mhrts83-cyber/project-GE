@@ -64,8 +64,9 @@ fi
 trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT INT TERM
 
 # Zaim 連携設定ページの「最終更新」・エラー表示を読む（読み取り専用・押す操作なし）。
+# 同じ 9:00 に手動口座の更新（Orca の定時）が共有ロックを数分持つことがあるので、待ちは 10 分まで。
 # 取れなければ前回分を残し、check は従来の CSV 判定に戻る。週2回（火・金）だけ。
-"$PY" scripts/jarvis_zaim_online_accounts.py --fetch --headless --lock-wait 180 \
+"$PY" scripts/jarvis_zaim_online_accounts.py --fetch --headless --lock-wait 600 \
   >>"${LOG_DIR}/bank_sync.out.log" 2>>"${LOG_DIR}/bank_sync.err.log" || true
 "$PY" scripts/jarvis_zaim_bank_sync_check.py --force-prompt --mark-prompted \
   >>"${LOG_DIR}/bank_sync.out.log" 2>>"${LOG_DIR}/bank_sync.err.log" || true
@@ -86,7 +87,7 @@ if [[ "${JARVIS_ZAIM_BANK_AUTO_UPDATE:-1}" != "0" ]]; then
   if [[ "${JARVIS_ZAIM_BANK_TRY_OTP:-1}" != "0" ]]; then
     OTP_FLAG=(--try-otp)
   fi
-  "$PY" scripts/jarvis_zaim_bank_sync_manual.py --from-stale --headless --lock-wait 180 \
+  "$PY" scripts/jarvis_zaim_bank_sync_manual.py --from-stale --headless --lock-wait 600 \
     "${OTP_FLAG[@]}" \
     >>"${LOG_DIR}/bank_sync.out.log" 2>>"${LOG_DIR}/bank_sync.err.log" || true
   "$PY" scripts/jarvis_zaim_bank_sync_check.py \
