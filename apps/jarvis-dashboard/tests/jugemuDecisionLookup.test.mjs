@@ -8,6 +8,8 @@ import { handleJugemuReadMcp, resetForTest } from "../lib/jugemuReadMcp.ts";
 
 const sql = (f) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), "utf8");
 const MIGRATION = sql("migrations/20270107_jugemu_decision_lookup.sql");
+const LIVE = sql("migrations/20270108_jugemu_decision_lookup_live.sql");
+const TO_TRIAL = sql("rollback/20270108_jugemu_decision_lookup_live_to_trial.sql");
 const MCP = "m".repeat(64);
 const TOKEN = "t".repeat(64);
 const REAL = "正本の架空の判断";
@@ -158,24 +160,23 @@ test("引数: 何も無い・短い題目・片方だけの対象・余計な項
   assert.equal((await look({ topic: "。。、、" })).kind, "invalid_query"); // 記号だけの題目で全件を引けない
 });
 
-test("案（未適用）scope の書き方: 書く側が unknown・読み替えで残す形と、今までの「無し」「別の値」の行で、照会の扱いが同じ", async () => {
+test("正本 scope の書き方: 書く側が unknown・読み替えで残す形と、今までの「無し」「別の値」の行で、照会の扱いが同じ", async () => {
   const pairs = [[{}, { scope: "unknown" }], [{ scope: "たぶん" }, { scope: "unknown", scope_raw: "たぶん" }], [{ scope: "one_time" }, { scope: "once", scope_raw: "one_time" }],
     ...["next_standard", "次回基準", "always"].map((v) => [{ scope: v }, { scope: "standing", scope_raw: v }]), [{ scope: "next" }, { scope: "standing", scope_raw: "next" }]];
   let id = 300;
   for (const pl of pairs.flat()) await db.query("insert into public.owner_decisions (id, surface, action, target_type, target_id, subject, final_text, payload) values ($1::int, 'orca_chat', 'decide', 'chat', 's' || $1::int, '架空の書き方' || $1::int, '進める', $2)", [++id, pl]);
-  await db.exec(sql("drafts/jugemu_decision_lookup_live.sql"));
+  await db.exec(LIVE);
   const seen = async (n) => Promise.all([{ topic: `架空の書き方${n}` }, { target_type: "chat", target_id: `s${n}` }].map(async (q) => { const r = (await look(q)).rows[0]; return [r.state, r.scope, r.reusable, r.not_reusable_reason]; }));
   const got = [];
   for (let i = 0; i < pairs.length; i++) got.push([await seen(301 + i * 2), await seen(302 + i * 2)]);
   await db.exec("delete from public.owner_decisions where id between 301 and 399");
   await db.exec(MIGRATION);
-  for (const [i, [old, now]] of got.slice(0, -1).entries()) assert.deepEqual(now, old, JSON.stringify(pairs[i]));
+  for (const [i, [old, now]] of got.entries()) assert.deepEqual(now, old, JSON.stringify(pairs[i]));
   assert.deepEqual(got[0][1][0], ["decided", "unknown", false, "scope_unknown"]); // 題目で引いた時は再利用不可
-  // next だけは、照会が今まで知らない値だった。読み替えで standing になり、再利用可に変わる
-  assert.deepEqual(got.at(-1).map((x) => x[0]), [["decided", "unknown", false, "scope_unknown"], ["decided", "standing", true, null]]);
+  assert.deepEqual(got.at(-1).map((x) => x[0]), [["decided", "standing", true, null], ["decided", "standing", true, null]]); // next も書く側と同じ読み替え
 });
 
-test("案（未適用）正本への切り替え: 許した入口だけを読み、後の保留・コメント・台帳の期限を見る。試験へ戻せ、消しても正本は残る", async () => {
+test("正本への切り替え: 許した入口だけを読み、後の保留・コメント・台帳の期限を見る。試験へ戻せ、消しても正本は残る", async () => {
   await db.exec(`insert into public.owner_decisions (id, decided_at, surface, action, target_id, subject, ai_proposal, final_text, payload) values
     (101, '2026-12-01', 'triage', 'decide', '1', '架空メールの件', null, '見えてはいけない', '{"scope":"standing"}'),
     (102, '2026-12-01', 'orca_item', 'answer', '2', '架空アイテムの題', '問い1', '進める', '{}'), (103, '2026-12-02', 'orca_item', 'answer', '2', '架空アイテムの題', '問い2', '待つ', '{}'),
@@ -183,7 +184,7 @@ test("案（未適用）正本への切り替え: 許した入口だけを読み
     (106, '2026-12-01', 'orca_chat', 'decide', '4', '架空の後で保留', null, '進める', '{"scope":"standing"}'), (107, '2026-12-02', 'orca_chat', 'hesitated', '4', '架空の後で保留', null, '迷う', '{"scope":"standing","outcome":"hesitate"}'),
     (108, '2026-12-01', 'orca_chat', 'decide', '5', '架空の台帳つき', null, '進める', '{"scope":"standing"}'), (109, '2026-12-01', 'slack', 'approval', '-', null, null, '進める', '{"scope":"standing"}'), (110, '2026-12-02', 'slack', 'approval', '-', null, null, 'やめる', '{"scope":"standing"}');
     insert into public.ask_ledger (owner_decision_id, status, valid_until) values (108, 'answered', '2026-12-10');`);
-  await db.exec(sql("drafts/jugemu_decision_lookup_live.sql"));
+  await db.exec(LIVE);
   const live = await look({ topic: REAL });
   assert.deepEqual([live.data, live.reusable, live.rows[0].decision], ["live", true, REAL]);
   assert.ok(!JSON.stringify(live).includes("取引先の欄"));
@@ -196,7 +197,22 @@ test("案（未適用）正本への切り替え: 許した入口だけを読み
   assert.equal((await look({ topic: "架空の後で保留" })).rows[0].not_reusable_reason, "on_hold");
   assert.equal((await look({ topic: "架空の台帳つき" })).rows[0].not_reusable_reason, "expired");
   assert.equal((await look({ decision_id: 109 })).rows[0].superseded_by, null); // 題目も対象も無い行どうしを同じ件と見ない
-  await db.exec(MIGRATION);
+  // 取り消し: 題目も対象も無い行でも、payload.revokes の ID で元の判断が再利用不可になる。ほかの行は変わらない
+  assert.equal((await look({ decision_id: 109 })).rows[0].state, "decided");
+  await db.exec(`insert into public.owner_decisions (id, decided_at, surface, action, target_id, final_text, payload) values (111, '2026-12-03', 'slack', 'revoke', '-', '取り消す', '{"revokes":109}')`);
+  assert.deepEqual((await look({ decision_id: 109 })).rows.map((x) => [x.state, x.reusable, x.decision]), [["revoked", false, null]]);
+  assert.equal((await look({ decision_id: 110 })).rows[0].state, "decided");
+  // 対象の欄に手で書いた名前は出ない。同じ名前どうしは同じ件のまま
+  await db.exec(`insert into public.owner_decisions (id, decided_at, surface, action, target_id, subject, final_text, payload) values (112, '2026-12-01', 'orca_chat', 'decide', '架空ハウス', '架空の置き場', '右', '{"scope":"standing"}'), (113, '2026-12-02', 'orca_chat', 'decide', '架空ハウス', '架空の置き場', '左', '{"scope":"standing"}')`);
+  const named = await look({ topic: "架空の置き場" });
+  assert.deepEqual(named.rows.map((x) => [x.decision_id, x.reusable]), [[113, true]]);
+  assert.ok(!JSON.stringify(named).includes("架空ハウス") && named.rows[0].target_id.startsWith("hidden:"));
+  // 試験行は実データの結果に混ざらない
+  assert.equal((await look({ topic: "試験題目01" })).result, "no_match");
+  assert.equal((await look({ decision_id: 9000000001 })).result, "no_match");
+  await db.exec("delete from public.owner_decisions where id between 111 and 113");
+  await db.exec(TO_TRIAL);
+  assert.equal((await look({ topic: "試験題目01" })).data, "trial");
   assert.equal((await look({ topic: REAL })).result, "no_match");
   await db.exec(sql("rollback/20270107_jugemu_decision_lookup_drop.sql"));
   assert.deepEqual((await db.query("select (select count(*)::int from pg_proc where proname in ('jugemu_decision_lookup', 'norm', 'until_at', 'looks_private')) f, (select count(*)::int from public.owner_decisions) o")).rows[0], { f: 0, o: 11 });
