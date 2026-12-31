@@ -1,4 +1,4 @@
-"""互助会の共有フォルダーが、新旧どちらの名前でも見つかる事を確かめる。"""
+"""互助会の共有フォルダーが、新旧どちらの置き場でも見つかる事を確かめる。"""
 
 import os
 import subprocess
@@ -13,11 +13,11 @@ sys.path.insert(0, str(NEWS))
 
 from dx_shared_folder import find_in_shared_folder, folder_names  # noqa: E402
 
-NEW, OLD = "資料ライブラリ", "DX互助会_共有フォルダ"
+NEW, OLD = "互助会", "東海DX互助会 メンバー共有/DX互助会_共有フォルダ"
 SUB = "05_knowledge/いけともAIニュース"
 
 
-def make(home, name, drive="共有ドライブ/東海DX互助会 メンバー共有"):
+def make(home, name, drive="共有ドライブ"):
     p = home / "Library/CloudStorage/GoogleDrive-test" / drive / name / SUB
     p.mkdir(parents=True)
     return p
@@ -35,7 +35,7 @@ def test_found_by_either_name(tmp_path, present, expected):
 
 def test_new_name_without_contents_falls_back(tmp_path):
     old = make(tmp_path, OLD)
-    (old.parents[2] / NEW).mkdir()
+    (tmp_path / "Library/CloudStorage/GoogleDrive-test/共有ドライブ" / NEW).mkdir()
     assert find_in_shared_folder(SUB, home=tmp_path) == old
 
 

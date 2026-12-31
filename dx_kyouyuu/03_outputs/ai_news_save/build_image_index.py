@@ -23,7 +23,7 @@ from dx_shared_folder import find_in_shared_folder
 
 # デフォルト: いけともAIニュースのパス（gmail_ai_news_save と同じ）
 SCRIPT_DIR = Path(__file__).resolve().parent
-# フォルダーの名前は config/dx_shared_folder_names.txt（新旧どちらの名前でも見つかる）
+# 置き場は config/dx_shared_folder_names.txt（新旧どちらの置き場でも見つかる）
 DEFAULT_BASE = find_in_shared_folder("05_knowledge/いけともAIニュース")
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png"}

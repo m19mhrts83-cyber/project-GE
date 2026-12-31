@@ -83,7 +83,7 @@ def test_failure_is_reported(home):
 
 def test_dx_shared_folder_is_not_copied(home):
     """互助会のメンバーの資料を、公開リポの作業フォルダーに入れない。"""
-    src = home / CLOUD / "GoogleDrive-test/共有ドライブ/東海DX互助会 メンバー共有/DX互助会_共有フォルダ"
+    src = home / CLOUD / "GoogleDrive-test/共有ドライブ/互助会"
     src.mkdir(parents=True)
     (src / "member.md").write_text("x")
     (home / "git-repos/dx_kyouyuu").mkdir()
