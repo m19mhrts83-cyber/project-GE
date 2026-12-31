@@ -15,6 +15,7 @@ import { useToast } from "@/components/Toast";
 
 import { partnerDraftJob } from "@/app/actions/partnerDraft";
 import { preservePartnerDraft, shouldStartPartnerDraft } from "@/lib/partnerDraftState";
+import { isCourtesyOnly } from "@/lib/courtesyMail";
 
 type Payload = {
   draft_gemini?: string;
@@ -163,6 +164,7 @@ export default function DraftWorkbench({
     return () => { cancelled = true; active.current = false; clearInterval(timer); };
   }, [id, lane, status, originalBody, draftText]);
 
+  const courtesy = lane === "partner" && status === "pending" && !draft.trim() && isCourtesyOnly(originalBody);
   const previewSubject = useMemo(() => {
     const s = (subject || "").trim() || "（件名なし）";
     return /^re:/i.test(s) ? s : `Re: ${s}`;
@@ -281,7 +283,12 @@ export default function DraftWorkbench({
     <div className="draft-workbench">
       {lane === "partner" && <section aria-label="定額AIの下書き">
         <p>定額AI（CLIはMacで実行・推論にはネット接続が必要）</p>
-        <p role="status">{localStatus === "done" ? "新しい案ができました" : localStatus === "error" ? "定額AIが失敗しました" : localStatus ? "定額AIで作成中です" : "返信対象の全文を確認します"}</p>
+        <p role="status">{localStatus === "done" ? "新しい案ができました" : localStatus === "error" ? "定額AIが失敗しました" : localStatus ? "定額AIで作成中です" : courtesy ? "お礼・了解だけのメールのようなので、下書きは自動で始めていません" : "返信対象の全文を確認します"}</p>
+        {courtesy && !localStatus && <button type="button" className="btn" disabled={pending} onClick={() => start(async () => {
+          setErr(null);
+          const r = await partnerDraftJob(id, "start");
+          if (!r.ok) setErr(r.error); else { active.current = true; setLocalStatus(r.status); }
+        })}>下書きを作る</button>}
         {candidate && <details open><summary>新しい案（編集中の文面は保持）</summary><pre className="orig-body">{candidate}</pre><button type="button" className="btn" onClick={() => { setDraft(candidate); setTab("edit"); }}>この案を編集欄に入れる</button></details>}
         {cloudAvailable && <button type="button" className="btn" disabled={pending} onClick={() => start(async () => {
           active.current = false;

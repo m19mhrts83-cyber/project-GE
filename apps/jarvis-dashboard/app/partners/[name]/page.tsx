@@ -4,6 +4,8 @@ import Shell from "@/components/Shell";
 import CommTimeline from "@/components/CommTimeline";
 import { cleanBody, clip, jstStamp } from "@/lib/commHistory";
 import { loadPartyTimeline } from "@/lib/commHistoryServer";
+import { MatterList, PartnerChips } from "@/components/PartnerStatus";
+import { boardFor, loadPartnerBoard } from "@/lib/partnerMattersServer";
 import { loopwareHref } from "@/lib/loopwareLink";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +14,8 @@ export const metadata = { title: "パートナーのやり取り｜Jarvis" };
 export default async function PartnerTimelinePage({ params }: { params: Promise<{ name: string }> }) {
   const { name: raw } = await params;
   const name = decodeURIComponent(raw || "");
-  const r = await loadPartyTimeline(name, 40);
+  const [r, board] = await Promise.all([loadPartyTimeline(name, 40), loadPartnerBoard()]);
+  const st = r.ok && r.party ? boardFor(board, name, r.items[0]?.occurred_at ?? "") : null;
   return (
     <Shell active="/partners">
       <p className="sub">
@@ -26,10 +29,16 @@ export default async function PartnerTimelinePage({ params }: { params: Promise<
           <p className="sub">
             直近 {r.items.length} 件（新しい順・チャネル横断）。全文の正本は OneDrive の {r.party.partner_folder || "やり取り"}/5.やり取り.md です。
           </p>
+          {st ? <PartnerChips s={st} /> : null}
+          {st ? <MatterList s={st} watchedAt={board.watchedAt} /> : null}
+          {r.pendingError ? <p className="empty">未返信を読めません（0件という意味ではありません）</p> : null}
           {r.pending.length ? (
             <section className="card" style={{ marginBottom: 16 }}>
               <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <strong>返信待ち {r.pending.length}件</strong>
+                <strong>
+                  未返信 {st?.unread ?? r.pending.length}件（こちらが返す）
+                  {(st?.unread ?? 0) > r.pending.length ? `・新しい${r.pending.length}件を表示` : ""}
+                </strong>
                 <a className="btn primary" href={loopwareHref("/desk", { from: "partners" })} target="_blank" rel="noopener noreferrer">
                   判断デスクで直す・送る →
                 </a>
