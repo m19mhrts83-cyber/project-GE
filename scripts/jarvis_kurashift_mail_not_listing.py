@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 
 # config/kurashift_re_inquiry_auto.yaml の grok_handoff.subject_prefix・jarvis_kurashift_re_inquiry_channel と同じ印
 HANDOFF_SUBJECT_MARK = "[KURASHIFT問合せ依頼]"
@@ -165,17 +166,30 @@ _VENDOR_DIRECTORY = re.compile(
 )
 
 
+_FORM_FORWARD = re.compile(r"ホームページ.{0,30}(問い?合わ?せ).{0,20}より(メールがありました|送信)")
+_DIGEST_TITLE = re.compile(r"[(（]\s*(\d+)\s*件\s*[)）]")
+
+
+def is_multi_listing_digest(title: str) -> bool:
+    """2件以上の物件をまとめた通知。単一物件として取り込まない。"""
+    t = unicodedata.normalize("NFKC", title or "")
+    m = _DIGEST_TITLE.search(t)
+    return bool(m and int(m.group(1)) >= 2 and re.search(r"物件|新着|値下げ", t))
+
+
 def is_own_inquiry_copy(subject: str, text: str) -> bool:
     own = strip_quoted(text)
     head = _squash(f"{subject}\n{own[:300]}")
-    return bool(_INQUIRY_COPY.search(head) and _SEARCH_REQUEST.search(_squash(own))
+    return bool((_INQUIRY_COPY.search(head) or _FORM_FORWARD.search(head))
+                and _SEARCH_REQUEST.search(_squash(own))
                 and not _REPLY_WITH_MATERIAL.search(_squash(own)))
 
 
 def is_vendor_directory(subject: str, text: str) -> bool:
     own = strip_quoted(text)
     # 本文中の付記だけで物件紹介を落とさない。題名が業者一覧のものに限定。
-    return bool(_VENDOR_DIRECTORY.search(_squash(subject))
+    return bool((_VENDOR_DIRECTORY.search(_squash(subject))
+                 or "[Grok修繕候補]" in (subject or ""))
                 and not has_listing_hint(f"{subject}\n{own}"))
 
 
@@ -193,6 +207,8 @@ def not_listing_reason(subject: str, text: str, *, is_intro: bool = False) -> st
         return "own_form_receipt"
     if is_vendor_directory(subject, own):
         return "vendor_directory"
+    if is_multi_listing_digest(subject):
+        return "multi_listing_digest"
     if is_no_listing_reply(subject, text):
         return "no_listing_reply"
     return ""
