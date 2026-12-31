@@ -19,8 +19,9 @@ Zaim の連携設定ページ（https://zaim.net/online_accounts）を Playwrigh
   （$PY は playwright を入れた Python。Mac では $HOME/selenium_env/venv/bin/python。
     --manual-only は『自動取得非対応』の口座をまとめて更新する。--list を足すと対象を出すだけで押さない。
     画像認証が出るモバイルSuicaと、追加の入力を求めている口座は押さずに人へ回す。値は入力しない。
-    例外は YAML の question_auto（許可リスト。今は PayPayカードだけ）の口座: 1日1回だけ更新を押し、
-    「追加の質問（確認コード）」が出た時だけ iMessage のコードを1回入れる。jarvis_zaim_question_otp.py。
+    例外は YAML の question_auto（許可リスト。入れるのは PayPayカードだけ。Vポイントサイトは mode: observe の見るだけ）の口座:
+    1日1回だけ更新を押し、「追加の質問（確認コード）」が出た時だけ iMessage のコードを1回入れる（observe は何も入れずに閉じて、
+    監査に真偽だけ残す）。許可リストの口座は1口座ずつ「押す→見届ける→次」で、同じ通知を二度使わない。jarvis_zaim_question_otp.py。
     --question-only はその口座だけを扱う。毎日 12:00 の CSV 取込みの前に runner から動く。
     --keepalive は先回りの更新（アイテム822 段2）: YAML の keepalive_days がある API 銀行の口座のうち、最終更新が
     その日数以上前の口座だけを押す。1口座1日1回・22〜7時なし・1回6件まで。**YAML の keepalive.enabled が true の時だけ**
@@ -52,6 +53,7 @@ Zaim の連携設定ページ（https://zaim.net/online_accounts）を Playwrigh
 - JARVIS_ZAIM_HEADLESS=1             --headless を付けなくても画面なしで動かす
 - ZAIM_QUESTION_SENDERS_PAYPAY_CARD   question_auto で許可する送り主（"|" 区切り。.env.jarvis_private だけに置く）。
                                      無ければ自動入力は働かず、今までどおり人へ回す。
+- ZAIM_QUESTION_SENDERS_V_POINT       Vポイントサイトの見るだけ（observe）で届いたかを見る送り主（同上。無ければその口座は働かない）
 - JARVIS_ZAIM_QUESTION_DISABLE=1     question_auto を止める
 - JARVIS_CAPTCHA_AI=1                --try-captcha-ai を既定で有効にする
 - 秘密（OTP を読む Gmail のトークンなど）は .env.jarvis_private と jarvis_login_otp 側が持つ。
@@ -668,64 +670,84 @@ def run_manual_only(
                     ledger.record_attempt(keep[k]["id"], "keepalive", run_id=run_id)
 
             keep_no_menu: list[str] = []  # 先回りで、行かメニューが1つに決まらず押せなかった口座の id
-            for a in press:
-                k = key(a)
-                try:
-                    pressed = press_update(
-                        page, a, before_click=(lambda k=k: mark_press(k)) if (k in q_rules or k in keep) else None
-                    )
-                except Exception as e:  # noqa: BLE001 — 先回りの記録が書けない時は押さない。他の口座は続ける
-                    if k not in keep:
-                        raise
-                    print(f"# keepalive press skipped: {type(e).__name__}", file=sys.stderr)
-                    pressed = False
-                if pressed:
-                    waiting[k] = a
-                elif k in keep:
-                    keep_no_menu.append(keep[k]["id"])
-                    results.append(
-                        {"name": keep[k]["id"], "id": keep[k]["id"], "trigger": "keepalive",
-                         "result": "needs_human", "reason": "no_menu"}
-                    )
-                else:
-                    results.append({"name": label(a), "result": "needs_human", "reason": "no_menu"})
-                open_online(page)
-            deadline = time.time() + max(0, wait_sec)
-            while True:
-                accounts = parse_online_accounts_html(page.content())
-                now_rows = {key(a): a for a in accounts}
-                states = {}
-                for k, before in waiting.items():
-                    if k not in q_rules:
-                        states[k] = manual_update_result(now_rows.get(k), started_at=started)
-                        continue
-                    result, at = answered.get(k, ("", 0.0))
-                    if result and result != "sent":
-                        states[k] = "needs_human"
-                        continue
-                    states[k] = question.row_state(
-                        now_rows.get(k),
-                        started_at=started,
-                        old_notice=before.get("notice"),
-                        sent_ago=time.time() - at if result else None,
-                        pressed_ago=time.time() - pressed_at[k],
-                    )
-                    if states[k] == "question":
-                        result = question.answer_question(
-                            page,
-                            q_rules[k],
-                            since_epoch=pressed_at[k],
-                            budget_sec=deadline - time.time(),
-                            run_id=run_id,
+            states: dict[tuple[str, str], str] = {}
+            now_rows: dict[tuple[str, str], dict[str, Any]] = {}
+            used_notices: set[int] = set()  # 使った確認コードの通知の行番号（同じ実行で二度使わない・値ではない）
+
+            def cycle(batch: list[dict[str, Any]], budget_sec: float) -> None:
+                """batch の口座を押して、更新されるか人へ回るまで見届ける（budget_sec まで）。"""
+                nonlocal accounts
+                cur: dict[tuple[str, str], dict[str, Any]] = {}
+                for a in batch:
+                    k = key(a)
+                    try:
+                        pressed = press_update(
+                            page, a, before_click=(lambda k=k: mark_press(k)) if (k in q_rules or k in keep) else None
                         )
-                        answered[k] = (result, time.time())
-                        states[k] = "pending" if result == "sent" else "needs_human"
-                if "pending" not in states.values() or time.time() >= deadline:
-                    break
-                # 質問には期限があるので、質問が出うる口座を待っている間は短い間隔で見る
-                quick = any(states[k] == "pending" for k in q_rules if k in states)
-                page.wait_for_timeout(8_000 if quick else 30_000)
-                open_online(page)
+                    except Exception as e:  # noqa: BLE001 — 先回りの記録が書けない時は押さない。他の口座は続ける
+                        if k not in keep:
+                            raise
+                        print(f"# keepalive press skipped: {type(e).__name__}", file=sys.stderr)
+                        pressed = False
+                    if pressed:
+                        cur[k] = a
+                        waiting[k] = a
+                    elif k in keep:
+                        keep_no_menu.append(keep[k]["id"])
+                        results.append(
+                            {"name": keep[k]["id"], "id": keep[k]["id"], "trigger": "keepalive",
+                             "result": "needs_human", "reason": "no_menu"}
+                        )
+                    else:
+                        results.append({"name": label(a), "result": "needs_human", "reason": "no_menu"})
+                    open_online(page)
+                deadline = time.time() + max(0.0, budget_sec)
+                while cur:
+                    accounts = parse_online_accounts_html(page.content())
+                    now_rows.update({key(a): a for a in accounts})  # 前の組の口座の最後の行も残す
+                    for k, before in cur.items():
+                        if k not in q_rules:
+                            states[k] = manual_update_result(now_rows.get(k), started_at=started)
+                            continue
+                        result, at = answered.get(k, ("", 0.0))
+                        if result and result != "sent":
+                            states[k] = "needs_human"
+                            continue
+                        states[k] = question.row_state(
+                            now_rows.get(k),
+                            started_at=started,
+                            old_notice=before.get("notice"),
+                            sent_ago=time.time() - at if result else None,
+                            pressed_ago=time.time() - pressed_at[k],
+                        )
+                        if states[k] == "question":
+                            result = question.answer_question(
+                                page,
+                                q_rules[k],
+                                since_epoch=pressed_at[k],
+                                budget_sec=deadline - time.time(),
+                                run_id=run_id,
+                                used=used_notices,
+                            )
+                            answered[k] = (result, time.time())
+                            states[k] = "pending" if result == "sent" else "needs_human"
+                    if all(states.get(k) != "pending" for k in cur) or time.time() >= deadline:
+                        break
+                    # 質問には期限があるので、質問が出うる口座を待っている間は短い間隔で見る
+                    quick = any(states.get(k) == "pending" for k in q_rules if k in cur)
+                    page.wait_for_timeout(8_000 if quick else 30_000)
+                    open_online(page)
+
+            # 確認コードの口座（許可リスト）は、他の口座と混ぜず 1 口座ずつ「押す→見届ける→次」。
+            # 同じ送り主から複数の口座に届いても、前の口座のコードを後の口座に入れない。持ち時間は残りを残りの組で分ける
+            batches: list[list[dict[str, Any]]] = []
+            rest = [a for a in press if key(a) not in q_rules]
+            if rest:
+                batches.append(rest)
+            batches.extend([a] for a in press if key(a) in q_rules)
+            total_deadline = time.time() + max(0, wait_sec)
+            for i, batch in enumerate(batches):
+                cycle(batch, (total_deadline - time.time()) / (len(batches) - i))
             for k, a in waiting.items():
                 row = now_rows.get(k) or {}
                 _log_pressed(a, k in q_rules, states[k], answered.get(k), cfg, run_id, keepalive=k in keep)
