@@ -9,7 +9,8 @@
   3. 日記: obsidian_review_inbox で delivered の日記が Mac の保存先にあるか・Drive に上がったか
      （Drive = OGD プラグインの driveIdToPath に載っている。索引が読めない時だけ inbox ログの「OGD upload ok」で代える）
   4. 日記の中身: 直近30日の日記が Mac と Drive で同じ中身か（md5）。違う・確かめられないは欠け
-     直近7日に日記が届いた日・届いていない日（書かない日もあるので欠けにしない）
+     直近7日に日記が届いた日・届いていない日（書かない日もあるので、続けて届かない日数が
+     3・7・14・21・28日になった朝だけ欠けとして知らせる）
   5. パートナーの用件の止まり（アイテム826・中身は scripts/jarvis_partner_matter.py の watch）。期限切れ・待ちが長い・
      本人の判断待ちだけを、社＋用件ごとに1回（フォローが無ければあと1回）出す。1〜4 とは別に動き、片方の失敗で止まらない
 結果は integrity_checks に1項目1行で残す（--apply のとき）。是正ループ:
@@ -241,6 +242,8 @@ def fetch_deliveries(sb, *, delivered_since_iso: str, extra_dates: Iterable[str]
 
 # 名前を "diary:" で始めない（前の欠けの2つ目を日付として読む所があるため）
 MATCH_NAME, WEEK_NAME = "diary_match:30d", "diary_week:7d"
+# 続けて届かない日数がちょうどこの数になった朝だけ知らせる（毎朝くり返さない・2日続きの赤にもしない）
+QUIET_ALERT_DAYS = (3, 7, 14, 21, 28)
 MATCH_DAYS, MATCH_MAX, MATCH_JOBS, MATCH_TIMEOUT = 30, 60, 3, 25
 
 
@@ -310,8 +313,14 @@ def diary_week_check(deliveries: Iterable[dict], target: date) -> Check:
     def short(ds: list[str]) -> str:
         return "・".join(f"{int(d[5:7])}/{int(d[8:])}" for d in ds)
 
-    return Check(WEEK_NAME, "ok", detail=f"7日のうち {len(got)} 日届いた" + (f"（届いていない日 {short(none)}）" if none else ""),
-                 metrics={"received": got, "none": none})
+    last = max((d for d in have if d <= days[-1]), default=None)
+    quiet = (target - date.fromisoformat(last)).days if last else None
+    detail = f"7日のうち {len(got)} 日届いた" + (f"（届いていない日 {short(none)}）" if none else "")
+    alert = quiet in QUIET_ALERT_DAYS
+    if alert:
+        detail += f"・{short([last])} の後 {quiet} 日続けて届いていない。書いた日があれば送信の失敗を調べる"
+    return Check(WEEK_NAME, "miss" if alert else "ok", detail=detail, owner_bot=DIARY_OWNER if alert else None,
+                 metrics={"received": got, "none": none, "last": last, "quiet_days": quiet})
 
 
 # 保存と是正ループ ------------------------------------------------------------------
