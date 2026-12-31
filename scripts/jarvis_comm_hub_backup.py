@@ -10,10 +10,14 @@ GHA が止まったときだけ代わりに動く。heartbeat（sync_meta の jo
   - 台帳書き込みが ALERT_H 時間より古い → #ops に1日1回「台帳 止まっています」
   - 毎回: ボットの受付の表（comm_intake）の new を台帳へ本登録（ingest-intake。失敗しても続ける）
 新しいメールは取り込まないので、予備はあくまで「止まっている間の穴埋め」と「気づかせる」役。
+
+確かめ方: --check（通信なし。設定の有無と部品だけ）／--dry-run（台帳を読んで判断だけ表示）
 """
 from __future__ import annotations
 
 import argparse
+import importlib.util
+import os
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -65,10 +69,32 @@ def alert_text(write_hb: dict[str, Any] | None) -> str:
     )
 
 
+REQUIRED_ENV = (
+    "JARVIS_SUPABASE_URL",
+    "JARVIS_SUPABASE_SERVICE_ROLE_KEY",
+    "SLACK_WEBHOOK_AI_TEAM_HUB",
+    "SLACK_WEBHOOK_AI_TEAM_OPS",
+)
+
+
+def check() -> int:
+    """設定の有無と部品だけを見る。通信・書き込みはせず、値も出さない。足りなければ 1。"""
+    items = [(f"設定 {k}", bool((os.environ.get(k) or "").strip())) for k in REQUIRED_ENV]
+    items.append(("部品 supabase", importlib.util.find_spec("supabase") is not None))
+    poster = Path(__file__).resolve().parent / "jarvis_slack_webhook_post.py"
+    items.append((f"投稿 {poster.name}", poster.is_file()))
+    for label, ok in items:
+        print(f"- {'OK' if ok else 'NG'} {label}")
+    return 0 if all(ok for _, ok in items) else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true", help="判断だけ表示（書き込み・投稿なし）")
+    ap.add_argument("--check", action="store_true", help="設定の有無だけ見る（通信なし・値は出さない）")
     args = ap.parse_args(argv)
+    if args.check:
+        return check()
     sb = hub.client()
     now = datetime.now(ZoneInfo("UTC"))
     write_hb = hub.read_heartbeat(sb, "comm_write")
