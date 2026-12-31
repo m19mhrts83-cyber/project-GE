@@ -82,6 +82,10 @@ export function clip(text: string, max: number): string {
 
 /** JST の "2026/11/18 19:22" */
 export function jstStamp(iso: string): string {
+  // 時差の印が無い時刻（triage_items.received_at の「YYYY/MM/DD HH:MM」）は、もう日本時間。
+  // Date.parse に渡すと動かす機械の時間帯で読まれ、Vercel（UTC）で9時間進むので、そのまま出す
+  const wall = /^\s*(\d{4})[/-](\d{2})[/-](\d{2})(?:[ T](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?)?\s*$/.exec(iso);
+  if (wall) return `${wall[1]}/${wall[2]}/${wall[3]}${wall[4] ? ` ${wall[4]}` : ""}`;
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return "";
   const d = new Date(t + 9 * 3600_000);
