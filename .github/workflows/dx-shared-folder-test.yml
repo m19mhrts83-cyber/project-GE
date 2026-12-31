@@ -1,4 +1,4 @@
-name: dx shared folder tests
+name: dx shared folder / sync_to_git tests
 on:
   pull_request:
     paths:
@@ -6,6 +6,7 @@ on:
       - dx_kyouyuu/03_outputs/ai_news_save/*.py
       - sync_to_git.sh
       - tests/test_dx_shared_folder.py
+      - tests/test_sync_to_git.py
       - .github/workflows/dx-shared-folder-test.yml
   workflow_dispatch:
 permissions:
@@ -20,4 +21,4 @@ jobs:
           python-version: '3.11'
       - run: sudo apt-get update -q && sudo apt-get install -yq zsh rsync
       - run: python -m pip install pytest==8.3.4
-      - run: python -m pytest tests/test_dx_shared_folder.py -v
+      - run: python -m pytest tests/test_dx_shared_folder.py tests/test_sync_to_git.py -v
