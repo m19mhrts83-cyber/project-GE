@@ -8,7 +8,9 @@
  * 書き出しのあと、🟢の数と「すべて🟢が続いた週」を KPI の設定行（measurements.green_signals / green_weeks）へ書く。
  * 実売買の約定の件数（measurements.live_trades）も同じ更新で書く。
  * 続いた週は、上の出力フォルダにたまった毎週の .json から数える（--out の時も数える元は同じ）。
- * --stdout・--from（期間を変えた試し）・--no-kpi の時は書かない。書けなくても成績表は残り、KPI は8日で🔴になる。
+ * 成績表を読む前に、上の出力フォルダの振り返り（review_YYYYMMDD.md）を trade_reviews へ1週1行で残す
+ * （「週の振り返り」の信号の元。実施の記録だけで本文は写さない。lib/paperReviewRecord.ts・アイテム589）。
+ * --stdout・--from（期間を変えた試し）・--no-kpi の時は書かない（振り返りの記録も）。書けなくても成績表は残り、KPI は8日で🔴になる。
  * 必要な環境変数: JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY（値は出力しない）
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -17,6 +19,7 @@ import { join } from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { loadLivePositions, loadScorecard, jstToday, type SbLike } from "../lib/paperScorecardLoad";
 import { renderMarkdown } from "../lib/paperScorecard";
+import { reviewRowsToAdd, REVIEW_KIND } from "../lib/paperReviewRecord";
 import { KPI_SOURCE, countGreenWeeks, countLiveTrades, recordGreenSignals, type SettingsStore, type WeekCard } from "../lib/paperScorecardKpi";
 
 function arg(name: string): string | null {
@@ -37,6 +40,14 @@ function readHistory(): WeekCard[] {
         throw new Error(`${f} の形が違う`);
       return c;
     });
+}
+
+/** 振り返りのファイル。読めないファイルがあれば投げる（その週を振り返っていないと数え間違えない） */
+function readReviewFiles(): { name: string; text: string }[] {
+  if (!existsSync(HISTORY_DIR)) return [];
+  return readdirSync(HISTORY_DIR)
+    .filter((f) => /^review_\d{8}\.md$/.test(f))
+    .map((name) => ({ name, text: readFileSync(join(HISTORY_DIR, name), "utf8") }));
 }
 
 async function main() {
@@ -65,6 +76,24 @@ async function main() {
     },
   };
   const today = jstToday();
+  const writes = !process.argv.includes("--stdout") && !arg("--from") && !process.argv.includes("--no-kpi");
+  if (writes) {
+    try {
+      const { data, error } = await sb
+        .from("trade_reviews")
+        .select("week_start, payload")
+        .eq("payload->>review_kind", REVIEW_KIND);
+      if (error) throw new Error(`振り返りの記録を読めない（${error.code}）`);
+      const rows = reviewRowsToAdd(readReviewFiles(), data ?? [], today);
+      if (rows.length) {
+        const { error: insErr } = await sb.from("trade_reviews").insert(rows);
+        if (insErr) throw new Error(`振り返りの記録を足せない（${insErr.code}）`);
+      }
+      console.log(`振り返りの記録: ${rows.length}週を足した${rows.length ? `（${rows.map((r) => r.payload.reviewed_on).join("・")}）` : ""}`);
+    } catch (e) {
+      console.error(`振り返りの記録は足せず（成績表は続けて書き出す）: ${String((e as Error)?.message ?? e)}`);
+    }
+  }
   const sc = await loadScorecard(sb as unknown as SbLike, { today, from: arg("--from") });
   const md = renderMarkdown(sc);
   if (process.argv.includes("--stdout")) {

@@ -284,9 +284,13 @@ export function computeScorecard(input: ScorecardInput, th: Thresholds): Scoreca
       if (human) reviewedWeeks.add(w);
     }
   }
-  const weeksDone = weeks == null ? 0 : Math.floor(weeks);
+  // 分母は「振り返りの期限が来た週」。週（開始日から7日ずつ）の振り返りは、週が明けた日（土曜）に
+  // 成績表を書き出した後で行うので、書き出しの日に締まった週はまだ期限前。数えると、毎週の振り返りを
+  // 欠かさなくても1週分足りない率になる（アイテム589）。翌日以降は期限が来た週として数える。
+  const daysIn = from ? Math.max(0, daysBetween(from, to)) : 0;
+  const weeksDue = daysIn > 0 ? Math.floor((daysIn - 1) / 7) : 0;
   const reviewRate =
-    reviewedWeeks.size > 0 && weeksDone > 0 ? Math.min(1, reviewedWeeks.size / weeksDone) : null;
+    reviewedWeeks.size > 0 && weeksDue > 0 ? Math.min(1, reviewedWeeks.size / weeksDue) : null;
 
   // ===== 信号の判定 =====
   const metrics: Metric[] = [];
@@ -408,8 +412,10 @@ export function computeScorecard(input: ScorecardInput, th: Thresholds): Scoreca
       value: reviewRate == null ? "記録なし" : pct(reviewRate, 0),
       note:
         reviewRate == null
-          ? "振り返りの記録（trade_reviews）がまだ無い"
-          : `${weeksDone}週のうち ${reviewedWeeks.size}週`,
+          ? weeksDue === 0
+            ? "振り返りの期限が来た週がまだ無い"
+            : "振り返りの記録（trade_reviews）がまだ無い"
+          : `期限の来た${weeksDue}週のうち ${Math.min(reviewedWeeks.size, weeksDue)}週`,
       rule: `🟢 実施率 ${th.review_rate_pct.green}% 以上（🟡 ${th.review_rate_pct.yellow}%）`,
     });
   }
