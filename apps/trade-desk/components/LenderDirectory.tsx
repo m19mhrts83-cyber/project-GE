@@ -59,13 +59,11 @@ function LenderDetail({ lender, onRelationshipChange }: { lender: Lender; onRela
     <summary style={{ cursor: "pointer", minHeight: 44, padding: "6px 0" }}>
       <strong>{lender.display_name || lender.name}</strong>
       <span className={`relationship ${lender.relationship_status === "active" ? "is-active" : ""}`}>{relationshipLabel(lender.relationship_status)}</span>
-      <small className="source-help" style={{display:"block",marginLeft:18}}>{RELATIONSHIP_DEFINITION}</small>
       <span style={{ display: "block", paddingLeft: 18, marginTop: 6 }}><span className="approach-badge">{APPROACH_LABEL[lender.approach] || "未確認"}</span>{lender.case_report ? " · 融資事例あり" : ""}</span>
       {!!lender.region_tags?.length && <small style={{ display: "block", paddingLeft: 18 }}>{lender.region_tags.map(t => REGION_LABEL[t] || t).join(" · ")}</small>}
     </summary>
-    <p className="source-help">{RELATIONSHIP_DEFINITION}</p>
     <form onSubmit={saveRelationship} style={{display:"flex",flexWrap:"wrap",gap:8,alignItems:"end",marginTop:12}}>
-      <label style={{flex:"1 1 160px"}}>取引状態<select value={relationship} onChange={e=>{setRelationship(e.target.value);setRelationshipSaved(false);}} disabled={busy}>
+      <label style={{flex:"1 1 160px"}}>取引状態<select title={RELATIONSHIP_DEFINITION} value={relationship} onChange={e=>{setRelationship(e.target.value);setRelationshipSaved(false);}} disabled={busy}>
         <option value="">未確認</option><option value="active">取引中</option><option value="ended">取引終了</option>
       </select></label>
       <button className="btn" disabled={busy}>取引状態を保存</button>
