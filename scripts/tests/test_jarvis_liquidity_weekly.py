@@ -95,9 +95,75 @@ class AmbiguousMatchTests(unittest.TestCase):
         _, unresolved = self.match([self.row('x', '銀行X')])
         self.assertNotIn('銀行X', json.dumps(unresolved, ensure_ascii=False))
 
-    def test_unmatched_needle_is_skipped_quietly(self):
+    def test_unmatched_needle_is_reported_as_no_match_and_writes_nothing(self):
         hits, unresolved = self.match([self.row('z', '銀行Z')])
+        self.assertEqual(hits, {})
+        self.assertEqual(unresolved, [{'account_id': 'z', 'reason': 'no_match', 'candidate_count': 0}])
+
+    def test_no_match_does_not_hide_the_other_rows(self):
+        hits, unresolved = self.match([self.row('z', '銀行Z'), self.row('y', '銀行Y 普通')])
+        self.assertEqual(hits, {'y': 50})
+        self.assertEqual([(u['account_id'], u['reason']) for u in unresolved], [('z', 'no_match')])
+
+    def test_no_match_output_has_no_account_names(self):
+        _, unresolved = self.match([self.row('z', '銀行Z')])
+        self.assertNotIn('銀行Z', json.dumps(unresolved, ensure_ascii=False))
+
+    def test_row_without_any_needle_is_still_skipped(self):
+        hits, unresolved = self.match([{'id': 'n', 'name': '', 'kind': 'bank', 'zaim_match': ''}])
         self.assertEqual((hits, unresolved), ({}, []))
+
+    def test_inactive_row_is_not_reported(self):
+        row = self.row('z', '銀行Z')
+        row['active'] = False
+        self.assertEqual(self.match([row]), ({}, []))
+
+
+class DuplicateNameTests(unittest.TestCase):
+    """切り詰められた名前が同じ画面で重なった時、残高の大きい方を取らず未確定にする。架空の口座名と金額のみ。"""
+
+    TWO_SAME = '\n'.join(['銀行P (支店...', '¥100', '銀行P (支店...', '¥900', '銀行Q', '¥50'])
+
+    @staticmethod
+    def row(id_, match):
+        return {'id': id_, 'name': id_, 'kind': 'bank', 'zaim_match': match}
+
+    def test_parser_marks_only_names_that_appear_twice_on_a_screen(self):
+        got = {r['name']: r for r in accounts.parse_accounts_from_text(self.TWO_SAME, all_balances=True, mark_duplicates=True)}
+        self.assertEqual(got['銀行P (支店...']['row_count'], 2)
+        self.assertEqual(got['銀行P (支店...']['value_jpy'], 900)  # 従来どおり大きい方を残す
+        self.assertNotIn('row_count', got['銀行Q'])
+        self.assertEqual(got['銀行Q'], {'name': '銀行Q', 'value_jpy': 50})
+
+    def test_parser_output_is_unchanged_unless_asked(self):
+        got = accounts.parse_accounts_from_text(self.TWO_SAME, all_balances=True)
+        self.assertTrue(all('row_count' not in r for r in got))
+
+    def test_same_name_on_a_screen_twice_is_unresolved_not_the_larger(self):
+        za = liquidity.parse_accounts([self.TWO_SAME])
+        unresolved = []
+        hits = liquidity.match_balances(za, [self.row('p', '銀行P (支店'), self.row('q', '銀行Q')], unresolved)
+        self.assertEqual([(h['account_id'], h['balance_jpy']) for h in hits], [('q', 50)])
+        self.assertEqual(unresolved, [{'account_id': 'p', 'reason': 'duplicate_name', 'candidate_count': 2}])
+        self.assertNotIn('銀行P', json.dumps(unresolved, ensure_ascii=False))
+
+    def test_same_name_on_two_different_screens_is_not_a_duplicate(self):
+        page = '\n'.join(['銀行P (支店...', '¥100'])
+        za = liquidity.parse_accounts([page, page])
+        unresolved = []
+        hits = liquidity.match_balances(za, [self.row('p', '銀行P (支店')], unresolved)
+        self.assertEqual([(h['account_id'], h['balance_jpy']) for h in hits], [('p', 100)])
+        self.assertEqual(unresolved, [])
+
+    def test_duplicate_mark_survives_merging_screens(self):
+        za = liquidity.parse_accounts(['\n'.join(['銀行P (支店...', '¥100']), self.TWO_SAME])
+        unresolved = []
+        liquidity.match_balances(za, [self.row('p', '銀行P (支店')], unresolved)
+        self.assertEqual([u['reason'] for u in unresolved], ['duplicate_name'])
+
+    def test_unique_names_are_unchanged(self):
+        za = liquidity.parse_accounts([SCREEN])
+        self.assertTrue(all('row_count' not in a for a in za))
 
 
 DAY = date(2026, 1, 7)  # 水曜。週は 1/5〜1/11
