@@ -83,6 +83,16 @@ export PATH="$HOME/.local/bin:$HOME/.genspark-tool-cli/bin:$PATH"
 
 `python3 scripts/jarvis_minutes_714_trial.py trial`（`--sample` で架空の見本）。控えを読み、Notion と 312 へ渡す予定を `~/.jarvis_state/714/` に出すだけ。工程ごとの定義と未決は `flow.json`。
 
+2027-01-01 に Q1〜Q5 が決まった（松野さん・アイテム520）。段階は製作中。
+
+| 問い | 決まったこと | 試運転での形 |
+|---|---|---|
+| Q1 | 本人の呼び名は非公開の `config/meeting_owner.private.json`（作成済み・git 管理外） | 本人の候補だけ 312 の予定へ |
+| Q2 | 整理（下ごしらえ）は頼まれた時だけ。定時は作らない | 定時なし |
+| Q3 | 了承の時に内容別の置き場の案を出す（_Inbox 固定をやめる） | 承認用 md と Notion の予定 JSON に案と選べる置き場を書くだけ。一覧は `config/meeting_places.private.json`（見本 `config/meeting_places.example.json`）。無い・当たらない・同点は _Inbox が案 |
+| Q4 | 直近14日・5件。見送った会議は二度と出さない | `skip 番号`／`skip --id`・取消 `unskip --id`・一覧 `skipped`。記録は `~/.jarvis_state/714/skipped.json`（0600） |
+| Q5 | 朝の候補は知らせない | Slack へ送らない |
+
 ## 話者の名前付け（Speakly 録音・アイテム364・2026-12-08〜 手動で1回通した段階）
 
 道具: `scripts/jarvis_speakly_label.py`（venv `~/.venvs/speaker_id`。今の python に依存が無ければ自動でその venv で起動し直す・手元 CPU・外部 AI/API へ音声も文字も送らない）。

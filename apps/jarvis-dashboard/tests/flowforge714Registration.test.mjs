@@ -10,5 +10,5 @@ test('714 registry projection and shares select the owned flow only',()=>{
  assert.equal(shares.by_agent_id['714'],a[0].flowforge_share_url);
  assert.equal(shares.by_flow_id[a[0].flowforge_id],a[0].flowforge_share_url);
  assert.equal(shares.by_flow_id.flow_714minutes_20261122,undefined);
- assert.equal(a[0].status,'設計中');
+ assert.equal(a[0].status,'製作中');
 });

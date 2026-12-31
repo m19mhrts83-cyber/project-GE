@@ -51,12 +51,26 @@ python3 scripts/jarvis_minutes_714_trial.py status
 出力: `~/.jarvis_state/714/`（`runs/<run_id>/result.json` と、整理済みの会議があれば承認用 md・Notion と 312 の予定 JSON）。会議の中身を含むのでコミットしない。停止は本線と同じ。
 テスト: `scripts/tests/test_minutes_714_trial.py`（架空データ・通信なし）。新しい定時は入れていない。
 
-| 印 | 問い | 内容 | 今の扱い |
-|---|---|---|---|
-| 赤（未決） | Q1 | 本人の呼び名の非公開設定が Mac に無い | 候補は全部保留 |
-| 黄（仮置き） | Q2 | 整理はいつやるか | 頼まれた時 |
-| 黄 | Q3 | Notion の置き場 | 全部 _Inbox |
-| 黄 | Q4 | 人に見せる候補の範囲 | 試運転は直近14日・5件 |
-| 黄 | Q5 | 朝の候補の知らせ方 | 知らせない |
+## 2027-01-01 Q1〜Q5 の答え（アイテム520・大佐経由）
 
-選択肢は `flow.json` の `decisions`。
+段階は 設計中→製作中。dry-run のまま（送信・削除・Notion／本番の表への書き込みなし）。
+
+| 問い | 答え | 中身 |
+|---|---|---|
+| Q1 | A | 本人の呼び名の非公開設定は作成済み（`config/meeting_owner.private.json`・中身はリポに書かない） |
+| Q2 | A | 整理（下ごしらえ）は頼まれた時だけ。定時は作らない |
+| Q3 | B | 了承の時に内容別の置き場の案を出す。試運転は案を手元のファイルに出すだけ |
+| Q4 | B | 直近14日・5件＋見送った物を記録して二度と出さない（`~/.jarvis_state/714/skipped.json`・本人だけ読める） |
+| Q5 | A | 朝の候補は知らせない |
+
+```bash
+python3 scripts/jarvis_minutes_714_trial.py skip 2            # 直近の試運転の 2番を見送り
+python3 scripts/jarvis_minutes_714_trial.py skip --id <会議ID> --reason "本人の言葉"   # 理由は本人が言った時だけ
+python3 scripts/jarvis_minutes_714_trial.py unskip --id <会議ID>
+python3 scripts/jarvis_minutes_714_trial.py skipped
+```
+
+残り（本番の前に）:
+- 置き場の一覧 `config/meeting_places.private.json`（見本 `config/meeting_places.example.json`）を作る。無い間の案は全部 _Inbox
+- apply が了承の時に選んだ置き場へ作る所（今の apply は _Inbox だけ）
+- 整理済みの会議で一度通す（今は整理待ちで止まる）

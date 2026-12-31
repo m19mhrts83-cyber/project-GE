@@ -1,4 +1,4 @@
-# 【設計中】714 議事録整理係
+# 【製作中】714 議事録整理係
 
 Genspark／JPR の録音から「Notion に残す価値あり」を提案し、了承後に電話・面談 Inbox へページ化する係。
 
@@ -6,7 +6,8 @@ Genspark／JPR の録音から「Notion に残す価値あり」を提案し、�
 |---|---|
 | 本線 | `scripts/jarvis_meeting_minutes_curate.py` |
 | Hot | Genspark（`jarvis_genspark_meeting_fetch.py`） |
-| Warm | Notion `_Inbox`（[`config/notion_phone_meeting.yaml`](../../../config/notion_phone_meeting.yaml)） |
+| Warm | Notion。置き場は了承の時に内容別の案から選ぶ（一覧は非公開 `config/meeting_places.private.json`・見本 [`config/meeting_places.example.json`](../../../config/meeting_places.example.json)。当たらない時は `_Inbox`＝[`config/notion_phone_meeting.yaml`](../../../config/notion_phone_meeting.yaml)） |
+| 試運転 | [`scripts/jarvis_minutes_714_trial.py`](../../../scripts/jarvis_minutes_714_trial.py)（dry-run。見送りは `skip`／`unskip`） |
 | 除外 | 家族会議週次（711／`jarvis-family-meeting-weekly`） |
 | 確認 | **無言作成禁止**。提案 → 了承 → `--apply` |
 | 組織図 | [ビルダー共有](https://agent-team-builder-teal.vercel.app/s/uksxiDIzE1AEckKH) |
@@ -24,4 +25,3 @@ FlowForge共有（2026-11-22登録）: [flow_q41qaFFwQ_pX4m6qg04oLb3H](https://f
 - FlowForge は移行期間の参考・読むだけ: [flow_q41qaFFwQ_pX4m6qg04oLb3H](https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_q41qaFFwQ_pX4m6qg04oLb3H)
 - 本文で FlowForge を「本線」「正本」と書いた所は、移行期間の参考として読む（2026-12-06〜）
 <!-- flow-source:end -->
-
