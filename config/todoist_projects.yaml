@@ -393,6 +393,8 @@ integrations:
     # ops 案件は Todoist に起票せず Slack レポートで見る（2026-10-27 松野さん判断）
     exclude_watch_ids:
     - night_triage
+    # 円レートは記録だけで作業が無い。値が変わるたびに、閉じたタスクが開き直されていた（2026-12-31 松野さん了承・アイテム813）
+    - yen_rate
     labels:
     - 要フォロー
     - 要Jarvis連携
