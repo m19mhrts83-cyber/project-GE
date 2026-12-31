@@ -337,6 +337,17 @@ def _fingerprint_row(row: dict[str, Any]) -> str:
     )
 
 
+def _reopen_key_row(row: dict[str, Any]) -> str:
+    from jarvis_watch_user_ack import build_reopen_key
+
+    return build_reopen_key(
+        str(row.get("id") or ""),
+        level=str(row.get("level") or ""),
+        summary=str(row.get("summary") or ""),
+        payload=_as_dict(row.get("payload")),
+    )
+
+
 def _title_for(row: dict[str, Any]) -> str:
     wid = str(row.get("id") or "")
     summary = str(row.get("summary") or row.get("title") or wid).strip()
@@ -434,6 +445,8 @@ def main() -> int:
         print("📎 要フォロー→Todoist\n- 停止: JARVIS_WATCH_TODOIST_SYNC_DISABLE=1")
         return 0
 
+    from jarvis_watch_user_ack import is_same_matter
+
     cfg = _load_yaml()
     sc = _sync_cfg(cfg)
     enabled = bool(sc.get("enabled"))
@@ -479,11 +492,31 @@ def main() -> int:
 
     created = updated = completed = skipped = acked = 0
 
+    # 0) 閉じたタスクの見張りが一度おさまったら印を付ける。
+    #    おさまった後にまた出た物は、数だけの違いでも本当の再発なので、下で今までどおり開き直す
+    #    （一覧から消えた見張りも、おさまった扱い。一覧が空の回は読めていない恐れがあるので見ない）
+    by_id = {str(w.get("id") or ""): w for w in watches}
+    for wid in list(mappings) if by_id else []:
+        prev = mappings[wid]
+        row = by_id.get(wid)
+        if (
+            wid not in excluded
+            and isinstance(prev, dict)
+            and prev.get("completed_at")
+            and not prev.get("cleared_at")
+            and (row is None or (str(row.get("level") or "") == "ok" and not visible_on_home(row)))
+        ):
+            mappings[wid] = {
+                **prev,
+                "cleared_at": datetime.now(JST).isoformat(timespec="seconds"),
+            }
+
     # 1) ホーム対象 → create / update
     for row in sorted(home_rows, key=lambda x: str(x.get("id") or "")):
         wid = str(row.get("id") or "")
         title = _title_for(row)
         fp = _fingerprint_row(row)
+        reopen_key = _reopen_key_row(row)
         due = _due_string(row)
         prev = dict(mappings.get(wid) or {})
         task_id = str(prev.get("task_id") or "").strip()
@@ -527,6 +560,16 @@ def main() -> int:
                 # 完了済み: 初回完了は必ず ack（表示:抑制不要）。
                 # 以前完了済みなのに指紋が変わって再表示されたときだけ reopen。
                 already_done = bool(prev.get("completed_at"))
+                if (
+                    already_done
+                    and prev.get("fingerprint") != fp
+                    and not prev.get("cleared_at")
+                    and is_same_matter(prev, wid, reopen_key)
+                ):
+                    # 件数・日数が動いただけ。タスクは閉じたまま、画面の表示も変えない
+                    skipped += 1
+                    lines.append(f"  · [closed] {wid} 数だけの変化（開き直さない）")
+                    continue
                 if already_done and prev.get("fingerprint") != fp:
                     try:
                         _todoist_req(
@@ -559,7 +602,8 @@ def main() -> int:
                         lines.append(f"  · [reopen] {wid}")
                         prev["fingerprint"] = fp
                         prev["title"] = title
-                        prev.pop("completed_at", None)
+                        for k in ("completed_at", "reopen_key", "cleared_at"):
+                            prev.pop(k, None)
                         mappings[wid] = prev
                     except Exception as exc:
                         lines.append(f"  ! reopen fail {wid}: {exc} → 新規へ")
@@ -587,6 +631,8 @@ def main() -> int:
                     except Exception as exc:
                         lines.append(f"  ! ack fail {wid}: {exc}")
                     prev["fingerprint"] = fp
+                    prev["reopen_key"] = reopen_key
+                    prev.pop("cleared_at", None)
                     prev["completed_at"] = datetime.now(JST).isoformat(
                         timespec="seconds"
                     )
@@ -896,6 +942,8 @@ def ack_watch_on_todoist_complete(
             summary=str(r0.get("summary") or ""),
             payload=_as_dict(r0.get("payload")),
         )
+        prev["reopen_key"] = _reopen_key_row({**r0, "id": wid})
+        prev.pop("cleared_at", None)
     prev["completed_at"] = datetime.now(JST).isoformat(timespec="seconds")
     mappings[wid] = prev
     state["todoist_by_watch_id"] = mappings
