@@ -528,6 +528,43 @@ class KnowledgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             yt.save_summary(self.db, "abcdefghijk", self.ai_summary(), replace=True)
 
+    def test_transient_caption_is_read_checked_and_deleted(self):
+        spoken = "これは合成の字幕なのでどこにも残してはいけない長い長い一文であり要約にそのまま写すと断られるはずの文です"
+        def fake(*args, timeout=None):
+            if "--dump-single-json" in args:
+                return json.dumps({"availability": "public", "automatic_captions": {"ja": [{"ext": "json3"}]}})
+            Path(args[args.index("-o") + 1].replace("%(ext)s", "ja.json3")).write_text(json.dumps({"events": [
+                {"tStartMs": 42500, "segs": [{"utf8": spoken}]}]}), encoding="utf-8")
+            return ""
+        self.add_ai()
+        yt.save_summary(self.db, "abcdefghijk", self.ai_summary())
+        with tempfile.TemporaryDirectory() as folder, patch.object(yt, "ytdlp", side_effect=fake), patch.object(yt.time, "sleep"):
+            with self.assertRaises(ValueError):
+                yt.transient_caption(self.db, self.root, "abcdefghijk", self.root / "captions")
+            path = Path(yt.transient_caption(self.db, self.root, "abcdefghijk", folder)["file"])
+            self.assertEqual([p.name for p in Path(folder).iterdir()], [path.name])
+            good = dict(self.ai_summary(basis="captions_transient", start=42, steps=["設定する"]), summary="要約" * 150)
+            for bad in (dict(good, summary="要約" * 150 + spoken), self.ai_summary(basis="captions_transient", start=42),
+                        dict(good, ai_notes=dict(good["ai_notes"], evidence=[{"claim": "c", "start_sec": 90}])),
+                        dict(self.ai_summary(), summary="要約" * 150)):
+                with self.assertRaises(ValueError):
+                    yt.save_summary(self.db, "abcdefghijk", bad, replace=True, transient=path)
+            with self.assertRaises(ValueError):  # no proof that a caption was read
+                yt.save_summary(self.db, "abcdefghijk", good, replace=True)
+            self.assertTrue(path.exists())
+            self.assertTrue(yt.save_summary(self.db, "abcdefghijk", good, replace=True, transient=path)["caption_deleted"])
+            self.assertEqual(list(Path(folder).iterdir()), [])
+        self.assertNotIn(spoken, "\n".join(self.db.iterdump()))
+        row = self.db.execute("SELECT * FROM videos").fetchone()
+        self.assertEqual((row["summary_basis"], row["caption_status"], row["caption_segments"]), ("captions_transient", "pending", None))
+        stat = yt.stats(self.db)["ai_x"]
+        self.assertEqual((stat["summaries_captions_transient"], stat["summaries_without_captions"]), (1, 0))
+        with self.assertRaises(ValueError):  # not downgraded
+            yt.save_summary(self.db, "abcdefghijk", self.ai_summary(), replace=True)
+        self.add(vid="01234567890")
+        with self.assertRaises(ValueError):  # ordinary sources keep using captions
+            yt.transient_caption(self.db, self.root, "01234567890", tempfile.gettempdir())
+
     def test_push_sends_ai_notes_last_and_only_when_present(self):
         self.add()
         channels = self.channels(test="kamiooya", ai_x="kamiooya")
