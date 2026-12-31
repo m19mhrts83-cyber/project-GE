@@ -190,6 +190,8 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 - 7指標（期間・件数／損益（日経平均連動ETF 1321 比）／最大の下げ幅／損益比／規律／答え合わせ14日後／週の振り返り）に🟢🟡🔴⚪。⚪は未集計・未取得（不合格ではない）。
 - 合格線は `apps/trade-desk/config/paper_scorecard.json` の1か所。松野さんが決めたらここだけ直す。
 - 週の振り返りは、人の記録（`trade_reviews.user_comment` あり、または `payload.review_kind = "paper_weekly"`）だけ数える。資産の週次レビュー行（自動）は数えない。
+  - 分母は「振り返りの期限が来た週」（2027-01-01・アイテム589）。週の振り返りは週が明けた土曜に、成績表を書き出した後で行うので、書き出しの日に締まった週はまだ数えない（翌日以降は数える）。
+  - `paper:scorecard` は成績表を読む前に、出力フォルダの振り返り（`review_YYYYMMDD.md`）を `trade_reviews` へ1週1行で足す（`payload.review_kind=paper_weekly`・`reviewed_on`。実施の記録だけで本文は写さない。`lib/paperReviewRecord.ts`）。週は土曜〜金曜で、その土曜の前の月曜を `week_start` にする。同じ週の行が表にあれば足さない。`--stdout`・`--from`・`--no-kpi` の時は足さない。
 - 土曜の振り返り用の書き出し（売買の表は読み取りだけ・資金や金額は載せない）。書き出しのあと、🟢の数と、7つすべて🟢が続いた週の数を KPI「成績表の🟢」「すべて🟢が続いた週」（`/kpi?b=value` の R3）へ書く。続いた週は、このフォルダにたまった毎週の .json から数えるので消さない。KPI へ書きたくない時は `-- --no-kpi`（`--from`・`--stdout` の時も書かない）:
 
 ```bash
