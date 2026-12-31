@@ -15,7 +15,7 @@
   Genspark を呼ばない（714 の scan が残した控えを読む）。Notion へ書かない。312 の送り待ちの箱と
   本番の表へ書かない。Slack に送らない・削除しない・お金に触れない。--apply も --post も無い。
   Notion に作る予定のページと 312 へ渡す予定の候補は、手元のファイルに出すだけ。
-  通信は読むだけの2つ（判断の記録・読み替え辞書）。--sample では通信しない。
+  通信は読むだけの3つ（判断の記録・読み替え辞書・Notion の二重の確かめ）。--sample では通信しない。
   読めない時は「候補なし」「基準なし」と扱わず、失敗か未確認と出す。
 記録: ~/.jarvis_state/714/（runs/<run_id>/ 一式・daily_log.jsonl・latest.json・skipped.json。
   会議の中身を含むので本人だけが読める権限 0700/0600）。
@@ -32,6 +32,11 @@
   Q4 出す範囲は直近14日・点数順に5件。見送った会議は skipped.json に記録し、二度と出さない。
      見送りの記録が読めない時は失敗にする（見送りなしとは扱わない）。理由は本人が言った時だけ --reason で残す。
   Q5 朝の候補は知らせない（このスクリプトは Slack に送らない）。
+
+二重保存の確かめ（2027-01-01・アイテム520）: 置き場の案を出す前に、同じ会議らしいページが Notion に
+  既にないかを読むだけで探す（jarvis_minutes_714_dup.py）。当たれば「既にある恐れ・見送りの候補」と
+  ページのリンクを出す。見送りは本人の指示があるまで記録しない。読めない置き場は番号で出し、
+  その時は「無い」とせず未確認にする。
 """
 from __future__ import annotations
 
@@ -49,6 +54,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jarvis_meeting_minutes_curate as curate  # noqa: E402
 import jarvis_meeting_todo as mt  # noqa: E402
+import jarvis_minutes_714_dup as dup714  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 JST = timezone(timedelta(hours=9))
@@ -108,8 +114,34 @@ def make_sample_places(root: Path) -> Path:
     dump(places, {"version": 1, "places": [
         {"key": "sample-loan", "title": "架空の置き場（融資）", "page_id": "sample-page-loan", "terms": ["融資"]},
         {"key": "sample-repair", "title": "架空の置き場（修繕）", "page_id": "sample-page-repair", "terms": ["修繕"]},
+        {"key": "sample-closed", "title": "架空の置き場（読めない）", "page_id": "sample-page-closed", "terms": []},
     ]})
     return places
+
+
+def make_sample_reader(now: datetime) -> dup714.Reader:
+    """架空の Notion（通信なし）。融資の置き場に同じ日付のページが1つ、1か所は読めない（404）。"""
+    day = now.astimezone(JST).date()
+
+    def read(method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        if "sample-page-closed" in path:
+            raise dup714.Unreadable("http_404")
+        if path.startswith("/blocks/sample-page-loan/"):
+            return {"results": [{"type": "child_page", "id": "sample-existing-page",
+                                 "created_time": f"{day.isoformat()}T00:00:00.000Z",
+                                 "child_page": {"title": f"架空の定例 {day.year}年{day.month}月{day.day}日"}}]}
+        if path.startswith("/blocks/sample-existing-page/"):
+            return {"results": [{"type": "paragraph", "paragraph": {
+                "rich_text": [{"plain_text": "架空の打ち合わせ（融資）の記録"}]}}]}
+        return {"results": []}
+
+    return read
+
+
+def real_reader() -> dup714.Reader:
+    """本物の Notion を読むだけの口。鍵が無ければ、読む時に未確認になる。"""
+    token = (os.environ.get("NOTION_API_TOKEN") or curate.personal_value("NOTION_API_TOKEN") or "").strip()
+    return dup714.notion_reader(token)
 
 
 def prepared_name(meeting_id: str) -> str:
@@ -222,21 +254,35 @@ def propose_place(text: str, places: list[dict[str, Any]], places_status: str,
     return {"status": "proposed", "reason": basis, "proposal": choices[-1], "choices": choices}
 
 
+def dup_note(dup: dict[str, Any]) -> str:
+    """承認用 md の先頭に出す、二重の確かめの結果。"""
+    if dup["status"] == "suspected":
+        lines = ["## ⚠️ 既にある恐れ（見送りの候補・見送りは指示があるまで記録しない）", ""]
+        lines += [f"- {'強' if h['level'] == 'strong' else '弱（人が確かめる）'}: [{h['title']}]({h['url']})"
+                  f"（{'・'.join(h['reasons'])}）" for h in dup["hits"]]
+    elif dup["status"] == "unconfirmed":
+        lines = ["## 二重の確かめ: 未確認（読めない所がある。「無い」ではない）"]
+    else:
+        lines = ["## 二重の確かめ: 読める範囲に当たりなし"]
+    return "\n".join(lines) + "\n\n"
+
+
 def step(steps: list[dict[str, Any]], node: str, status: str, note: str) -> None:
     steps.append({"node": node, "status": status, "note": note})
 
 
 def build_meeting(p: dict[str, Any], prepared_dir: Path, out: Path, *, voice: bool,
                   places: list[dict[str, Any]] | None = None, places_status: str = "missing",
-                  inbox: dict[str, Any] | None = None) -> dict[str, Any]:
+                  inbox: dict[str, Any] | None = None, dup: dict[str, Any] | None = None) -> dict[str, Any]:
     """1会議ぶんの n04〜n06。整理済み本文が無ければ「整理待ち」で止める（置き場の案は題と要約だけで付ける）。"""
     inbox = inbox or {"key": "inbox", "title": "_Inbox", "page_id": ""}
     mid = str(p.get("meeting_id") or "")
+    dup = dup or {"status": "unconfirmed", "hits": [], "gaps": ["not_checked"]}
     path = prepared_dir / prepared_name(mid)
     if not path.is_file():
         place = propose_place(f"{p.get('title', '')}\n{p.get('summary_preview', '')}",
                               places or [], places_status, inbox)
-        return {"meeting_id": mid, "title": p.get("title"), "status": "waiting_curate",
+        return {"meeting_id": mid, "title": p.get("title"), "status": "waiting_curate", "duplicate": dup,
                 "place": {"status": place["status"], "reason": place["reason"],
                           "key": (place["proposal"] or {}).get("key"), "basis": "title_summary"}}
     try:
@@ -262,10 +308,11 @@ def build_meeting(p: dict[str, Any], prepared_dir: Path, out: Path, *, voice: bo
     else:
         lines = ["案なし: 置き場の一覧を読めない（未確認。_Inbox とは決めない）"]
     write_private(out / f"{name}_approval.md",
-                  f"# Notion に残すか（承認待ち・未保存）\n\n{title}\n\n{body}\n\n"
+                  f"# Notion に残すか（承認待ち・未保存）\n\n{dup_note(dup)}{title}\n\n{body}\n\n"
                   f"本人の やる事の候補 {len(handoff)} 件／保留・他の人 {len(held)} 件\n\n"
                   "## 置き場（了承の時に選ぶ）\n\n" + "\n".join(lines) + "\n")
-    dump(out / f"{name}_notion.dryrun.json", {"written": False, "title": title, "place": place, "children": children})
+    dump(out / f"{name}_notion.dryrun.json",
+         {"written": False, "title": title, "duplicate": dup, "place": place, "children": children})
     dump(out / f"{name}_handoff312.dryrun.json", {
         "written": False, "condition": "Notion 保存の了承と保存成功の後だけ",
         "queued": handoff, "held_or_excluded": held})
@@ -274,12 +321,13 @@ def build_meeting(p: dict[str, Any], prepared_dir: Path, out: Path, *, voice: bo
             "held_reasons": sorted({c["owner_resolution"]["reason"] for c in held}),
             "place": {"status": place["status"], "reason": place["reason"],
                       "key": (place["proposal"] or {}).get("key")},
-            "voice_fix": vfix.get("status")}
+            "duplicate": dup, "voice_fix": vfix.get("status")}
 
 
 def run_trial(now: datetime, *, state_path: Path, prepared_dir: Path, owner_config: Path, out: Path,
               run_id: str, sample: bool = False, days: int = WINDOW_DAYS, limit: int = LIMIT,
-              skips_path: Path | None = None, places_path: Path | None = None) -> dict[str, Any]:
+              skips_path: Path | None = None, places_path: Path | None = None,
+              reader: dup714.Reader | None = None) -> dict[str, Any]:
     steps: list[dict[str, Any]] = []
     result: dict[str, Any] = {"run_id": run_id, "at": now.isoformat(timespec="seconds"), "sample": sample,
                               "dry_run": True, "steps": steps, "meetings": [], "out_dir": str(out)}
@@ -322,8 +370,17 @@ def run_trial(now: datetime, *, state_path: Path, prepared_dir: Path, owner_conf
         places, places_status = load_places(places_path) if places_path else ([], "missing")
         result["places_config"] = places_status
         inbox = inbox_place()
+        dups: list[dict[str, Any]] = []
+        if shown:  # 置き場の案を出す前に、同じ会議のページが既にないかを読むだけで確かめる
+            reader = reader or (make_sample_reader(now) if sample else real_reader())
+            index = dup714.read_places(reader, places, inbox)
+            result["places_read"] = {k: index[k] for k in ("total", "unreadable", "inbox_error")}
+            cache: dict[str, str | None] = {}
+            dups = [dup714.find_duplicates(reader, p, index, places_status=places_status, cache=cache)
+                    for p in shown]
         result["meetings"] = [build_meeting(p, prepared_dir, out, voice=not sample, places=places,
-                                            places_status=places_status, inbox=inbox) for p in shown]
+                                            places_status=places_status, inbox=inbox, dup=d)
+                              for p, d in zip(shown, dups)]
     finally:
         if previous is None:
             os.environ.pop("JARVIS_MEETING_OWNER_CONFIG", None)
@@ -342,8 +399,11 @@ def run_trial(now: datetime, *, state_path: Path, prepared_dir: Path, owner_conf
     step(steps, "n06", "ok" if ready else "not_run",
          f"予定を手元に出した（本番の書き込みなし）: 312 へ {queued} 件・保留 {held} 件")
     step(steps, "n07", "not_run", "312 の個別承認は呼ばない")
+    suspected = sum(m.get("duplicate", {}).get("status") == "suspected" for m in ms)
+    result["duplicates_suspected"] = suspected
+    unchecked = any(m.get("duplicate", {}).get("gaps") for m in ms)
     result["status"] = ("failed" if failed else
-                        "partial" if stale or waiting or result["owner_config"] == "missing" else "ok")
+                        "partial" if stale or waiting or unchecked or result["owner_config"] == "missing" else "ok")
     return result
 
 
@@ -360,7 +420,24 @@ def format_summary(r: dict[str, Any]) -> str:
         if place:
             early = "・題と要約だけの仮の案" if place.get("basis") == "title_summary" else ""
             note = f"（置き場の案 {place['key'] or 'なし'}{early}）"
+        dup = m.get("duplicate") or {}
+        if dup.get("status") == "suspected":
+            top = dup["hits"][0]
+            strength = "" if top["level"] == "strong" else "・弱い当たり"
+            note = f"【既にある恐れ・見送りの候補{strength}】{top['url']} {note}"
+        elif dup.get("status") == "unconfirmed":
+            note += "【二重は未確認】"
         lines.append(f"  {i}. {m['status']}{note}")
+    if "duplicates_suspected" in r:
+        lines.append(f"  二重の恐れ: {r['duplicates_suspected']} 件（見送りは記録していない）")
+    read = r.get("places_read")
+    if read:
+        nos = "・".join(str(u["no"]) for u in read["unreadable"])
+        lines.append(f"  読めない置き場: {len(read['unreadable'])} か所" +
+                     (f"（{nos}）／全 {read['total']} か所。そこでは二重の確かめが未確認（404 は「無い」ではない）"
+                      if nos else f"／全 {read['total']} か所"))
+        if read.get("inbox_error"):
+            lines.append("  _Inbox も読めない（二重の確かめは未確認）")
     if r.get("owner_config") == "missing":
         lines.append("  注意: 本人の呼び名の設定が無いので、候補はすべて保留になる")
     if r.get("places_config") == "broken":

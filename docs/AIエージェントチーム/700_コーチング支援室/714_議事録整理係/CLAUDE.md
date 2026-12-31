@@ -75,6 +75,7 @@ ID: **714**。コーチング支援室。
 | 2026-12-24 | 人に渡せる形に（アイテム570）。家族の呼び名・取引先・物件の名前をコードから外し `MEETING_MINUTES_FAMILY_TERMS`／`MEETING_MINUTES_PARTNER_TERMS`（.env.jarvis_private）へ。Python・Obsidian 索引・Notion YAML の場所も設定で変えられる（既定は従来どおり）。使い方は `scripts/jarvis_meeting_minutes_curate.py` 先頭 docstring、テストは `scripts/tests/test_meeting_minutes_curate.py`。画面は使わない（gsk CLI と Notion HTTP だけ） |
 | 2026-12-30 | 試運転版（アイテム520）。`scripts/jarvis_minutes_714_trial.py`（書き込み・送信なし）を追加し、`flow.json` を実物と照合。未決・仮置きは `TASK.md` と `flow.json` の `decisions` |
 | 2027-01-01 | 松野さんの答え Q1〜Q5（アイテム520・大佐経由）を反映し、段階を 設計中→製作中。Q1 本人の呼び名は設定あり（大佐が作成）／Q2 整理は頼まれた時だけ／Q3 了承の時に内容別の置き場の案（試運転は案をファイルに出すだけ）／Q4 14日・5件＋見送りを `~/.jarvis_state/714/skipped.json` に記録して二度と出さない（試運転の `skip`／`unskip`／`skipped`）／Q5 朝は知らせない。dry-run のまま |
+| 2027-01-01 | 二重保存の確かめ（アイテム520・bugfix）。試運転が置き場の案の前に、同じ会議らしいページを Notion から読むだけで探し「既にある恐れ・見送りの候補」と出す。読めない置き場は番号で出して未確認にする（`scripts/jarvis_minutes_714_dup.py`・`TASK.md`） |
 
 ## 714→312（2026-11-22承認）
 
