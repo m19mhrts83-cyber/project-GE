@@ -6,6 +6,10 @@
   python3 scripts/jarvis_minutes_714_trial.py trial            # 直近の scan の控えを読む
   python3 scripts/jarvis_minutes_714_trial.py trial --sample   # 架空の見本で n01〜n07 を通す
   python3 scripts/jarvis_minutes_714_trial.py status           # 直近の試運転の要約
+  python3 scripts/jarvis_minutes_714_trial.py skip 2 4         # 直近の試運転の 2番・4番を見送り（二度と出さない）
+  python3 scripts/jarvis_minutes_714_trial.py skip --id <会議ID> --reason "本人の言葉"
+  python3 scripts/jarvis_minutes_714_trial.py unskip --id <会議ID>   # 見送りの取消
+  python3 scripts/jarvis_minutes_714_trial.py skipped          # 見送りの一覧
 
 守ること（試運転）:
   Genspark を呼ばない（714 の scan が残した控えを読む）。Notion へ書かない。312 の送り待ちの箱と
@@ -13,9 +17,20 @@
   Notion に作る予定のページと 312 へ渡す予定の候補は、手元のファイルに出すだけ。
   通信は読むだけの2つ（判断の記録・読み替え辞書）。--sample では通信しない。
   読めない時は「候補なし」「基準なし」と扱わず、失敗か未確認と出す。
-記録: ~/.jarvis_state/714/（runs/<run_id>/ 一式・daily_log.jsonl・latest.json。会議の中身を含むので本人だけが読める権限）。
+記録: ~/.jarvis_state/714/（runs/<run_id>/ 一式・daily_log.jsonl・latest.json・skipped.json。
+  会議の中身を含むので本人だけが読める権限 0700/0600）。
 停止: JARVIS_MEETING_MINUTES_CURATE_DISABLE=1 か state の disabled（本線と同じ）。
-工程番号は 714 の flow.json の n01〜n07 に合わせる。出す範囲（14日・5件）は仮置き（flow.json の Q1）。
+工程番号は 714 の flow.json の n01〜n07 に合わせる。
+
+決まったこと（2027-01-01 松野さん・flow.json の decisions Q1〜Q5）:
+  Q1 本人の呼び名は非公開の config/meeting_owner.private.json（git 管理外）。
+  Q2 整理（下ごしらえ）は頼まれた時だけ。定時は作らない（このスクリプトにも定時は無い）。
+  Q3 置き場は了承の時に内容別の案を出す。案は承認用 md と Notion の予定 JSON に書くだけ（Notion へは書かない）。
+     置き場の一覧は非公開の config/meeting_places.private.json（見本 config/meeting_places.example.json）。
+     一覧が無い・語が当たらない・同点の時は電話・面談の _Inbox を案にする。一覧が壊れている時は案を出さない（未確認）。
+  Q4 出す範囲は直近14日・点数順に5件。見送った会議は skipped.json に記録し、二度と出さない。
+     見送りの記録が読めない時は失敗にする（見送りなしとは扱わない）。理由は本人が言った時だけ --reason で残す。
+  Q5 朝の候補は知らせない（このスクリプトは Slack に送らない）。
 """
 from __future__ import annotations
 
@@ -39,8 +54,10 @@ JST = timezone(timedelta(hours=9))
 # 本物の控えと非公開設定は Mac の本体 checkout にある（worktree から動かしても同じ物を読む）
 MAIN = Path.home() / "git-repos"
 DEFAULT_STATE_DIR = Path.home() / ".jarvis_state" / "714"
-WINDOW_DAYS = 14  # 仮置き（Q1）
-LIMIT = 5         # 仮置き（Q1）
+WINDOW_DAYS = 14  # 確定（Q4・2027-01-01）
+LIMIT = 5         # 確定（Q4・2027-01-01）
+SKIP_FILE = "skipped.json"
+PLACES_NAME = "config/meeting_places.private.json"
 
 SAMPLE_ID = "sample-meeting-1"
 SAMPLE_BODY = "## ひとことで\n架空の打ち合わせ\n## 決まったこと\n見本の確認を進める\n## ToDo\n本人A: 見本を確認する\n## 次回\n未定"
@@ -84,20 +101,44 @@ def make_sample(root: Path, now: datetime) -> tuple[Path, Path, Path]:
     return state, prepared_dir, owner
 
 
+def make_sample_places(root: Path) -> Path:
+    """架空の置き場の一覧（実在の Notion ページは使わない）。"""
+    places = root / "places.json"
+    dump(places, {"version": 1, "places": [
+        {"key": "sample-loan", "title": "架空の置き場（融資）", "page_id": "sample-page-loan", "terms": ["融資"]},
+        {"key": "sample-repair", "title": "架空の置き場（修繕）", "page_id": "sample-page-repair", "terms": ["修繕"]},
+    ]})
+    return places
+
+
 def prepared_name(meeting_id: str) -> str:
     return curate._prepared_path(meeting_id).name
 
 
-def pick(state: dict[str, Any], now: datetime, days: int, limit: int) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """控えの候補から、今回人に見せる分を選ぶ（保存済み・家族会議・古い物を外し、点数→新しい順）。"""
+def load_skips(path: Path) -> dict[str, Any]:
+    """見送りの記録を読む。無ければ空。壊れていれば ValueError（見送りなしとは扱わない）。"""
+    if not path.exists():
+        return {"version": 1, "skipped": {}}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("skipped"), dict):
+        raise ValueError("skipped.json の形が違う")
+    return data
+
+
+def pick(state: dict[str, Any], now: datetime, days: int, limit: int,
+         skipped: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """控えの候補から、今回人に見せる分を選ぶ（保存済み・見送り・家族会議・古い物を外し、点数→新しい順）。"""
     saved = state.get("saved") or {}
+    skipped = skipped or {}
     since = (now - timedelta(days=days)).date().isoformat()
-    counts = {"proposals": 0, "saved": 0, "family": 0, "old_or_no_date": 0, "not_shown_by_limit": 0}
+    counts = {"proposals": 0, "saved": 0, "skipped": 0, "family": 0, "old_or_no_date": 0, "not_shown_by_limit": 0}
     keep = []
     for p in state.get("proposals") or []:
         counts["proposals"] += 1
         if p.get("meeting_id") in saved:
             counts["saved"] += 1
+        elif p.get("meeting_id") in skipped:
+            counts["skipped"] += 1
         elif curate.FAMILY_RE.search(f"{p.get('title', '')}\n{p.get('summary_preview', '')}"):
             counts["family"] += 1
         elif not str(p.get("created") or "")[:10] >= since:
@@ -125,11 +166,68 @@ def read_decisions() -> tuple[list[int] | None, str | None]:
         return None, type(e).__name__
 
 
+def load_places(path: Path) -> tuple[list[dict[str, Any]], str]:
+    """置き場の一覧（非公開）。戻り値の2つ目は present / missing / broken。"""
+    if not path.is_file():
+        return [], "missing"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        places = data["places"]
+        if not isinstance(places, list):
+            raise TypeError("places")
+        for pl in places:
+            if not (isinstance(pl, dict) and pl.get("key") and pl.get("page_id")
+                    and isinstance(pl.get("terms") or [], list)):
+                raise ValueError("place")
+        return places, "present"
+    except (OSError, ValueError, KeyError, TypeError):
+        return [], "broken"
+
+
+def inbox_place() -> dict[str, Any]:
+    """電話・面談の _Inbox（config/notion_phone_meeting.yaml。読むだけ）。"""
+    try:
+        cfg = curate._load_yaml()
+    except (OSError, ValueError, SystemExit):
+        cfg = {}
+    return {"key": "inbox", "title": str(cfg.get("inbox_title") or "_Inbox"),
+            "page_id": str(cfg.get("inbox_page_id") or "")}
+
+
+def propose_place(text: str, places: list[dict[str, Any]], places_status: str,
+                  inbox: dict[str, Any]) -> dict[str, Any]:
+    """内容別の置き場の案（Q3）。語の当たり数が一番多い1か所。0件・同点・一覧なしは _Inbox。壊れていれば案なし。"""
+    if places_status == "broken":
+        return {"status": "unconfirmed", "reason": "places_config_broken", "proposal": None, "choices": []}
+    scored = []
+    for pl in places:
+        hits = sorted({t for t in (pl.get("terms") or []) if t and str(t) in text})
+        scored.append((len(hits), pl, hits))
+    scored.sort(key=lambda x: -x[0])
+    choices = [{"key": pl["key"], "title": pl.get("title") or pl["key"], "page_id": pl["page_id"], "hits": len(h)}
+               for n, pl, h in scored]
+    choices.append({**inbox, "hits": 0})
+    top = scored[0][0] if scored else 0
+    if places_status == "missing":
+        basis = "places_config_missing"
+    elif top == 0:
+        basis = "no_term_hit"
+    elif len(scored) > 1 and scored[1][0] == top:
+        basis = "tie"
+    else:
+        best = scored[0]
+        return {"status": "proposed", "reason": "terms", "terms_hit": best[2],
+                "proposal": choices[0], "choices": choices}
+    return {"status": "proposed", "reason": basis, "proposal": choices[-1], "choices": choices}
+
+
 def step(steps: list[dict[str, Any]], node: str, status: str, note: str) -> None:
     steps.append({"node": node, "status": status, "note": note})
 
 
-def build_meeting(p: dict[str, Any], prepared_dir: Path, out: Path, *, voice: bool) -> dict[str, Any]:
+def build_meeting(p: dict[str, Any], prepared_dir: Path, out: Path, *, voice: bool,
+                  places: list[dict[str, Any]] | None = None, places_status: str = "missing",
+                  inbox: dict[str, Any] | None = None) -> dict[str, Any]:
     """1会議ぶんの n04〜n06。整理済み本文が無ければ「整理待ち」で止める。"""
     mid = str(p.get("meeting_id") or "")
     path = prepared_dir / prepared_name(mid)
@@ -150,21 +248,32 @@ def build_meeting(p: dict[str, Any], prepared_dir: Path, out: Path, *, voice: bo
     cands = art["candidates"]
     handoff = [c for c in cands if c["status"] == "queued"]
     held = [c for c in cands if c["status"] != "queued"]
+    place = propose_place(f"{p.get('title', '')}\n{p.get('summary_preview', '')}\n{body}",
+                          places or [], places_status, inbox or {"key": "inbox", "title": "_Inbox", "page_id": ""})
+    if place["proposal"]:
+        lines = [f"案: {place['proposal']['title']}（{place['reason']}）", "選べる置き場:"]
+        lines += [f"  {i}. {c['title']}" for i, c in enumerate(place["choices"], 1)]
+    else:
+        lines = ["案なし: 置き場の一覧を読めない（未確認。_Inbox とは決めない）"]
     write_private(out / f"{name}_approval.md",
                   f"# Notion に残すか（承認待ち・未保存）\n\n{title}\n\n{body}\n\n"
-                  f"本人の やる事の候補 {len(handoff)} 件／保留・他の人 {len(held)} 件\n")
-    dump(out / f"{name}_notion.dryrun.json", {"written": False, "title": title, "children": children})
+                  f"本人の やる事の候補 {len(handoff)} 件／保留・他の人 {len(held)} 件\n\n"
+                  "## 置き場（了承の時に選ぶ）\n\n" + "\n".join(lines) + "\n")
+    dump(out / f"{name}_notion.dryrun.json", {"written": False, "title": title, "place": place, "children": children})
     dump(out / f"{name}_handoff312.dryrun.json", {
         "written": False, "condition": "Notion 保存の了承と保存成功の後だけ",
         "queued": handoff, "held_or_excluded": held})
     return {"meeting_id": mid, "title": title, "status": "waiting_approval", "blocks": len(children),
             "queued": len(handoff), "held": len(held),
             "held_reasons": sorted({c["owner_resolution"]["reason"] for c in held}),
+            "place": {"status": place["status"], "reason": place["reason"],
+                      "key": (place["proposal"] or {}).get("key")},
             "voice_fix": vfix.get("status")}
 
 
 def run_trial(now: datetime, *, state_path: Path, prepared_dir: Path, owner_config: Path, out: Path,
-              run_id: str, sample: bool = False, days: int = WINDOW_DAYS, limit: int = LIMIT) -> dict[str, Any]:
+              run_id: str, sample: bool = False, days: int = WINDOW_DAYS, limit: int = LIMIT,
+              skips_path: Path | None = None, places_path: Path | None = None) -> dict[str, Any]:
     steps: list[dict[str, Any]] = []
     result: dict[str, Any] = {"run_id": run_id, "at": now.isoformat(timespec="seconds"), "sample": sample,
                               "dry_run": True, "steps": steps, "meetings": [], "out_dir": str(out)}
@@ -182,7 +291,13 @@ def run_trial(now: datetime, *, state_path: Path, prepared_dir: Path, owner_conf
         step(steps, "n03", "not_run", "停止の指定あり")
         result["status"] = "disabled"
         return result
-    shown, counts = pick(state, now, days, limit)
+    try:
+        skipped = load_skips(skips_path)["skipped"] if skips_path else {}
+    except (OSError, ValueError) as e:
+        step(steps, "n03", "failed", f"見送りの記録を読めない（{type(e).__name__}）。見送りなしとは扱わない")
+        result["status"] = "failed"
+        return result
+    shown, counts = pick(state, now, days, limit, skipped)
     result["scan"] = {**counts, "shown": len(shown), "last_scan_at": state.get("last_scan_at")}
     stale = str(state.get("last_scan_at") or "")[:10] < (now - timedelta(days=2)).date().isoformat()
     step(steps, "n03", "partial" if stale else "ok",
@@ -198,7 +313,11 @@ def run_trial(now: datetime, *, state_path: Path, prepared_dir: Path, owner_conf
     os.environ["JARVIS_MEETING_OWNER_CONFIG"] = str(owner_config)
     try:
         result["owner_config"] = "present" if owner_config.is_file() else "missing"
-        result["meetings"] = [build_meeting(p, prepared_dir, out, voice=not sample) for p in shown]
+        places, places_status = load_places(places_path) if places_path else ([], "missing")
+        result["places_config"] = places_status
+        inbox = inbox_place()
+        result["meetings"] = [build_meeting(p, prepared_dir, out, voice=not sample, places=places,
+                                            places_status=places_status, inbox=inbox) for p in shown]
     finally:
         if previous is None:
             os.environ.pop("JARVIS_MEETING_OWNER_CONFIG", None)
@@ -227,13 +346,79 @@ def format_summary(r: dict[str, Any]) -> str:
     lines += [f"  {s['node']} {s['status']}: {s['note']}" for s in r["steps"]]
     if "scan" in r:
         c = r["scan"]
-        lines.append(f"  内訳: 保存済み {c['saved']}・家族会議 {c['family']}・古い/日付なし {c['old_or_no_date']}・上限で出さない {c['not_shown_by_limit']}")
+        lines.append(f"  内訳: 保存済み {c['saved']}・見送り {c.get('skipped', 0)}・家族会議 {c['family']}・"
+                     f"古い/日付なし {c['old_or_no_date']}・上限で出さない {c['not_shown_by_limit']}")
+    for i, m in enumerate(r.get("meetings") or [], 1):
+        lines.append(f"  {i}. {m['status']}" + (f"（置き場の案 {m['place']['key'] or 'なし'}）" if m.get("place") else ""))
     if r.get("owner_config") == "missing":
         lines.append("  注意: 本人の呼び名の設定が無いので、候補はすべて保留になる")
+    if r.get("places_config") == "broken":
+        lines.append("  注意: 置き場の一覧を読めない（置き場の案は出していない）")
     if r.get("decisions", {}).get("status") == "unconfirmed":
         lines.append("  注意: 判断の記録は未確認（読めなかった。基準なしとは扱わない）")
     lines.append(f"  出力: {r['out_dir']}")
     return "\n".join(lines)
+
+
+def cmd_skips(args: argparse.Namespace) -> int:
+    """見送りの記録（~/.jarvis_state/714/skipped.json・本人だけ読める）。Notion・本番の表へは書かない。"""
+    path = args.state_dir / SKIP_FILE
+    try:
+        data = load_skips(path)
+    except (OSError, ValueError) as e:
+        print(f"見送りの記録を読めない（{type(e).__name__}）。直してからやり直す: {path}", file=sys.stderr)
+        return 1
+    skipped = data["skipped"]
+    if args.cmd == "skipped":
+        print(f"見送り {len(skipped)} 件")
+        for mid, v in sorted(skipped.items(), key=lambda kv: str(kv[1].get("skipped_at") or "")):
+            print(f"  {v.get('skipped_at', '')[:10]} {mid} {v.get('title') or ''}")
+        return 0
+    if args.cmd == "unskip":
+        gone = [mid for mid in args.ids if skipped.pop(mid, None) is not None]
+        missing = [mid for mid in args.ids if mid not in gone]
+        if gone:
+            dump(path, data)
+        print(f"見送りを取り消した {len(gone)} 件" + (f"・記録に無い {len(missing)} 件" if missing else ""))
+        return 0 if not missing else 2
+    if not args.numbers and not args.ids:
+        print("番号か --id を指定する", file=sys.stderr)
+        return 2
+    targets: list[tuple[str, str, str | None]] = [(mid, "", None) for mid in args.ids]
+    if args.numbers:
+        latest = args.state_dir / "latest.json"
+        try:
+            last = json.loads(latest.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            print("直近の試運転の記録を読めない。--id で指定する", file=sys.stderr)
+            return 2
+        ms = last.get("meetings") or []
+        for n in args.numbers:
+            if not 1 <= n <= len(ms):
+                print(f"番号が範囲外: {n}（1〜{len(ms)}）", file=sys.stderr)
+                return 2
+            targets.append((str(ms[n - 1]["meeting_id"]), str(ms[n - 1].get("title") or ""), last.get("run_id")))
+    now = datetime.fromisoformat(args.now) if args.now else datetime.now(JST)
+    now = now if now.tzinfo else now.replace(tzinfo=JST)
+    added = 0
+    for mid, title, run_id in targets:
+        if not mid or mid in skipped:
+            continue
+        rec: dict[str, Any] = {"skipped_at": now.isoformat(timespec="seconds"), "by": "本人の指示",
+                               "scope": "恒久（二度と出さない・unskip で取消）"}
+        if title:
+            rec["title"] = title
+        if run_id:
+            rec["run_id"] = run_id
+        if args.reason:
+            rec["reason"] = args.reason
+        skipped[mid] = rec
+        added += 1
+    args.state_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(args.state_dir, 0o700)
+    dump(path, data)
+    print(f"見送りを記録した {added} 件（合計 {len(skipped)} 件）: {path}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -248,9 +433,24 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--limit", type=int, default=LIMIT)
     t.add_argument("--state-dir", type=Path, default=DEFAULT_STATE_DIR)
     t.add_argument("--now", help="現在時刻を差し替える（ISO。テスト用）")
+    t.add_argument("--places", type=Path, help="置き場の一覧（無ければ config/meeting_places.private.json）")
     s = sub.add_parser("status", help="直近の試運転の要約")
     s.add_argument("--state-dir", type=Path, default=DEFAULT_STATE_DIR)
+    k = sub.add_parser("skip", help="見送りを記録する（二度と出さない）")
+    k.add_argument("numbers", nargs="*", type=int, help="直近の試運転の番号（status に出る 1〜）")
+    k.add_argument("--id", action="append", default=[], dest="ids", help="会議 ID（何回でも）")
+    k.add_argument("--reason", default="", help="本人が言った理由（言っていなければ付けない）")
+    k.add_argument("--state-dir", type=Path, default=DEFAULT_STATE_DIR)
+    k.add_argument("--now", help="現在時刻を差し替える（ISO。テスト用）")
+    u = sub.add_parser("unskip", help="見送りを取り消す")
+    u.add_argument("--id", action="append", required=True, dest="ids")
+    u.add_argument("--state-dir", type=Path, default=DEFAULT_STATE_DIR)
+    ls = sub.add_parser("skipped", help="見送りの一覧")
+    ls.add_argument("--state-dir", type=Path, default=DEFAULT_STATE_DIR)
     args = ap.parse_args(argv)
+
+    if args.cmd in ("skip", "unskip", "skipped"):
+        return cmd_skips(args)
 
     if args.cmd == "status":
         latest = args.state_dir / "latest.json"
@@ -264,18 +464,24 @@ def main(argv: list[str] | None = None) -> int:
     now = now if now.tzinfo else now.replace(tzinfo=JST)
     run_id = now.strftime("%Y%m%d-%H%M%S") + ("-sample" if args.sample else "")
     out = args.state_dir / "runs" / run_id
-    args.state_dir.mkdir(parents=True, exist_ok=True)
+    (args.state_dir / "runs").mkdir(parents=True, exist_ok=True)
     os.chmod(args.state_dir, 0o700)
+    os.chmod(args.state_dir / "runs", 0o700)
     with tempfile.TemporaryDirectory() as tmp:
+        skips = args.state_dir / SKIP_FILE
         if args.sample:
             state_path, prepared_dir, owner = make_sample(Path(tmp), now)
+            places = make_sample_places(Path(tmp))
+            skips = Path(tmp) / SKIP_FILE  # 見本は本物の見送りを読まない
         else:
             state_path = args.state or default_input(".jarvis_state/meeting_minutes_curate.json")
             prepared_dir = args.prepared_dir or default_input(".jarvis_state/meeting_minutes_prepared")
             owner = args.owner_config or Path(
                 os.environ.get("JARVIS_MEETING_OWNER_CONFIG") or default_input("config/meeting_owner.private.json"))
+            places = args.places or default_input(PLACES_NAME)
         result = run_trial(now, state_path=state_path, prepared_dir=prepared_dir, owner_config=owner,
-                           out=out, run_id=run_id, sample=args.sample, days=args.days, limit=args.limit)
+                           out=out, run_id=run_id, sample=args.sample, days=args.days, limit=args.limit,
+                           skips_path=skips, places_path=places)
     dump(out / "result.json", result)
     dump(args.state_dir / "latest.json", result)
     log = args.state_dir / "daily_log.jsonl"

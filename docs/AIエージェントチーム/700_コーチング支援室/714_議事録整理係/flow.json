@@ -3,14 +3,14 @@
   "agent_id": "714",
   "flow_id": "714-from-flowforge",
   "title": "714 議事録整理係（Notion保存・Todoist連携）（FlowForge から移した下書き）",
-  "version": "2026-12-30 実物と照合・試運転（本人確認は後追い）",
-  "reference_date": "2026-12-30",
+  "version": "2027-01-01 Q1〜Q5 確定・製作中（本人確認は後追い）",
+  "reference_date": "2027-01-01",
   "purpose": "会議議事録から本人担当TODOをAIで抽出し、人間の承認後にNotionへ保存してTodoist起票係へ引き渡す自動化ワークフローです。",
   "plain": {
     "one_line": "会議の録音から議事録を整え、松野さんが担当する「やる事」の候補を抜き出す係。松野さんの了承の後に Notion へ保存し、タスク登録の係へ渡す。",
     "when": [
-      "松野さんが整理を頼んだ時",
-      "朝の回収"
+      "松野さんが整理を頼んだ時（整理は頼まれた時だけ）",
+      "朝の回収（控えに残すだけ・知らせない）"
     ],
     "looks_at": [
       "会議の録音・文字起こし"
@@ -81,7 +81,7 @@
       "runtime_ai": false,
       "source_kind": "start",
       "executor": "松野さん（チャットで依頼）",
-      "trigger": "松野さんの「議事録整理して」。朝の Mac 更新は依頼なしで n03 だけを回す",
+      "trigger": "松野さんの「議事録整理して」。朝の Mac 更新は依頼なしで n03 だけを回す（知らせない・Q5）",
       "input": "整理の依頼",
       "process": "承認済みの整理依頼から開始する。",
       "output": "依頼そのもの（保存しない）",
@@ -135,21 +135,19 @@
       "executor": "scripts/jarvis_meeting_minutes_curate.py scan",
       "trigger": "朝の Mac 更新／パートナー確認のついで／頼まれた時",
       "input": "Genspark の会議一覧と要約・控え（保存済みの一覧）",
-      "process": "全ページを取り、保存済み・家族会議・短すぎる会議を外して点数を付ける。取得に失敗した時は失敗にする（0件にしない）。",
-      "output": ".jarvis_state/meeting_minutes_curate.json の proposals（非公開）",
+      "process": "全ページを取り、保存済み・家族会議・短すぎる会議を外して点数を付ける。取得に失敗した時は失敗にする（0件にしない）。人に見せる時は、さらに見送り済みと14日より古い物を外し、点数順・新しい順で5件。見送りの記録が読めない時は失敗にする（見送りなしとは扱わない）。",
+      "output": ".jarvis_state/meeting_minutes_curate.json の proposals（非公開）。見送りの記録は ~/.jarvis_state/714/skipped.json（本人だけ読める）",
       "screen": "なし（チャットの出力だけ。Slack や画面への出し口は無い）",
-      "report": "朝の更新のログ。失敗は soft-fail で他を止めない",
+      "report": "朝の更新のログだけ（松野さんへは知らせない・Q5）。失敗は soft-fail で他を止めない",
       "success": "候補の控えが今日の日付で更新される",
       "partial": "要約が取れない会議がある",
       "failure": "一覧が取れない・途中で切れる（控えは前のまま）",
-      "decision": "人に見せる範囲（試運転は直近14日・点数順で5件）",
+      "decision": "人に見せる範囲（直近14日・点数順で5件。見送った会議は二度と出さない・Q4）",
       "implementation": "稼働",
       "confirmed": "一部確認",
       "run_state": "一部",
-      "evidence": "2026-12-30 の試運転で控え 103 件（最終 scan 2026-12-29 05:13）。14日より古い物が 88 件",
-      "plain_title": "まだ整理していない会議を取る",
-      "mark": "仮置き",
-      "mark_reason": "人に見せる範囲を直近14日・5件に置いた（試運転だけ。本線の scan は全件のまま）"
+      "evidence": "scripts/jarvis_minutes_714_trial.py の pick・skip/unskip/skipped（テスト scripts/tests/test_minutes_714_trial.py）。本線の scan は全件を控えに残すまま",
+      "plain_title": "まだ整理していない会議を取る"
     },
     {
       "id": "n04",
@@ -161,8 +159,8 @@
       "runtime_ai": true,
       "source_kind": "claude/think",
       "executor": "チャットのエージェント（整理）＋ scripts/jarvis_meeting_minutes_curate.py prepare（検証）",
-      "trigger": "頼まれた時（n03 の候補から会議を選んだ後）",
-      "input": "会議の要約・52_の型・本人の呼び名の非公開設定",
+      "trigger": "頼まれた時だけ（n03 の候補から会議を選んだ後。定時の下ごしらえは作らない・Q2）",
+      "input": "会議の要約・52_の型・本人の呼び名の非公開設定（config/meeting_owner.private.json・git 管理外）",
       "process": "既存エージェントが52_型に整理し同時抽出。候補IDは会議ID＋省略前TODO＋担当の正規化hash。本人根拠、期限原文、出典を保持。不明担当は保留。抽出済みを312で再抽出しない。新AI/APIは追加しない。",
       "output": ".jarvis_state/meeting_minutes_prepared/<hash>.json（非公開）",
       "screen": "なし",
@@ -173,11 +171,9 @@
       "decision": "本人の担当かどうか（分からなければ保留）",
       "implementation": "試運転",
       "confirmed": "一部確認",
-      "run_state": "保留",
-      "evidence": "2026-12-30 の実データ試運転で整理済み 0 件。Mac の本体 checkout に config/meeting_owner.private.json が無く、今のままだと候補は全部 policy_not_configured で保留",
-      "plain_title": "議事録を整え、やる事の候補を出す",
-      "mark": "未決",
-      "mark_reason": "本人の呼び名の設定が無い（Q1）。整理をいつ誰がするかは仮置き（Q2）"
+      "run_state": "一部",
+      "evidence": "config/meeting_owner.private.json は 2027-01-01 に大佐が作成済み（中身はリポに書かない）。整理済みの控えはまだ無く、試運転は整理待ちで止まる",
+      "plain_title": "議事録を整え、やる事の候補を出す"
     },
     {
       "id": "n05",
@@ -190,19 +186,19 @@
       "source_kind": "human/human",
       "executor": "松野さん",
       "trigger": "n04 の整理を見せた後",
-      "input": "整理した議事録",
-      "process": "整理した議事録を提示し本人了承を待つ。保留・無応答は保存しない。Notion保存了承はTodoist起票の了承を兼ねない。",
-      "output": "了承（番号で apply --select）",
+      "input": "整理した議事録と置き場の案（内容別・Q3）",
+      "process": "整理した議事録と内容別の置き場の案を提示し本人了承を待つ。置き場は案の中から本人が選ぶ。保留・無応答は保存しない。見送ると言われた会議は見送りに記録し二度と出さない。Notion保存了承はTodoist起票の了承を兼ねない。",
+      "output": "了承（番号で apply --select）と選んだ置き場。見送りは skip で ~/.jarvis_state/714/skipped.json",
       "screen": "チャット",
       "report": "チャット",
       "success": "残す会議が番号で決まる",
-      "partial": "一部だけ残す",
+      "partial": "一部だけ残す・一部を見送る",
       "failure": "無応答・保留（保存しない。次に聞いた時にまた出る）",
-      "decision": "Notion に残すか",
+      "decision": "Notion に残すか・どこに置くか・見送るか",
       "implementation": "手動",
       "confirmed": "一部確認",
       "run_state": "未検証",
-      "evidence": "CLAUDE.md §3・714→312（2026-11-22承認）。試運転は承認待ちで止まる",
+      "evidence": "CLAUDE.md §3・714→312（2026-11-22承認）。試運転は承認待ちで止まり、置き場の案は承認用 md に書くだけ",
       "plain_title": "松野さんが保存を了承する"
     },
     {
@@ -224,14 +220,12 @@
       "success": "Notion の page_id が記録され、本人の候補が送り待ちに入る",
       "partial": "Notion は保存できて 312 へ渡せない（recover で回収）。Obsidian の索引だけ失敗",
       "failure": "Notion の結果が不明（自動で作り直さず、人が照合）",
-      "decision": "置き場（今のコードは全部 電話・面談の _Inbox）",
+      "decision": "置き場（了承の時に本人が選んだ先。案は config/meeting_places.private.json の語で内容別に出し、当たらない時は電話・面談の _Inbox）",
       "implementation": "試運転",
       "confirmed": "一部確認",
       "run_state": "未検証",
-      "evidence": "モックのテスト（scripts/tests/test_meeting_todo.py・test_meeting_minutes_curate.py）と scripts/jarvis_minutes_714_trial.py（予定をファイルに出すだけ）。新しい経路の本番実行は未確認",
-      "plain_title": "Notion に保存し、候補を渡す",
-      "mark": "仮置き",
-      "mark_reason": "置き場は今のコードどおり _Inbox に置いた（Q3）"
+      "evidence": "モックのテスト（scripts/tests/test_meeting_todo.py・test_meeting_minutes_curate.py）と scripts/jarvis_minutes_714_trial.py（予定と置き場の案をファイルに出すだけ）。新しい経路の本番実行は未確認。apply が選んだ置き場へ作る所は未実装（今のコードは _Inbox）",
+      "plain_title": "Notion に保存し、候補を渡す"
     },
     {
       "id": "n07",
@@ -313,8 +307,24 @@
       "stop_condition": "送れた、または結果が不明（不明は再送しない）"
     }
   ],
-  "decided": [],
+  "decided": [
+    {
+      "id": "D1",
+      "date": "2027-01-01",
+      "item": "Q1〜Q5 を松野さんが決定（アイテム520・大佐経由）。呼び名は非公開設定あり・整理は頼まれた時だけ・置き場は了承の時に内容別の案・範囲は14日5件＋見送りを二度と出さない・朝は知らせない。段階は設計中→製作中"
+    }
+  ],
   "unconfirmed": [
+    {
+      "id": "U5",
+      "item": "apply が了承の時に選んだ置き場へ作る所（今の apply は _Inbox だけ。試運転は案を出すまで）",
+      "related": "n05・n06"
+    },
+    {
+      "id": "U6",
+      "item": "置き場の一覧 config/meeting_places.private.json（git 管理外）が未作成。無い間の案は全部 _Inbox",
+      "related": "n05・n06"
+    },
     {
       "id": "U1",
       "item": "Notion に保存した後、画面で見えるかの確認（今は作成の応答まで）",
@@ -351,6 +361,13 @@
       "decided_by": "松野さん（余り枠シリーズ③・アイテム520の依頼）",
       "why": "まだ動いていない社員の具体化を試運転から始める決まり（75_）",
       "by": "Claude Code（Orca の作業者）"
+    },
+    {
+      "date": "2027-01-01",
+      "change": "Q1〜Q5 の答えを反映。仮置き・未決の印を外し、試運転に見送りの記録（skip/unskip/skipped）と内容別の置き場の案を足した。段階を設計中→製作中",
+      "decided_by": "松野さん（2027-01-01・アイテム520、大佐経由）",
+      "why": "Q1〜Q5 の答え。段階は前例（113・611）と同じく製作中（大佐）",
+      "by": "Miss Lemon（Claude Code・Orca の作業者）"
     }
   ],
   "decisions": [
@@ -366,7 +383,13 @@
         "C: 当面は作らず、毎回チャットで本人の分を選ぶ"
       ],
       "recommend": "B",
-      "if_held": "候補は保留のまま（312 へ渡らない）"
+      "if_held": "候補は保留のまま（312 へ渡らない）",
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2027-01-01",
+      "answer_text": "本体の ~/git-repos/config/meeting_owner.private.json を大佐が作成済み（git 管理外・中身はリポに書かない）",
+      "answered_where": "チャット（大佐経由の依頼・アイテム520）",
+      "scope": "次回からの基準"
     },
     {
       "order": 2,
@@ -380,7 +403,13 @@
         "C: 週1回まとめて"
       ],
       "recommend": "A",
-      "if_held": "頼まれた時だけ"
+      "if_held": "頼まれた時だけ",
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2027-01-01",
+      "answer_text": "整理（下ごしらえ）は頼まれた時だけ。定時は作らない",
+      "answered_where": "チャット（大佐経由の依頼・アイテム520）",
+      "scope": "次回からの基準"
     },
     {
       "order": 3,
@@ -394,7 +423,13 @@
         "C: _Inbox に置いて、後で人が動かす"
       ],
       "recommend": "B",
-      "if_held": "_Inbox に置く"
+      "if_held": "_Inbox に置く",
+      "answer": "B",
+      "answered_by": "松野さん",
+      "answered_at": "2027-01-01",
+      "answer_text": "了承の時に内容別の置き場の案を出す（_Inbox 固定をやめる）。試運転では案を手元のファイルに出すだけ・Notion へは書かない",
+      "answered_where": "チャット（大佐経由の依頼・アイテム520）",
+      "scope": "次回からの基準"
     },
     {
       "order": 4,
@@ -408,7 +443,13 @@
         "C: 全部出す（今の本線）"
       ],
       "recommend": "B",
-      "if_held": "本線は変えない（全件）"
+      "if_held": "本線は変えない（全件）",
+      "answer": "B",
+      "answered_by": "松野さん",
+      "answered_at": "2027-01-01",
+      "answer_text": "直近14日・5件＋見送った物を記録して二度と出さない（記録は ~/.jarvis_state/714/ 配下・本人だけ読める権限）",
+      "answered_where": "チャット（大佐経由の依頼・アイテム520）",
+      "scope": "次回からの基準"
     },
     {
       "order": 5,
@@ -422,7 +463,13 @@
         "C: 新しい候補がある朝に #report に件数を知らせる"
       ],
       "recommend": "A",
-      "if_held": "知らせない"
+      "if_held": "知らせない",
+      "answer": "A",
+      "answered_by": "松野さん",
+      "answered_at": "2027-01-01",
+      "answer_text": "朝の候補は知らせない（今のまま）",
+      "answered_where": "チャット（大佐経由の依頼・アイテム520）",
+      "scope": "次回からの基準"
     }
   ]
 }

@@ -36,7 +36,8 @@ class TrialTests(unittest.TestCase):
     def run_sample(self, **kw):
         state, prepared, owner = trial.make_sample(self.root / "in", self.now)
         args = {"state_path": state, "prepared_dir": prepared, "owner_config": owner,
-                "out": self.root / "out", "run_id": "r", "sample": True, **kw}
+                "out": self.root / "out", "run_id": "r", "sample": True,
+                "places_path": trial.make_sample_places(self.root / "in"), **kw}
         return trial.run_trial(self.now, **args)
 
     def test_sample_stops_at_approval_and_writes_only_plans(self):
@@ -81,12 +82,72 @@ class TrialTests(unittest.TestCase):
         self.assertEqual([p["meeting_id"] for p in shown], ["14", "13"])
         self.assertEqual(counts["not_shown_by_limit"], 3)
 
+    def test_skipped_meeting_is_not_shown_again(self):
+        skips = self.root / "skipped.json"
+        trial.dump(skips, {"version": 1, "skipped": {trial.SAMPLE_ID: {"skipped_at": NOW}}})
+        r = self.run_sample(skips_path=skips)
+        self.assertEqual((r["scan"]["skipped"], r["scan"]["shown"]), (1, 0))
+        self.assertEqual(r["meetings"], [])
+
+    def test_broken_skip_record_is_failure_not_empty(self):
+        skips = self.root / "skipped.json"
+        skips.write_text("{")
+        r = self.run_sample(skips_path=skips)
+        self.assertEqual(r["status"], "failed")
+        self.assertEqual(r["steps"][-1]["node"], "n03")
+        self.assertEqual(r["meetings"], [])
+
+    def test_place_proposal_by_terms(self):
+        r = self.run_sample()
+        self.assertEqual(r["places_config"], "present")
+        self.assertEqual(r["meetings"][0]["place"], {"status": "proposed", "reason": "terms", "key": "sample-loan"})
+        notion = next((self.root / "out").glob("*_notion.dryrun.json"))
+        place = json.loads(notion.read_text())["place"]
+        self.assertEqual(place["choices"][-1]["key"], "inbox")
+        md = next((self.root / "out").glob("*_approval.md")).read_text()
+        self.assertIn("案: 架空の置き場（融資）", md)
+
+    def test_place_falls_back_to_inbox_and_broken_list_gives_no_proposal(self):
+        inbox = {"key": "inbox", "title": "_Inbox", "page_id": "x"}
+        places = [{"key": "a", "page_id": "1", "terms": ["融資"]}, {"key": "b", "page_id": "2", "terms": ["融資"]}]
+        self.assertEqual(trial.propose_place("融資", places, "present", inbox)["reason"], "tie")
+        self.assertEqual(trial.propose_place("修繕", places, "present", inbox)["proposal"]["key"], "inbox")
+        self.assertEqual(trial.propose_place("融資", [], "missing", inbox)["reason"], "places_config_missing")
+        broken = trial.propose_place("融資", [], "broken", inbox)
+        self.assertEqual((broken["status"], broken["proposal"]), ("unconfirmed", None))
+        bad = self.root / "places.json"
+        bad.write_text('{"places": [{"key": "a"}]}')
+        self.assertEqual(trial.load_places(bad), ([], "broken"))
+        r = self.run_sample(places_path=bad)
+        self.assertEqual(r["meetings"][0]["place"]["status"], "unconfirmed")
+
+    def test_cli_skip_by_number_then_unskip(self):
+        sd = self.root / "s"
+        trial.dump(sd / "latest.json", {"run_id": "r1", "meetings": [
+            {"meeting_id": "m1", "title": "架空1"}, {"meeting_id": "m2", "title": "架空2"}]})
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(trial.main(["skip", "2", "--state-dir", str(sd), "--now", NOW]), 0)
+            self.assertEqual(trial.main(["skip", "--id", "m2", "--state-dir", str(sd)]), 0)  # 二重に足さない
+            self.assertEqual(trial.main(["skip", "3", "--state-dir", str(sd)]), 2)
+        f = sd / trial.SKIP_FILE
+        self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
+        rec = json.loads(f.read_text())["skipped"]
+        self.assertEqual(list(rec), ["m2"])
+        self.assertEqual((rec["m2"]["run_id"], rec["m2"]["title"]), ("r1", "架空2"))
+        self.assertNotIn("reason", rec["m2"])  # 理由は本人が言った時だけ
+        with redirect_stdout(out):
+            self.assertEqual(trial.main(["unskip", "--id", "m2", "--state-dir", str(sd)]), 0)
+            self.assertEqual(trial.main(["unskip", "--id", "m9", "--state-dir", str(sd)]), 2)
+        self.assertEqual(json.loads(f.read_text())["skipped"], {})
+
     def test_cli_sample_and_status(self):
         out = io.StringIO()
         with redirect_stdout(out):
             self.assertEqual(trial.main(["trial", "--sample", "--now", NOW, "--state-dir", str(self.root / "s")]), 0)
             self.assertEqual(trial.main(["status", "--state-dir", str(self.root / "s")]), 0)
         self.assertIn("承認待ち 1 件", out.getvalue())
+        self.assertEqual(stat.S_IMODE((self.root / "s" / "runs").stat().st_mode), 0o700)
 
 
 if __name__ == "__main__":
