@@ -278,7 +278,7 @@ export default function DealInquiryTier2BatchClient() {
                 className="meta"
                 style={{
                   marginTop: 12,
-                  color: msg.includes("キューに") ? "#047857" : "#b91c1c",
+                  color: msg.includes("キューに") ? "var(--ok)" : "var(--high)",
                   whiteSpace: "pre-wrap",
                 }}
               >

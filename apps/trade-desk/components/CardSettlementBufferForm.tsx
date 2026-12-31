@@ -177,7 +177,7 @@ export default function CardSettlementBufferForm({
           marginTop: 10,
           padding: 10,
           borderRadius: 8,
-          background: "var(--card-soft, #f6f6f4)",
+          background: "var(--card-soft)",
         }}
       >
         <div>
@@ -228,11 +228,11 @@ export default function CardSettlementBufferForm({
           marginTop: 14,
           padding: 12,
           borderRadius: 8,
-          background: "var(--card-soft, #f6f6f4)",
-          border: "1px solid var(--border, #e5e5e0)",
+          background: "var(--card-soft)",
+          border: "1px solid var(--border)",
         }}
       >
-        <strong style={{ fontSize: 14, color: "var(--fg, #111)" }}>
+        <strong style={{ fontSize: 14, color: "var(--fg)" }}>
           Phase1 手動実行チェック（iPhone向け）
         </strong>
         <p style={{ marginTop: 6 }}>

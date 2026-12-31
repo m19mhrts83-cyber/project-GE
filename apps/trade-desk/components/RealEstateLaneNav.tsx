@@ -101,7 +101,7 @@ export default function RealEstateLaneNav({ active }: { active: ReLaneId }) {
           <a
             key={l.id}
             href={l.href}
-            className={on ? "btn" : undefined}
+            className={on ? "btn lane-on" : undefined}
             title={`記号 ${l.short}`}
             aria-current={on ? "page" : undefined}
             style={
@@ -109,7 +109,7 @@ export default function RealEstateLaneNav({ active }: { active: ReLaneId }) {
                 ? undefined
                 : {
                     padding: "4px 10px",
-                    border: "1px solid var(--border, #ccc)",
+                    border: "1px solid var(--border)",
                     borderRadius: 6,
                     textDecoration: "none",
                     fontSize: 13,
@@ -128,7 +128,7 @@ export default function RealEstateLaneNav({ active }: { active: ReLaneId }) {
         style={{
           marginLeft: 4,
           padding: "4px 10px",
-          border: "1px solid var(--border, #ccc)",
+          border: "1px solid var(--border)",
           borderRadius: 6,
           textDecoration: "none",
           fontSize: 13,

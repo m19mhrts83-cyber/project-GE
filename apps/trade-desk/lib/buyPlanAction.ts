@@ -23,11 +23,11 @@ const KIND_STYLE: Record<
   BuyPlanActionKind,
   { bg: string; fg: string; fallback: string }
 > = {
-  purchase: { bg: "#e8f5e9", fg: "#1b5e20", fallback: "購入" },
-  sale: { bg: "#fff3e0", fg: "#e65100", fallback: "売却" },
-  finance: { bg: "#e3f2fd", fg: "#0d47a1", fallback: "調達" },
-  refinance: { bg: "#f3e5f5", fg: "#6a1b9a", fallback: "借換" },
-  other: { bg: "#f5f5f5", fg: "#424242", fallback: "その他" },
+  purchase: { bg: "var(--ok-soft)", fg: "var(--ok)", fallback: "購入" },
+  sale: { bg: "var(--warn-soft)", fg: "var(--med)", fallback: "売却" },
+  finance: { bg: "var(--info-soft)", fg: "var(--info)", fallback: "調達" },
+  refinance: { bg: "var(--plum-soft)", fg: "var(--plum)", fallback: "借換" },
+  other: { bg: "var(--card-soft)", fg: "var(--muted)", fallback: "その他" },
 };
 
 /** 生 action を正規化して種別を返す */

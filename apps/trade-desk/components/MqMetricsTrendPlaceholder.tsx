@@ -11,7 +11,7 @@ export default function MqMetricsTrendPlaceholder() {
         次に、PQ / VQ / F / G / m/p を年で横並びにして「年々良くなっているか」を見られる表を置きます。
         いまは自己資本グラフを先に使ってください。
       </p>
-      <table className="mq-table" style={{ marginTop: 10, opacity: 0.55 }}>
+      <table className="mq-table" style={{ marginTop: 10, color: "var(--muted)" }}>
         <thead>
           <tr>
             <th>指標</th>

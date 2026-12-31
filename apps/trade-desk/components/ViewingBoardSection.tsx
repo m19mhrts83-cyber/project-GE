@@ -43,7 +43,7 @@ export default function ViewingBoardSection({ deals }: { deals: BoardDeal[] }) {
     <div
       className="card"
       id="viewing-board"
-      style={{ marginBottom: 16, borderColor: "#38bdf8", background: "#f0f9ff" }}
+      style={{ marginBottom: 16, borderColor: "var(--info-line)", background: "var(--info-soft)" }}
     >
       <header>
         <span className="lvl">内見</span>
@@ -59,7 +59,7 @@ export default function ViewingBoardSection({ deals }: { deals: BoardDeal[] }) {
           fontSize: 12,
           fontWeight: 600,
           marginBottom: 8,
-          color: pace.candidatesShort || pace.monthShort ? "#92400e" : "#166534",
+          color: pace.candidatesShort || pace.monthShort ? "var(--med)" : "var(--ok)",
         }}
       >
         ペース: 机上GOの内見候補 {pace.goCandidates}/{VIEWING_PACE.candidates}件 · 今月の内見{" "}
@@ -86,8 +86,8 @@ export default function ViewingBoardSection({ deals }: { deals: BoardDeal[] }) {
                 gap: 8,
                 alignItems: "center",
                 justifyContent: "space-between",
-                background: "#fff",
-                border: `1px solid ${next.urgent ? "#f59e0b" : "#bae6fd"}`,
+                background: "var(--card)",
+                border: `1px solid ${next.urgent ? "var(--warn-line)" : "var(--info-line)"}`,
                 borderRadius: 6,
                 padding: "8px 10px",
               }}
@@ -122,14 +122,14 @@ export default function ViewingBoardSection({ deals }: { deals: BoardDeal[] }) {
                   {d.price_man != null ? ` · ${d.price_man}万円` : ""}
                   {gate.lineMan != null ? ` · 指値ライン ${gate.lineMan}万円` : ""}
                   {gate.verdict === "go" ? (
-                    <span style={{ marginLeft: 6, color: "#166534", fontWeight: 600 }}>机上GO</span>
+                    <span style={{ marginLeft: 6, color: "var(--ok)", fontWeight: 600 }}>机上GO</span>
                   ) : null}
                 </div>
                 <div
                   style={{
                     fontSize: 12,
                     marginTop: 2,
-                    color: next.urgent ? "#92400e" : "#0369a1",
+                    color: next.urgent ? "var(--med)" : "var(--info)",
                     fontWeight: 600,
                   }}
                 >

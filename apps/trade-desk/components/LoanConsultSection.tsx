@@ -19,7 +19,7 @@ type Form = Record<string, string>;
 const input: React.CSSProperties = {
   fontSize: 13,
   padding: "4px 6px",
-  border: "1px solid #cbd5e1",
+  border: "1px solid var(--line)",
   borderRadius: 4,
   width: "100%",
   boxSizing: "border-box",
@@ -210,10 +210,10 @@ export default function LoanConsultSection({ dealId, loanId }: Props) {
   const today = todayJst();
 
   return (
-    <div style={{ marginTop: 12, borderTop: "1px solid #86efac", paddingTop: 8, fontSize: 12 }}>
+    <div style={{ marginTop: 12, borderTop: "1px solid var(--ok-line)", paddingTop: 8, fontSize: 12 }}>
       <div style={{ fontWeight: 600 }}>融資の打診・調整（記録のみ。送信はしない）</div>
       {loadError ? (
-        <div style={{ color: "#b91c1c", marginTop: 4 }}>
+        <div style={{ color: "var(--high)", marginTop: 4 }}>
           打診の記録を読み込めません（記録なしとは限りません）: {loadError}{" "}
           <button type="button" className="btn" style={smallBtn} onClick={() => void load()}>
             再読込
@@ -240,7 +240,7 @@ export default function LoanConsultSection({ dealId, loanId }: Props) {
                 const overdue = isNextActionOverdue(c, today);
                 const cell: React.CSSProperties = {
                   padding: "4px",
-                  borderTop: "1px solid #d1fae5",
+                  borderTop: "1px solid var(--ok-line)",
                   verticalAlign: "top",
                 };
                 return (
@@ -259,7 +259,7 @@ export default function LoanConsultSection({ dealId, loanId }: Props) {
                       style={{
                         ...cell,
                         ...(overdue
-                          ? { background: "#fee2e2", color: "#991b1b", fontWeight: 700 }
+                          ? { background: "var(--bad-soft)", color: "var(--high)", fontWeight: 700 }
                           : {}),
                       }}
                     >

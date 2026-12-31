@@ -498,7 +498,7 @@ export default async function BuyPlanPage() {
                       key={`${row.label}-${row.year}`}
                       style={
                         row.reachedGoal
-                          ? { background: "rgba(46, 125, 50, 0.08)" }
+                          ? { background: "color-mix(in srgb, var(--ok) 8%, transparent)" }
                           : undefined
                       }
                     >
@@ -528,7 +528,7 @@ export default async function BuyPlanPage() {
                         <div
                           style={{
                             height: 8,
-                            background: "var(--border, #e0e0e0)",
+                            background: "var(--border)",
                             borderRadius: 4,
                             overflow: "hidden",
                           }}
@@ -539,8 +539,8 @@ export default async function BuyPlanPage() {
                               width: `${pct}%`,
                               height: "100%",
                               background: row.reachedGoal
-                                ? "#2e7d32"
-                                : "#1565c0",
+                                ? "var(--accent)"
+                                : "var(--chart-3)",
                             }}
                           />
                         </div>
@@ -618,20 +618,20 @@ export default async function BuyPlanPage() {
               height: 10,
               borderRadius: 5,
               overflow: "hidden",
-              background: "var(--border, #e0e0e0)",
+              background: "var(--border)",
             }}
             title={`個人 ${personalBuyShare}% / 法人 ${corpBuyShare}%`}
           >
             <div
               style={{
                 width: `${personalBuyShare}%`,
-                background: "#1565c0",
+                background: "var(--chart-3)",
               }}
             />
             <div
               style={{
                 width: `${corpBuyShare}%`,
-                background: "#6a1b9a",
+                background: "var(--chart-4)",
               }}
             />
           </div>
