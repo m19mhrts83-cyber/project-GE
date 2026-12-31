@@ -13,6 +13,11 @@ API 銀行の連携は、同意の期限が切れると止まる。いつ同意�
   --mark-owner ID       松野さんが同意を更新したと伝えた時だけ記録する（--date YYYY-MM-DD。既定は今日）
   --set-mode ID MODE    次の更新を誰がするか（human／observe／armed_once／auto／stopped）。移り変わりは決めた順だけ
 
+ボットの同意（段6・jarvis_zaim_consent_renew.py から呼ばれる。CLI からは書けない）:
+  record_bot_consent  同意を押した時刻・run・設定のハッシュを残す（同意日は動かさない）
+  record_bot_stop     止まった時に renew_mode を stopped にし、理由の語を残す
+  --update（observe） 注意文が消えて最終更新が進んだのを見た時に、はじめて granted_by=bot。armed_once はその時だけ auto に上がる
+
 台帳の場所: .jarvis_state/zaim_consent_ledger.private.json（環境変数 JARVIS_ZAIM_CONSENT_LEDGER で差し替え）。
 初期値（seed）: .jarvis_state/zaim_consent_seed.private.json（JARVIS_ZAIM_CONSENT_SEED）。どちらも公開リポに入れない。
 口座は名簿（config/zaim_bank_sync_watch.yaml）の id で持ち、口座名・番号・金額・人名は台帳にもログにも書かない。
@@ -53,6 +58,7 @@ ESTIMATE_DAYS = 90        # 日数が分からない時の仮の期限（D8）
 NOTICE_DAYS = 14          # 手動の銀行は期限のこの日数前に Todoist で知らせる
 TODO_LEAD_DAYS = 7        # Todoist の期日は期限のこの日数前（過ぎていれば今日）
 ROLLING_WARN_DAYS = 2     # 延長型は残りがこの日数以下になったら朝の行に出す
+BOT_CONFIRM_HOURS = 24    # ボットが同意してから、この時間内に更新が通った時だけ「ボットが更新した」と数える
 HISTORY_KEEP = 40
 REPORTED_KEEP = 60
 
@@ -349,14 +355,29 @@ def _is_break(row: Dict[str, Any]) -> bool:
     )
 
 
+def _within(at: Optional[datetime], start: datetime, end: datetime) -> bool:
+    """at（ボットが同意した時刻）が start（止まりを見た時）〜end（復旧後の最終更新）の間で、end の直前か。
+
+    画面の最終更新は分までなので、終わりの側は秒を切り捨てて比べる。ボットが押してから BOT_CONFIRM_HOURS を
+    過ぎて通った更新は、ボットの成果と数えない（その間に人が直したかもしれない。推測で bot にしない）。
+    """
+    if not at or at < start or at.replace(second=0, microsecond=0) > end:
+        return False
+    return end - at <= timedelta(hours=BOT_CONFIRM_HOURS)
+
+
 def _bot_renewed_between(acts: Optional[List[Dict[str, Any]]], key: str, start: datetime, end: datetime) -> bool:
     for a in acts or []:
         if str(a.get("key")) != key or a.get("action") != "consent_renew" or not linklog.is_success(a):
             continue
-        at = _when(a.get("at"))
-        if at and start <= at <= end:
+        if _within(_when(a.get("at")), start, end):
             return True
     return False
+
+
+def _bot_pressed_between(e: Dict[str, Any], start: datetime, end: datetime) -> bool:
+    """台帳そのものに残した「ボットが同意を押した」時刻（record_bot_consent）が、止まり〜復旧の間にあるか。"""
+    return _within(_when(e.get("bot_consent_at")), start, end)
 
 
 def observe(
@@ -401,7 +422,7 @@ def observe(
                 life = (broken_at.astimezone(JST).date() - prev).days
                 if life > 0:
                     e["lifetimes"] = (e.get("lifetimes") or [])[-4:] + [life]
-            by_bot = _bot_renewed_between(acts, aid, broken_at, updated)
+            by_bot = _bot_renewed_between(acts, aid, broken_at, updated) or _bot_pressed_between(e, broken_at, updated)
             e.update({
                 "granted_at": _iso_day(updated.astimezone(JST).date()),
                 "granted_by": "bot" if by_bot else "unknown",
@@ -413,8 +434,61 @@ def observe(
             if e.get("rolling"):
                 e["last_ok_at"] = _stamp(updated)
             _hist(e, now, "recovered", by=e["granted_by"])
+            if by_bot:
+                # Z11: 「同意を押した」だけでは成功にしない。注意文が消えて最終更新が進んだ今、はじめて確かめ済みにする
+                e["bot_confirmed_at"] = _stamp(now)
+                e["confirmed_config"] = e.get("bot_consent_config")
+                if (e.get("renew_mode") or "human") == "armed_once":
+                    e["renew_mode"] = "auto"  # 1回だけ本番が確かめられた → 定時で自動
+                    _hist(e, now, "mode", frm="armed_once", to="auto")
+                    e["armed_used"] = None
             events.append({"id": aid, "event": "recovered", "by": e["granted_by"]})
     return events
+
+
+# ---------------------------------------------------------------- ボットの同意（段6・工程 Z10 から呼ぶ）
+
+
+def mark_armed_used(ledger: Dict[str, Any], aid: str, now: datetime, *, run_id: str = "") -> bool:
+    """「1回だけ本番」を使った印。押す前に付ける（付けたら、確かめが済むまで2度目は動かない）。"""
+    e = ledger["accounts"].get(aid)
+    if not isinstance(e, dict) or (e.get("renew_mode") or "human") != "armed_once" or e.get("armed_used"):
+        return False
+    e["armed_used"] = _stamp(now)
+    _hist(e, now, "armed_used", run_id=str(run_id)[:60] or None)
+    return True
+
+
+def record_bot_consent(
+    ledger: Dict[str, Any], aid: str, now: datetime, *, run_id: str = "", config_hash: str = "", result: str = "returned"
+) -> bool:
+    """ボットが同意ボタンを押したことを残す（値なし: 時刻・run・設定のハッシュ・結果の語だけ）。
+
+    ここでは同意日（granted_at）を動かさない。成功の判定は observe（Z11）で、注意文が消えて最終更新が進んだ時に
+    granted_by=bot にする。押した後の結果が分からない時（result=unknown）も「押した」事実は残す。
+    """
+    e = ledger["accounts"].get(aid)
+    if not isinstance(e, dict):
+        return False
+    res = result if result in ("returned", "unknown") else "unknown"
+    e.update({
+        "bot_consent_at": _stamp(now), "bot_consent_run": str(run_id)[:60],
+        "bot_consent_config": str(config_hash)[:32], "bot_consent_result": res, "bot_confirmed_at": None,
+    })
+    _hist(e, now, "bot_consent_pressed", result=res, run_id=str(run_id)[:60] or None)
+    return True
+
+
+def record_bot_stop(ledger: Dict[str, Any], aid: str, reason: str, now: datetime, *, run_id: str = "") -> bool:
+    """同意の更新が止まった: その口座の自動を止める（人が --set-mode で戻すまで動かない）。理由は短い語だけ。"""
+    e = ledger["accounts"].get(aid)
+    if not isinstance(e, dict):
+        return False
+    word = reason if re.match(r"^[a-z][a-z0-9_]{0,39}$", str(reason or "")) else "other"
+    cur = e.get("renew_mode") or "human"
+    e.update({"renew_mode": "stopped", "stopped_reason": word, "stopped_at": _stamp(now)})
+    _hist(e, now, "bot_stopped", reason=word, frm=cur, run_id=str(run_id)[:60] or None)
+    return True
 
 
 # ---------------------------------------------------------------- 本人が更新したと伝えた時
@@ -447,6 +521,8 @@ def set_mode(ledger: Dict[str, Any], aid: str, mode: str, now: datetime) -> Tupl
     if mode not in MODE_NEXT.get(cur, ()):
         return False, f"not_allowed:{cur}->{mode}"
     e["renew_mode"] = mode
+    if mode == "armed_once":
+        e["armed_used"] = None  # 人が改めて「1回だけ本番」にした時だけ、使った印を外す
     _hist(e, now, "mode", frm=cur, to=mode)
     return True, "ok"
 
@@ -714,6 +790,9 @@ def status_rows(ledger: Dict[str, Any], cfg: Dict[str, Any], now: datetime) -> L
             "rolling": x["rolling"], "renew_mode": x["renew_mode"], "granted_at": e.get("granted_at"),
             "granted_by": e.get("granted_by"), "broken": bool(e.get("broken_since")),
             "todoist": bool(e.get("todoist_task_id")),
+            # ボットが同意を押した時刻（確かめが済むまでは「押しただけ」）と、止まった時の理由の語
+            "bot_consent_at": e.get("bot_consent_at"), "bot_confirmed": bool(e.get("bot_confirmed_at")),
+            "stopped_reason": e.get("stopped_reason") if x["renew_mode"] == "stopped" else None,
         })
     return rows
 

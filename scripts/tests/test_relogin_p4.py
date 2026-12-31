@@ -125,8 +125,10 @@ class ConfigTest(_Tmp):
         sms = good_site(otp={"channel": "sms_messages", "sender_hint": "架空", "input_selector": "", "submit_text": ""})
         self.assertIn("otp.form", sites.validate_site(sms))
 
-    def test_ops_are_exactly_three(self) -> None:
-        self.assertEqual(sites.ALLOWED_OPS, ("login_check", "password_change", "logout"))
+    def test_ops_are_exactly_four(self) -> None:
+        # 2026-12-31 松野さんの答え（アイテム822）で「同意の更新（読み取りだけ）」が 1 つ増えた。これ以外は足さない
+        self.assertEqual(sites.ALLOWED_OPS, ("login_check", "password_change", "logout", "consent_renew"))
+        self.assertEqual(sites.validate_site(good_site(), op="transfer"), ["op_not_allowed:transfer"])
 
 
 class UrlGuardTest(_Tmp):

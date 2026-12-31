@@ -4,7 +4,8 @@
   python scripts/jarvis_relogin_site_run.py --site nomura_mochikabu --dry-run            # 設定と事前点検だけ（ブラウザを開かない）
   python scripts/jarvis_relogin_site_run.py --site nomura_mochikabu --live-once --yes   # dry-run が通った設定で 1 回だけ本番
 
-してよい操作は login_check（ログインの確認）／password_change（サイトが強制した時だけ）／logout の 3 つだけ。
+このスクリプトがするのは login_check（ログインの確認）／password_change（サイトが強制した時だけ）／logout の 3 つ。
+4 つ目の consent_renew（Zaim 連携の同意の更新・読み取りだけ）は jarvis_zaim_consent_renew.py にあり、ここからは動かない。
 守り（設計案 5 章）:
   - 設定が足りないサイトは動かさない（推測で補わない）。開いてよいホスト以外・振込/送金などのパスは遮断
   - パスワードが違うと言われたら即停止（打ち直さない）。ロック警告・見たことのない画面は押さずに停止（そのサイトの自動を止める）

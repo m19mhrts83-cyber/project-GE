@@ -7,8 +7,10 @@
 # 使う前に必ず: python scripts/jarvis_relogin_site_run.py --site <id> --dry-run
 # 本番は 1 サイトずつ「実画面を見て設定 → dry-run → 1 回だけ本番（--live-once --yes）」。設定が足りないサイトは動かない。
 #
-# してよい操作は 3 つだけ（ALLOWED_OPS）: login_check（ログインの確認）／password_change（強制された時だけ）／logout
+# してよい操作は 4 つだけ（ALLOWED_OPS）: login_check（ログインの確認）／password_change（強制された時だけ）／logout／
+#   consent_renew（Zaim 連携の同意の更新・読み取りだけ。2026-12-31 松野さんの答え・アイテム822。パスワードの写しを 1 件ずつ了承した銀行だけ）
 # 振込・送金・設定変更・取引は開かない（既定の禁止パターン＋サイトごとの forbidden_path_patterns。範囲外のアドレスへ出る前に遮断）。
+# 「連携を解除」「リセット」は押さない。
 #
 # 欄の意味:
 #   layer: L1 Zaim 本体 / L2 Zaim の中の金融機関連携 / L3 金融機関の公式サイト / L4 618 の取得器（後段）
@@ -18,6 +20,17 @@
 #   otp: 追加認証（channel: sms_messages|gmail_api|none・sender_hint・digits・入力欄とボタン）
 #   password_change.enabled: 既定 false。true でも、保存先に「今」のパスワードがあるサイトで、サイトが変更を強制した時だけ
 #   limits: daily_limit（既定 2）・password_retries（0 固定。打ち直さない）
+#
+# consent（同意の更新の設定。**ここには型の説明だけ。中身は全部、非公開の上書きに置く**。手順は scripts/jarvis_zaim_consent_renew.py）:
+#   account: 監視の名簿（config/zaim_bank_sync_watch.yaml）の口座 id
+#   fields: 同意ページに入れる番号の欄 [{name: 保管庫の欄名, selector: 入力欄}]（パスワードは login.password_selector。fields に入れない）
+#   login_marker / consent_marker: ログインの画面・同意の画面と判定する表示の文。どちらでもない画面は押さずに止まる
+#   scope_selector: 権限の項目の要素 / scope_allowlist: 読み取りの許可リスト（項目の文。全部ここに入っている時だけ同意する）
+#   forbidden_scope_words: 権限の欄にあったら押さない語を足す（既定の 振込・送金・振替・出金・支払・登録の変更 などは外せない）
+#   terms_selector: 指紋を取る範囲 / terms_fingerprint: 確かめ済みの文の指紋（空白を除いた sha256。違えば押さない）
+#   agree_selector: 同意ボタン（見えている物がちょうど 1 つの時だけ・1 回だけ押す）
+#   許可リスト・指紋・同意ボタンは「見るだけ」の回の記録を本人が読んで了承してから入れる。入れるまで同意は押せない。
+#   使う前に: python scripts/jarvis_zaim_consent_renew.py --dry-run（何も開かない。本番の引数は無い）
 sites:
   - id: nomura_mochikabu
     label: "野村持株会"

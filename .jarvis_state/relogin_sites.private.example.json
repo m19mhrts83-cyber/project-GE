@@ -15,6 +15,27 @@
       },
       "otp": {"channel": "sms_messages", "sender_hint": "（具体的な送信元名）", "digits": 6, "input_selector": "#otp", "submit_text": "認証する"},
       "password_change": {"enabled": false, "current_selector": "#cur", "new_selector": "#new", "confirm_selector": "#cfm", "submit_selector": "#chg", "success_text": ["（画面に出る文）"]}
+    },
+    "example_bank_consent": {
+      "_note": "同意の更新（consent_renew・読み取りだけ）の見本。許可リスト・指紋・同意ボタンは『見るだけ』の回の記録を本人が読んで了承してから入れる",
+      "label": "（一般的な呼び名）",
+      "layer": "L3",
+      "allowed_hosts": ["consent.example.invalid"],
+      "login": {"password_selector": "#pass", "submit_selector": "#next"},
+      "markers": {"wrong_password": ["（画面に出る文）"], "locked": ["（画面に出る文）"]},
+      "otp": {"channel": "none"},
+      "consent": {
+        "account": "（名簿の口座 id）",
+        "fields": [{"name": "store_no", "selector": "#store"}, {"name": "account_no", "selector": "#account"}],
+        "login_marker": ["（ログインの画面に出る文）"],
+        "consent_marker": ["（同意の画面に出る文）"],
+        "scope_selector": "#scope li",
+        "scope_allowlist": ["（権限の項目の文。照会だけ）"],
+        "forbidden_scope_words": [],
+        "terms_selector": "#terms",
+        "terms_fingerprint": "（見るだけの回の記録にある64桁の指紋）",
+        "agree_selector": "#agree"
+      }
     }
   }
 }

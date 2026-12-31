@@ -35,7 +35,8 @@ REPO = Path(__file__).resolve().parents[1]
 ENV_PATH = "JARVIS_ZAIM_LINK_LOG"
 
 # 行動の種類。update_press=連携データの更新を押した／question_code=追加の質問に確認コードを入れた／
-# relogin=再接続（jarvis_zaim_reconnect）／consent_renew=同意の更新（段6。今は無い）
+# relogin=再接続（jarvis_zaim_reconnect）／consent_renew=同意の更新（段6・jarvis_zaim_consent_renew。
+#   結果は renewed＝同意を押して戻った／observed＝見るだけ／止まった理由の語。銀行ごとに有効にするまで記録は出ない）
 ACTIONS = ("update_press", "question_code", "relogin", "consent_renew")
 # 何が起こしたか。keepalive=先回り（段2）／stale=止まった口座の更新／manual_only=自動取得非対応の口座／
 # question=確認コードの許可リストの口座／request=人の依頼／expiry=期限（段3）
