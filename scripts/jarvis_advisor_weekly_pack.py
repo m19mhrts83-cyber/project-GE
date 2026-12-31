@@ -297,13 +297,13 @@ def journal_text(start: date, end: date) -> str:
     chunks: list[str] = []
     d = start
     while d <= end:
-        for candidate in (
-            JOURNAL_ROOT / f"{d.isoformat()}.md",
-            JOURNAL_ROOT / f"{d.strftime('%Y-%m')}" / f"{d.isoformat()}.md",
-        ):
-            if candidate.is_file():
-                chunks.append(candidate.read_text(encoding="utf-8", errors="replace")[:4000])
-                break
+        # 同じ日の2つ目以降（_2〜_9）も読む
+        for suffix in ("", *(f"_{n}" for n in range(2, 10))):
+            name = f"{d.isoformat()}{suffix}.md"
+            for candidate in (JOURNAL_ROOT / name, JOURNAL_ROOT / d.strftime("%Y-%m") / name):
+                if candidate.is_file():
+                    chunks.append(candidate.read_text(encoding="utf-8", errors="replace")[:4000])
+                    break
         d += timedelta(days=1)
     return "\n".join(chunks).lower()
 
