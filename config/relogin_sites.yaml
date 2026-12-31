@@ -26,7 +26,7 @@
 #   fields: 同意ページに入れる番号の欄 [{name: 保管庫の欄名, selector: 入力欄}]（パスワードは login.password_selector。fields に入れない）
 #   login_marker / consent_marker: ログインの画面・同意の画面と判定する表示の文。どちらでもない画面は押さずに止まる
 #   scope_selector: 権限の項目の要素 / scope_allowlist: 読み取りの許可リスト（項目の文。全部ここに入っている時だけ同意する）
-#   forbidden_scope_words: 権限の欄にあったら押さない語を足す（既定の 振込・送金・振替・出金・支払・登録の変更 などは外せない）
+#   forbidden_scope_words: 権限の欄にあったら押さない語を足す（既定の 振込・送金・振替・出金・支払・登録の変更・購入・売却・売買・注文・申込 などは外せない）
 #   terms_selector: 指紋を取る範囲 / terms_fingerprint: 確かめ済みの文の指紋（空白を除いた sha256。違えば押さない）
 #   agree_selector: 同意ボタン（見えている物がちょうど 1 つの時だけ・1 回だけ押す）
 #   許可リスト・指紋・同意ボタンは「見るだけ」の回の記録を本人が読んで了承してから入れる。入れるまで同意は押せない。
