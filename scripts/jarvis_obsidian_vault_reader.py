@@ -14,7 +14,9 @@ ALLOWLIST = (
     PurePosixPath("04_Permanent Note"),
 )
 MAX_FILE_BYTES = 2 * 1024 * 1024
-MAX_EXCERPT_CHARS = 3200
+MAX_EXCERPT_CHARS = 8000
+DAILY_RAW = "生ログ"
+DAILY_TACTICAL = "戦術レビュー"
 MAX_SNIPPET_CHARS = 900
 MAX_FILES_SCANNED = 12000
 MAX_BYTES_SCANNED = 64 * 1024 * 1024
@@ -202,44 +204,86 @@ def search_notes(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _daily_review_section(text: str, heading: str) -> str | None:
+    """Return a section of a note written by jarvis_obsidian_review_inbox.py.
+
+    The submitted bodies often contain their own "#"/"##" lines, so "read until the next
+    heading of the same level" would stop right after the section title. The two titles the
+    writer adds are the real boundaries.
+    """
+    if heading not in (DAILY_RAW, DAILY_TACTICAL):
+        return None
+    if not re.match(r"---\n(?:(?!---\n).*\n)*?type:\s*[\"']?daily_review[\"']?\s*\n", text):
+        return None
+    raw_mark, tactical_mark = f"\n## {DAILY_RAW}\n", f"\n## {DAILY_TACTICAL}\n"
+    raw_at = text.find(raw_mark)
+    tactical_at = text.find(tactical_mark, raw_at + len(raw_mark) - 1) if raw_at >= 0 else -1
+    if raw_at < 0 or tactical_at < 0:
+        return None
+    if heading == DAILY_RAW:
+        return text[raw_at + 1:tactical_at].strip()
+    return text[tactical_at + 1:].strip()
+
+
+def _heading_section(lines: list[str], heading: str) -> tuple[str, str]:
+    start = None
+    start_level = 7
+    chosen = heading
+    for index, line in enumerate(lines):
+        match = re.match(r"^(#{1,6})\s+(.+?)\s*#*\s*$", line)
+        if match and match.group(2).strip().casefold() == heading.casefold():
+            start = index
+            start_level = len(match.group(1))
+            chosen = match.group(2).strip()
+            break
+    if start is None:
+        raise VaultReadError("heading_not_found")
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        match = re.match(r"^(#{1,6})\s+", lines[index])
+        if match and len(match.group(1)) <= start_level:
+            end = index
+            break
+    return "\n".join(lines[start:end]).strip(), chosen
+
+
 def read_excerpt(payload: dict[str, Any]) -> dict[str, Any]:
+    """Return a note or one section. Long text is paged: truncated / total_chars / next_offset."""
     path, relative = _resolve_note(str(payload.get("source_path") or ""))
+    offset = payload.get("offset") or 0
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        raise VaultReadError("invalid_offset")
     content = _read_text(path)
-    lines = content.splitlines()
     requested_heading = str(payload.get("heading") or "").strip().lstrip("#").strip()
-    chosen_heading = None
     if requested_heading:
-        start = None
-        start_level = 7
-        for index, line in enumerate(lines):
-            match = re.match(r"^(#{1,6})\s+(.+?)\s*#*\s*$", line)
-            if match and match.group(2).strip().casefold() == requested_heading.casefold():
-                start = index
-                start_level = len(match.group(1))
-                chosen_heading = match.group(2).strip()
-                break
-        if start is None:
-            raise VaultReadError("heading_not_found")
-        end = len(lines)
-        for index in range(start + 1, len(lines)):
-            match = re.match(r"^(#{1,6})\s+", lines[index])
-            if match and len(match.group(1)) <= start_level:
-                end = index
-                break
-        text = "\n".join(lines[start:end]).strip()
+        section = _daily_review_section(content, requested_heading)
+        if section is not None:
+            text, chosen_heading = section, requested_heading
+        else:
+            text, chosen_heading = _heading_section(content.splitlines(), requested_heading)
     else:
         text = content.strip()
-        first_heading = next((re.match(r"^#{1,6}\s+(.+?)\s*#*\s*$", line) for line in lines if line.startswith("#")), None)
+        first_heading = re.search(r"(?m)^#{1,6}\s+(.+?)\s*#*\s*$", text)
         chosen_heading = first_heading.group(1).strip() if first_heading else None
-    if len(text) > MAX_EXCERPT_CHARS:
-        text = text[:MAX_EXCERPT_CHARS].rstrip() + "\n…（抜粋上限）"
-    return {
+    total = len(text)
+    if offset and offset >= total:
+        raise VaultReadError("offset_out_of_range")
+    end = min(total, offset + MAX_EXCERPT_CHARS)
+    truncated = end < total
+    result = {
         "source_path": relative,
         "date": _note_date(path, content),
         "heading": chosen_heading,
         "retrieved_at": datetime.now(timezone.utc).isoformat(),
-        "excerpt": text,
+        "excerpt": text[offset:end],
+        "offset": offset,
+        "total_chars": total,
+        "truncated": truncated,
+        "next_offset": end if truncated else None,
     }
+    if truncated:
+        result["notice"] = f"続きがあります（全{total}字のうち{end}字まで）。offset={end} で続きを取得できます。"
+    return result
 
 
 def process_request(item: dict[str, Any]) -> dict[str, Any]:
