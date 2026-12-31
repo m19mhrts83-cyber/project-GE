@@ -1,0 +1,23 @@
+name: dx shared folder tests
+on:
+  pull_request:
+    paths:
+      - config/dx_shared_folder_names.txt
+      - dx_kyouyuu/03_outputs/ai_news_save/*.py
+      - sync_to_git.sh
+      - tests/test_dx_shared_folder.py
+      - .github/workflows/dx-shared-folder-test.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update -q && sudo apt-get install -yq zsh rsync
+      - run: python -m pip install pytest==8.3.4
+      - run: python -m pytest tests/test_dx_shared_folder.py -v

@@ -52,14 +52,12 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
+from dx_shared_folder import find_in_shared_folder
+
 # 設定
 SCRIPT_DIR = Path(__file__).resolve().parent
-# 個人のマイドライブに同名の古いフォルダがあるため、共有ドライブの中だけを探す
-_DRIVE_REL = "共有ドライブ/東海DX互助会 メンバー共有/DX互助会_共有フォルダ/05_knowledge/いけともAIニュース"
-DEFAULT_SAVE_PATH = next(
-    iter(sorted((Path.home() / "Library/CloudStorage").glob(f"GoogleDrive-*/{_DRIVE_REL}"))),
-    Path.home() / "Library/CloudStorage" / _DRIVE_REL,  # Drive 未接続時（存在しない）
-)
+# フォルダーの名前は config/dx_shared_folder_names.txt（新旧どちらの名前でも見つかる）
+DEFAULT_SAVE_PATH = find_in_shared_folder("05_knowledge/いけともAIニュース")
 # credentials は 215 フォルダの gmail_to_yoritoori と共通
 DEFAULT_CREDENTIALS_DIR = Path(
     "/Users/matsunomasaharu2/Library/CloudStorage/OneDrive-個人用/215_神・大家さん倶楽部/C1_cursor/1b_Cursorマニュアル"
