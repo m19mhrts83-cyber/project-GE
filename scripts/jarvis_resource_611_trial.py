@@ -18,7 +18,7 @@
   読めない時は「基準なし」とは扱わず「未確認」と出し、頻度の案は全員据置にする。
 レビュー結果の記録の形（surface=agent_review・新しい行が優先。今回だけ＝7日で切れる）:
   python3 scripts/jarvis_owner_decision_log.py add --surface agent_review --employee 314 \
-    --subject "頻度のレビュー" --final-text 動きすぎ      # 動きすぎ|足りない|意図OK。次回も使うなら --scope standing
+    --subject "頻度のレビュー" --scope once --final-text 動きすぎ      # 動きすぎ|足りない|意図OK。次回も使うなら --scope standing
 記録: ~/.jarvis_state/611/（runs/<run_id>.json・.md・.slack.txt・.sync_meta.json・daily_log.jsonl・latest.json）。
 停止: JARVIS_RESOURCE_611_DISABLE=1
 既にある実装（この試運転は呼ばない・変えない）:

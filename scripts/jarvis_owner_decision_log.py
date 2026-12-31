@@ -244,10 +244,30 @@ def _scope(raw: str | None) -> str | None:
     return None
 
 
+def valid_until_iso(raw: str) -> str:
+    """期限。日付だけなら、その日の終わり（日本時間）まで。読めない形は ValueError。
+
+    日付だけを残すと、読む側によって「その日の始まり」と「その日の終わり」に分かれるので、時刻まで書く。
+    """
+    s = (raw or "").strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        d = date.fromisoformat(s)
+        return datetime(d.year, d.month, d.day, 23, 59, 59, tzinfo=JST).isoformat()
+    m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(:\d{2})?(Z|[+-]\d{2}:\d{2})", s)
+    if not m:
+        raise ValueError(f"期限が読めない（YYYY-MM-DD か、時差つきの ISO 時刻）: {s}")
+    tz = "+00:00" if m.group(4) == "Z" else m.group(4)
+    return datetime.fromisoformat(f"{m.group(1)}T{m.group(2)}{m.group(3) or ':00'}{tz}").isoformat()
+
+
 def cli_row(args: argparse.Namespace, *, now: float | None = None) -> dict[str, Any]:
     payload: dict[str, Any] = {"entry": "cli"}
     if args.scope:
         payload["scope"] = SCOPE_ALIASES.get(args.scope, args.scope)
+    if getattr(args, "valid_until", None):
+        payload["valid_until"] = valid_until_iso(args.valid_until)
+    if _blank(getattr(args, "condition", None)):
+        payload["condition"] = args.condition.strip()[:500]
     if args.origin:
         payload["origin"] = args.origin[:300]
     idem = args.idem_key or None
@@ -262,6 +282,75 @@ def cli_row(args: argparse.Namespace, *, now: float | None = None) -> dict[str, 
         ai_proposal=_blank(args.ai_proposal), final_text=args.final_text,
         payload=payload, idem_key=idem, decided_at=args.decided_at, now=now,
     )
+
+
+# ---------------------------------------------------------------------------
+# 取り消し（元の行は変えず、同じ件に action=revoke の行を足す）
+# ---------------------------------------------------------------------------
+
+_REVOKE_COLS = "id,decided_at,surface,action,target_type,target_id,subject,ai_proposal"
+
+
+class RevokeError(ValueError):
+    """取り消しの行を足せない。何も書いていない。"""
+
+
+def _when(iso: str | None) -> datetime:
+    """DB の時刻（小数秒の桁がまちまち）を読む。Python 3.9 でも通る形にそろえる。"""
+    s = str(iso or "").strip().replace(" ", "T").replace("Z", "+00:00")
+    m = re.fullmatch(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?([+-]\d{2})(?::?(\d{2}))?", s)
+    if not m:
+        raise RevokeError(f"時刻が読めない: {s}")
+    frac = (m.group(2) or "0")[:6].ljust(6, "0")
+    return datetime.fromisoformat(f"{m.group(1)}.{frac}{m.group(3)}:{m.group(4) or '00'}")
+
+
+def fetch_revoke_target(sb, decision_id: int) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """取り消す元の行と、同じ件（同じ対象・同じ題目）の行。読むだけ。"""
+    got = sb.table("owner_decisions").select(_REVOKE_COLS).eq("id", decision_id).limit(1).execute()
+    rows = getattr(got, "data", None) or []
+    if not rows:
+        raise RevokeError(f"ID {decision_id} の判断が無い")
+    o = rows[0]
+    if not (o.get("subject") or "").strip():
+        return o, []
+    same = (sb.table("owner_decisions").select(_REVOKE_COLS).eq("target_type", o["target_type"])
+            .eq("target_id", o["target_id"]).eq("subject", o["subject"])
+            .order("id", desc=True).limit(200).execute())
+    return o, getattr(same, "data", None) or []
+
+
+def revoke_row(args: argparse.Namespace, original: dict[str, Any], same_case: list[dict[str, Any]],
+               *, now: float | None = None) -> dict[str, Any]:
+    """取り消しの行。入口・対象・題目・問いは元の行から写す（手で打つと別の件になるため）。"""
+    oid = int(original["id"])
+    if original.get("action") in ("revoke", "undone", "rule_revert"):
+        raise RevokeError(f"ID {oid} は取り消しの行。取り消しの取り消しは、新しい判断として add で足す")
+    if original.get("action") == "rule_accept":
+        raise RevokeError(f"ID {oid} は採用済みの基準。取り消しは基準の画面から（rule_revert）")
+    at = _when(args.decided_at) if args.decided_at else datetime.fromtimestamp(now or time.time(), JST)
+    if at <= _when(original.get("decided_at")):
+        raise RevokeError("取り消しの時刻が、元の判断より前")
+    is_item = original.get("surface") == "orca_item"
+    newer = [r for r in same_case
+             if _when(r.get("decided_at")) > _when(original.get("decided_at"))
+             and r.get("action") not in ("revoke", "comment")
+             and (not is_item or (r.get("ai_proposal") or "") == (original.get("ai_proposal") or ""))]
+    if newer:
+        raise RevokeError(f"同じ件に新しい判断がある（ID {max(int(r['id']) for r in newer)}）。"
+                          "古い方は置き換え済みなので、取り消すなら新しい方の ID を渡す")
+    payload: dict[str, Any] = {"entry": "cli", "revokes": oid}
+    if args.origin:
+        payload["origin"] = args.origin[:300]
+    row = contract_row(
+        surface=original["surface"], action="revoke", source=args.source,
+        target_type=original["target_type"], target_id=original["target_id"],
+        employee=args.employee, note=_blank(args.reason), final_text=args.final_text,
+        payload=payload, idem_key=args.idem_key or f"revoke:{oid}", decided_at=args.decided_at, now=now,
+    )
+    # 同じ件と分かるよう、切り詰めずにそのまま写す
+    row["subject"], row["ai_proposal"] = original.get("subject"), original.get("ai_proposal")
+    return row
 
 
 # ボット memory の判断表（markdown のテーブル）を読む
@@ -415,13 +504,18 @@ def main(argv: list[str] | None = None) -> int:
     a = sub.add_parser("add", help="1件足す（同じターンで）")
     a.add_argument("--surface", default="orca_chat", help="orca_chat / orca_item / commute_voice / slack_feedback …")
     a.add_argument("--source", default="owner")
-    a.add_argument("--action", default="decide")
+    a.add_argument("--action", default="decide", help="ふつうは省く。取り消しは revoke（--revoke-id と一緒に）")
     a.add_argument("--employee", required=True, help="受けたボット名（例 001DX・AI教育_ジョナサン）")
-    a.add_argument("--subject", required=True, help="事項")
+    a.add_argument("--subject", default=None, help="事項（必須。取り消しの時は元の行から写すので要らない）")
     a.add_argument("--final-text", required=True, help="松野さんの言葉そのまま")
     a.add_argument("--ai-proposal", default=None, help="AI案（無ければ省く）")
     a.add_argument("--reason", default=None, help="本人が述べた理由だけ。無ければ省く（補作しない）")
-    a.add_argument("--scope", default=None, help="once（今回だけ） / standing（次回基準）")
+    a.add_argument("--scope", default=None, choices=("once", "standing"),
+                   help="once（今回だけ） / standing（次回基準）。必須。取り消しの時だけ要らない")
+    a.add_argument("--valid-until", default=None,
+                   help="期限。YYYY-MM-DD（その日の終わりまで・日本時間）か時差つき ISO 時刻。本人が言った時だけ")
+    a.add_argument("--condition", default=None, help="条件。本人が言った時だけ（補作しない）")
+    a.add_argument("--revoke-id", type=int, default=None, help="取り消す判断の ID（--action revoke と一緒に）")
     a.add_argument("--target-type", default="chat")
     a.add_argument("--target-id", default=None, help="アイテム番号など")
     a.add_argument("--origin", default=None, help="出どころ（チャット名など）")
@@ -438,10 +532,40 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--apply", action="store_true", help="実際に書く（無ければ dry-run）")
 
     args = ap.parse_args(argv)
+    revoking = args.cmd == "add" and args.action == "revoke"
+    if args.cmd == "add":
+        if revoking != (args.revoke_id is not None):
+            ap.error("取り消しは --action revoke と --revoke-id <判断の ID> を一緒に渡す")
+        if revoking and (args.valid_until or args.condition):
+            ap.error("取り消しの行に --valid-until・--condition は付けられない")
+        if not revoking and not _blank(args.subject):
+            ap.error("--subject（事項）が要る")
+        if not revoking and not args.scope:
+            ap.error("--scope が要る: once（今回だけ） か standing（次回も使う基準）。"
+                     "本人が次回もと言っていなければ once")
+        try:
+            if args.valid_until:
+                valid_until_iso(args.valid_until)
+        except ValueError as e:
+            ap.error(str(e))
     _load_env_file()
 
     if args.cmd == "add":
-        row = cli_row(args)
+        if revoking:
+            sb = supabase_client()
+            if sb is None:
+                print("owner_decisions: supabase env missing", file=sys.stderr)
+                return 2
+            try:
+                original, same = fetch_revoke_target(sb, args.revoke_id)
+                row = revoke_row(args, original, same)
+            except RevokeError as e:
+                print(f"owner_decisions: 取り消しを足していない: {e}", file=sys.stderr)
+                return 2
+            if not (original.get("subject") or "").strip():
+                print("注意: 元の行に題目が無い。読む側は payload.revokes の ID でだけ取り消しと分かる", file=sys.stderr)
+        else:
+            row = cli_row(args)
         if args.dry_run:
             print(json.dumps(row, ensure_ascii=False, indent=1))
             return 0
