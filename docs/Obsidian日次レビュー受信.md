@@ -195,3 +195,16 @@ ChatGPT の Site「Obsidian日次レビュー」（本人だけ）は**バージ
 - ①だけ、②だけでは入らない。公開の前に「ツールを更新」を押しても、道具は5つのままだった
 - 直しの確認で書く道具2つを呼ばない（本番の日記に入る）。読むだけの `get_review_status` を、保存済みの `review_id` で呼ぶ
 - 確かめた事: バージョン5で、新しいチャットから `get_review_status` を1回呼び、Dashboard の API と同じ1行が返った。`submit_daily_review` の後に自分から呼ぶかは、次に日記を確定した時に見る
+
+## 2026-12-31 同じ日のノートは両方残す・日付ノートは月フォルダへ（アイテム837・現行）
+
+松野さんの決定（12/31）。上の「異なる内容なら上書きせずエラー」「`--allow-second-note-date`」はこれに置き換わる（オプションは廃止）。
+
+- **書き先は1つ**: 日付ノートは `★Journal/YYYY-MM/YYYY-MM-DD.md`。iPhone・Mac のデイリーノートも日付の形を `YYYY-MM/YYYY-MM-DD` にする
+- **同じ日に別の中身がある時**は `YYYY-MM-DD_2.md`（_3 …）に並べる。上書き・結合はしない。同じ review_id のノートが保存後に書き換わっていた時だけは、写しを増やさずエラー（`different_note_exists`）
+- **iPhone が先の日**: worker は保存の前に、その日のノートだけ `ogd_pull` で Mac に取り込む。Drive を確かめられない時は保存を待つ（`drive_check_failed`・次の1分で再試行・2時間で #ops）。上げる時は `ogd_retag --create-only` で、Drive にある別の中身を上書きしない（`conflict`・終了コード 3）
+- **ChatGPT が先の日**: iPhone が Pull せずに同じ日のノートを作って Push すると、Drive のレビューは iPhone の中身に置き換わる（プラグインの動き）。Mac に残っているレビューは、次の `ogd_pull` が `_2` へよけてから取り込み、worker がそれを Drive へ上げる
+- 読む側: Quiet Edge とグルコンは同じ日の長い方を使う。家族週報・アドバイザー週次は `_2` を読まない
+- 週次の点検（314）が、月フォルダの外の日付ノートを数え、1件以上なら1行出す。寄せる道具は `scripts/jarvis_obsidian_journal_move.py`（控え → 移動表 → 照合 → 移す → 照合。Drive の古い写しは完全に消す。残すと `ogd_pull` が元の場所に作り直す）
+- 実行コピーの配置対象は **OGD pull** を足して6ファイル。pull が無いと保存を待ち続けるので、worker と一緒に置く
+- 順番: 実行コピーを新しくしてから、iPhone のデイリーノートの設定を変える（先に変えると、古い worker が iPhone のノートを Drive で上書きしうる）

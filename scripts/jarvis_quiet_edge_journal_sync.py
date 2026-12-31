@@ -25,7 +25,7 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[1]
 YAML_PATH = ROOT / "config" / "dashboard_lanes.yaml"
 ENV_PATH = ROOT / ".env.jarvis_private"
-DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.md$")
+DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:_[2-9])?\.md$")  # _2 = 同じ日の2つ目
 
 
 def load_env() -> None:
@@ -179,7 +179,7 @@ def main() -> int:
 
     since = date.today() - timedelta(days=max(1, args.days) - 1)
     rows: list[dict] = []
-    for f in sorted(jdir.rglob("????-??-??.md")):
+    for f in sorted(jdir.rglob("????-??-??*.md")):
         m = DATE_RE.match(f.name)
         if not m:
             continue

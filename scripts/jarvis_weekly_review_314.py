@@ -666,6 +666,14 @@ def cursor_fetch_flag(today: str, path: Path = AI_USAGE_COPY) -> str | None:
     return f"611 Cursor 使用量の自動取得が失敗（最後 {last}）。再ログインは{setting('OWNER_NAME') or 'オーナー'}さん"
 
 
+def stray_journal_flag(vault: Path | None = None) -> str | None:
+    """月フォルダの外（Vault の一番上・★Journal 直下）に日付ノートがあれば1行。数えるだけで動かさない。"""
+    import jarvis_obsidian_journal_move as journal
+
+    n = len(journal.stray_notes(journal.VAULT if vault is None else vault))
+    return f"日記: 月フォルダの外に日付ノート {n} 件（デイリーノートの設定を確認）" if n else None
+
+
 def stage_lines(today: str, path: Path = STAGE_LATEST) -> list[str]:
     """同じ日に作った AI社員の段階の提案（scripts/jarvis_agent_stage_review.py）"""
     try:
@@ -848,6 +856,14 @@ def main() -> int:
         print(f"{LOG}: cursor_fetch_flag FAIL: {exc}", file=sys.stderr)
         facts.setdefault("collection_errors", []).append("cursor_fetch_flag")
         facts["flags"].append("収集失敗: cursor_fetch_flag")
+    try:
+        sj = stray_journal_flag()
+        if sj:
+            facts["flags"].append(sj)
+    except Exception as exc:  # 数えられなくても 314 は止めない
+        print(f"{LOG}: stray_journal_flag FAIL: {exc}", file=sys.stderr)
+        facts.setdefault("collection_errors", []).append("stray_journal_flag")
+        facts["flags"].append("収集失敗: stray_journal_flag")
     for key in ("commits", "gha", "tests"):
         if facts[key].get("error"):
             facts["flags"].append(f"収集失敗: {key} — {facts[key]['error'][:80]}")

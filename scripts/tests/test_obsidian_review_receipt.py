@@ -38,6 +38,7 @@ class ReviewReceiptTest(unittest.TestCase):
 
         with patch.object(sys, "argv", ["inbox", *argv]), patch.object(inbox, "api_request", side_effect=api), \
              patch.object(inbox, "push_monthly_notes_to_ogd", return_value=True), \
+             patch.object(inbox, "pull_same_day_notes"), \
              patch.object(inbox, "notes_on_drive", side_effect=lambda paths: set(paths) & set(on_drive)):
             code = inbox.main()
         return code, posts
