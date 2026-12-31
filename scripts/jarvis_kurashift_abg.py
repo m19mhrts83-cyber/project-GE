@@ -17,6 +17,7 @@ from typing import Mapping
 MARK_COLUMN = "印"
 MARK_BUCKET = {"α": "alpha", "β": "beta", "γ": "gamma", "δ": "delta_re", "ε": "other"}
 _MARK_RE = re.compile(r"^([αβγδε])[.．]?\s*")
+_AI_CONSULT_INCOME_RE = re.compile(r"^19\.5(?!\d)|事業収入.*AIコンサル")
 
 
 def split_mark(category: str | None) -> tuple[str, str]:
@@ -30,12 +31,20 @@ def is_total_row(category: str | None) -> bool:
     return (category or "").strip().startswith("合計")
 
 
+def is_ai_consult_income(category: str | None) -> bool:
+    """AIコンサルの収入（Zaim「19.5 事業収入(AIコンサル)」）。19系でも不動産ではなく家計の収入。
+
+    画面側は apps/trade-desk/lib/aiConsultIncome.ts で、同じ規則にそろえる。支出の 21F は δ のまま。
+    """
+    return bool(_AI_CONSULT_INCOME_RE.search(split_mark(category)[1]))
+
+
 def guess_abg(name: str) -> str:
     """印の無い費目を名前から推測する。実際の Zaim の印（2022〜2026年）と同じ結果になる規則。"""
     c = (name or "").strip()
     if not c or is_total_row(c):
         return "other"
-    if c.startswith("0."):
+    if c.startswith("0.") or is_ai_consult_income(c):
         return "income"
     if c.startswith("19") or any(x in c for x in ("不動産", "賃貸", "不労所得")):
         return "delta_re"
@@ -61,7 +70,9 @@ def guess_abg(name: str) -> str:
 
 
 def classify_abg(category: str | None, mark: str | None = None) -> str:
-    """区分。mark（明細の印）→ 名前の先頭の印 → 名前からの推測、の順。"""
+    """区分。mark（明細の印）→ 名前の先頭の印 → 名前からの推測、の順。AIコンサルの収入だけは先に決める。"""
+    if is_ai_consult_income(category):
+        return "income"
     own, name = split_mark(category)
     return MARK_BUCKET.get((mark or "").strip()) or MARK_BUCKET.get(own) or guess_abg(name)
 

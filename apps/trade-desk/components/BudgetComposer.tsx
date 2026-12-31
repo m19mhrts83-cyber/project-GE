@@ -6,6 +6,7 @@ import {
   type BudgetLine,
   type BudgetSection,
 } from "@/lib/budgetCompose";
+import { AI_CONSULT_INCOME_LABEL } from "@/lib/aiConsultIncome";
 
 const MONTHS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
 
@@ -71,7 +72,7 @@ function SectionHint({
   if (section === "income") {
     return (
       <p className="meta" style={{ margin: "0 0 8px" }}>
-        給与・賞与・外国債の受取・車の売却・借換の入金など（参考）。予算月別の対象外です。
+        給与・賞与・{AI_CONSULT_INCOME_LABEL}・外国債の受取・車の売却・借換の入金など（参考）。予算月別の対象外です。
       </p>
     );
   }

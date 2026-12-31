@@ -1,5 +1,7 @@
 /** 予算編成シート用。月別計画 × 年次実績の突き合わせ。 */
 
+import { AI_CONSULT_INCOME_LABEL, isAiConsultIncome } from "./aiConsultIncome";
+
 export type BudgetRow = {
   plan_year: number;
   month: number;
@@ -60,6 +62,8 @@ export function sectionFor(categoryKey: string | null, category: string): Budget
   const blob = `${categoryKey || ""} ${category || ""}`;
   const n = normCat(blob);
   if (
+    isAiConsultIncome(categoryKey) ||
+    isAiConsultIncome(category) ||
     /^0\./.test(n) ||
     /給与|賞与|児童手当|税還付|臨時収入|キャッシュバック|返金/.test(blob)
   ) {
@@ -192,7 +196,7 @@ export function composeBudgetLines(
   for (const rows of rest.values()) {
     const cat = rows[0].category.trim();
     const line: BudgetLine = {
-      category: cat,
+      category: isAiConsultIncome(cat) ? AI_CONSULT_INCOME_LABEL : cat,
       categoryKey: cat,
       section: sectionFor(cat, cat),
       months: Array(12).fill(0),

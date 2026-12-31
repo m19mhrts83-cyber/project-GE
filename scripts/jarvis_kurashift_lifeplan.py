@@ -67,6 +67,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 from jarvis_kurashift_abg import (  # noqa: E402
     classify_abg,
+    is_ai_consult_income,
     is_total_row,
     split_mark,
     summary_marks,
@@ -250,6 +251,7 @@ def load_raw_zaim_abg(path: Path, year: int) -> dict[str, int]:
 
 def aggregate_abg(rows: list[dict[str, Any]]) -> dict[str, Any]:
     income_household = 0
+    income_ai_consult = 0
     income_delta = 0
     expense = {"alpha": 0, "beta": 0, "gamma": 0, "delta_re": 0, "other": 0}
     by_cat: list[dict[str, Any]] = []
@@ -259,6 +261,8 @@ def aggregate_abg(rows: list[dict[str, Any]]) -> dict[str, Any]:
         by_cat.append(r)
         if b == "income":
             income_household += int(r["income"])
+            if is_ai_consult_income(r["category"]):
+                income_ai_consult += int(r["income"])
             continue
         if b == "delta_re":
             income_delta += int(r["income"])
@@ -280,8 +284,11 @@ def aggregate_abg(rows: list[dict[str, Any]]) -> dict[str, Any]:
     re19_rows = [
         r
         for r in by_cat
-        if str(r["category"]).startswith("19")
-        or any(x in str(r["category"]) for x in ("不動産", "賃貸", "不労所得"))
+        if not is_ai_consult_income(r["category"])
+        and (
+            str(r["category"]).startswith("19")
+            or any(x in str(r["category"]) for x in ("不動産", "賃貸", "不労所得"))
+        )
     ]
     edu_rows = [
         r
@@ -301,6 +308,7 @@ def aggregate_abg(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
     return {
         "income_household_jpy": income_household,
+        "income_ai_consult_jpy": income_ai_consult,
         "income_delta_re_jpy": income_delta,
         "expense_alpha_jpy": expense["alpha"],
         "expense_beta_jpy": expense["beta"],

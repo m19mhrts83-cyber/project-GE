@@ -213,6 +213,7 @@ cd apps/trade-desk && npm run paper:scorecard   # ~/.jarvis_reports/paper_scorec
   - 実績: `kurashift_finance_sources` / `kurashift_finance_transactions` / `kurashift_finance_category_year`
   - 運用: 実績は年次確定後は据え置きで継ぎ足し／計画は翌年以降を毎年見直し（時点比較の正）
   - αβγδ の区分（2027-01-01）: Zaim の明細の印が正。`kurashift_finance_category_year.abg` に入れ、画面はそれを優先する。印が無い時だけ費目名から推測（`scripts/jarvis_kurashift_abg.py` と `apps/trade-desk/lib/abgClassify.ts` は同じ規則）
+  - AIコンサルの収入（2027-01-01）: Zaim の 19.5 は不動産ではなく家計の収入の1行。画面の行の名前は `apps/trade-desk/lib/aiConsultIncome.ts` の `AI_CONSULT_INCOME_LABEL` だけで決める。支出の 21F は δ のまま
   - 計画の年（2027-01-01）: 月別の値はその版の計画年だけ。過去の年は年計を12等分した値（`versions.metadata.annual_only_years` に年を残す）
 - **買い進め OS（2026-08-13）**: Excel 変遷＋千三つファネル＋CF50万 KPI
   - 取込: `scripts/jarvis_kurashift_buy_plan_ingest.py` / `jarvis_kurashift_ops_consult_ingest.py`
