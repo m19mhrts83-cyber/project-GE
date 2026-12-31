@@ -73,12 +73,14 @@ OTP_AUTO_CHANNELS = ("sms_messages", "gmail_api")
 FORBIDDEN_SCOPE_WORDS = (
     "振込", "振り込", "送金", "振替", "出金", "引出", "引き出", "支払", "払込", "決済", "資金移動",
     "登録の変更", "登録変更", "登録内容の変更", "解約",
+    "購入", "売却", "売買", "注文", "申込", "申し込み",
     "transfer", "remit", "payment", "withdraw",
 )
 
-# 禁止の語を含むが照会の語である複合語。禁止の語を探す前に取り除く（「入出金明細の照会」を「出金」と読まない）。
-# 許可リストとの完全一致は別に見るので、ここで通しても、許可リストに無い項目は押さない
-BENIGN_COMPOUNDS = ("入出金",)
+# 禁止の語（出金）を含むが、読み取りだけを指す複合語。禁止の語を探す前に、この並びだけを区切りに置き換える。
+# 裸の「入出金」は入れない（「入出金の受付」のような自由文を通さないため）。実際の同意ページで見つけた読み取りの語だけを、
+# 意図して 1 つずつ足す。許可リストとの完全一致は別に見るので、ここにあっても許可リストに無い項目は押さない
+BENIGN_COMPOUNDS = ("入出金明細", "入出金履歴", "入出金照会")
 
 STOP_REASONS = (
     "relink_menu_ambiguous",  # Zaim の再連携のメニューが 1 つに決まらない／「解除」「リセット」しか無い
@@ -164,7 +166,7 @@ def check_scope(site: dict[str, Any], page: dict[str, Any]) -> dict[str, Any]:
     off_list = sum(1 for it in items if it not in allow)
     haystack = (" ".join(items) + " " + _norm(page.get("scope_text"))).lower()
     for benign in BENIGN_COMPOUNDS:
-        haystack = haystack.replace(benign, "")
+        haystack = haystack.replace(benign, " ")  # 区切りを残す（前後の字がつながって禁止の語が消えたり出来たりしない）
     forbidden = any(w and w in haystack for w in forbidden_words(site))
     ok = bool(items) and bool(allow) and off_list == 0 and not forbidden
     return {"scope_items": len(items), "off_list": off_list, "forbidden": forbidden, "scope_ok": ok}
@@ -223,8 +225,10 @@ def _latest(decisions: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
 def policy_basis(policy: dict[str, Any], *, site_id: str, account_id: str, today: date) -> tuple[bool, list[str], str]:
     """このサイトで同意を試してよい基準があるか。戻り: (可否, 適用する decision_id, 理由の語)。
 
-    要る物: 全体の答え（zaim-q1・zaim-q3）と、この銀行の「パスワードの写しの了承」（kind=password_copy で、
-    site がサイト id か account が口座 id）。同じ事項が複数あれば記録日の新しい物だけを見る（取消・改定が勝つ）。
+    要る物: 全体の答え（zaim-q1・zaim-q3）と、この口座の「パスワードの写しの了承」（kind=password_copy で、
+    account がこの口座の id と同じ）。了承は口座ごと: site だけの記録・別の口座の記録は適用しない（同じサイトの
+    別の口座が、隣の口座の了承で通らないように）。site も書いてある記録は、それがこのサイトの id と同じ時だけ。
+    同じ事項が複数あれば記録日の新しい物だけを見る（取消・改定が勝つ）。
     """
     rows = [d for d in policy.get("decisions") or [] if isinstance(d, dict)]
     ids: list[str] = []
@@ -235,9 +239,9 @@ def policy_basis(policy: dict[str, Any], *, site_id: str, account_id: str, today
         ids.append(base)
     copy = _latest(
         x for x in rows
-        if x.get("kind") == COPY_KIND and (
-            (site_id and x.get("site") == site_id) or (account_id and x.get("account") == account_id))
-    )
+        if x.get("kind") == COPY_KIND and account_id and x.get("account") == account_id
+        and x.get("site") in (None, "", site_id)
+    ) if account_id else None
     if copy is None or not _decision_valid(copy, today) or not str(copy.get("decision_id") or "").strip():
         return False, ids, "copy_not_approved"
     return True, [*ids, str(copy["decision_id"])], "ok"

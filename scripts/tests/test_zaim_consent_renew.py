@@ -90,7 +90,8 @@ def decision(did, **over):
 def good_policy(*extra):
     return {"version": 1, "decisions": [
         decision("zaim-q1"), decision("zaim-q2"), decision("zaim-q3"),
-        decision("zaim-copy-fakebank", kind="password_copy", site=SITE, recorded_at="2027-01-02T10:00:00+0900"), *extra,
+        decision("zaim-copy-fakebank", kind="password_copy", site=SITE, account=ACC,
+                 recorded_at="2027-01-02T10:00:00+0900"), *extra,
     ]}
 
 
@@ -279,17 +280,37 @@ class ConsentPageTest(unittest.TestCase):
         self.assertEqual((r["reason"], r["off_list"], r["scope_ok"]), ("scope_not_readonly", 1, False))
 
     def test_forbidden_word_anywhere_in_the_scope_area_stops(self) -> None:
-        for word in ("振込", "送金", "振替", "出金", "お支払い", "登録の変更", "Transfer"):
+        for word in ("振込", "送金", "振替", "出金", "お支払い", "登録の変更", "Transfer",
+                     "購入", "売却", "売買", "注文", "お申込", "申し込み"):
             r = self.check(scope_text=f"許可する内容: 残高の照会 {word}")
             self.assertEqual((r["reason"], r["forbidden"]), ("scope_not_readonly", True), word)
         # 許可リストに書いてあっても、禁止の語を含む項目は通さない
         s = good_site(scope_allowlist=[*SCOPE, "振込の受付"])
         self.assertEqual(self.check(s, scope_items=[*SCOPE, "振込の受付"])["reason"], "scope_not_readonly")
 
-    def test_deposit_and_withdrawal_statement_is_a_readonly_word(self) -> None:
+    def test_only_listed_readonly_compounds_are_exempt_from_the_withdrawal_word(self) -> None:
+        self.assertEqual(cr.BENIGN_COMPOUNDS, ("入出金明細", "入出金履歴", "入出金照会"))  # 足す時は意図して 1 つずつ
         self.assertFalse(self.check()["forbidden"])  # 「入出金明細の照会」は「出金」と読まない
+        for word in ("入出金明細の照会", "入出金履歴", "入出金 照会", "入出金明細・入出金履歴の照会"):
+            s = good_site(scope_allowlist=[*SCOPE, word])
+            r = self.check(s, scope_items=[*SCOPE, word], scope_text=f"許可する内容: 残高の照会 {word}")
+            self.assertEqual((r["reason"], r["forbidden"]), ("ok", False), word)
         s = good_site(scope_allowlist=[*SCOPE, "出金"])
         self.assertTrue(self.check(s, scope_items=[*SCOPE, "出金"])["forbidden"])
+
+    def test_bare_deposit_and_withdrawal_in_free_text_stops(self) -> None:
+        # 裸の「入出金」は読み取りの語と見なさない。権限の欄の自由文にあれば押さない
+        for text in ("入出金", "入出金の受付", "入出金を行います", "入出金サービス", "ご入出金"):
+            r = self.check(scope_text=f"許可する内容: 残高の照会 入出金明細の照会 {text}")
+            self.assertEqual((r["reason"], r["forbidden"], r["scope_ok"]), ("scope_not_readonly", True, False), text)
+        # 項目として出ても、許可リストに書いてあっても通さない
+        s = good_site(scope_allowlist=[*SCOPE, "入出金"])
+        r = self.check(s, scope_items=[*SCOPE, "入出金"])
+        self.assertEqual((r["reason"], r["off_list"], r["forbidden"]), ("scope_not_readonly", 0, True))
+        # 読み取りの複合語を除いた跡で、前後の字がつながって禁止の語が消えることも、新しく出来ることも無い
+        self.assertTrue(self.check(scope_text="入出金明細 出金の受付")["forbidden"])
+        self.assertTrue(self.check(scope_text="出金入出金明細")["forbidden"])
+        self.assertFalse(self.check(scope_text="出入出金明細金")["forbidden"])
 
     def test_unreadable_scope_is_never_ok(self) -> None:
         self.assertEqual(self.check(scope_items=[])["reason"], "scope_not_readonly")
@@ -362,27 +383,55 @@ class PolicyTest(_Tmp):
     def test_adopted_decisions_are_applied_with_their_ids(self) -> None:
         self.assertEqual(self.basis(good_policy()), (True, ["zaim-q1", "zaim-q3", "zaim-copy-fakebank"], "ok"))
         by_account = {"decisions": [decision("zaim-q1"), decision("zaim-q3"), decision("c2", kind="password_copy", account=ACC)]}
-        self.assertEqual(self.basis(by_account)[1][-1], "c2")
+        self.assertEqual(self.basis(by_account), (True, ["zaim-q1", "zaim-q3", "c2"], "ok"))  # site は書かなくてよい
 
     def test_base_answers_must_be_adopted_and_valid(self) -> None:
         for over in ({"status": "proposed"}, {"status": "declined"}, {"revoked": True}, {"scope": "今回だけ"},
                      {"valid_until": "2027-01-03"}, {"valid_until": "いつか"}, {"revoked": None}):
             p = {"decisions": [decision("zaim-q1"), decision("zaim-q3", **over),
-                               decision("c", kind="password_copy", site=SITE)]}
+                               decision("c", kind="password_copy", site=SITE, account=ACC)]}
             self.assertEqual(self.basis(p)[::2], (False, "policy_base_missing"), over)
         self.assertEqual(self.basis({"decisions": [decision("zaim-q1")]})[2], "policy_base_missing")
         self.assertTrue(self.basis(good_policy(decision("x", valid_until="2027-01-04")))[0])  # 期限の当日までは有効
 
-    def test_copy_approval_is_per_bank(self) -> None:
+    def test_copy_approval_is_per_account(self) -> None:
         none = {"decisions": [decision("zaim-q1"), decision("zaim-q3")]}
         self.assertEqual(self.basis(none), (False, ["zaim-q1", "zaim-q3"], "copy_not_approved"))
-        other = {"decisions": [*none["decisions"], decision("c", kind="password_copy", site="another_bank")]}
-        self.assertEqual(self.basis(other)[2], "copy_not_approved")
-        pending = {"decisions": [*none["decisions"], decision("c", kind="password_copy", site=SITE, status="proposed")]}
-        self.assertEqual(self.basis(pending)[2], "copy_not_approved")
+
+        def with_copy(**kw):
+            return {"decisions": [*none["decisions"], decision("c", kind="password_copy", **kw)]}
+
+        self.assertEqual(self.basis(with_copy(account=ACC, site=SITE))[2], "ok")
+        # site だけの記録は適用しない（どの口座の了承か分からない）
+        self.assertEqual(self.basis(with_copy(site=SITE)), (False, ["zaim-q1", "zaim-q3"], "copy_not_approved"))
+        self.assertEqual(self.basis(with_copy(site=SITE, account=""))[2], "copy_not_approved")
+        self.assertEqual(self.basis(with_copy(site=SITE, account=None))[2], "copy_not_approved")
+        # 別の口座・別のサイトの記録は適用しない
+        self.assertEqual(self.basis(with_copy(account="other", site=SITE))[2], "copy_not_approved")
+        self.assertEqual(self.basis(with_copy(account=ACC, site="another_bank"))[2], "copy_not_approved")
+        self.assertEqual(self.basis(with_copy(account=ACC, status="proposed"))[2], "copy_not_approved")
+        # 口座 id が分からない時は、どの記録も適用しない
+        blank = cr.policy_basis(with_copy(account="", site=SITE), site_id=SITE, account_id="", today=NOON.date())
+        self.assertEqual(blank[2], "copy_not_approved")
+
+    def test_same_site_other_account_is_not_covered_by_the_neighbours_approval(self) -> None:
+        # 同じサイトに口座 A・B がある。A の了承で B は通らない
+        policy_a = good_policy()  # account=ACC（口座 A）だけ了承
+        b = cr.policy_basis(policy_a, site_id=SITE, account_id="other", today=NOON.date())
+        self.assertEqual(b, (False, ["zaim-q1", "zaim-q3"], "copy_not_approved"))
+        both = good_policy(decision("zaim-copy-fakebank-b", kind="password_copy", site=SITE, account="other"))
+        self.assertEqual(cr.policy_basis(both, site_id=SITE, account_id="other", today=NOON.date())[1][-1], "zaim-copy-fakebank-b")
+        self.assertEqual(self.basis(both)[1][-1], "zaim-copy-fakebank")  # A には A の了承が適用される
+        # B の了承を取り消しても、A の了承は残る（口座ごとに新しい記録を見る）
+        b_revoked = good_policy(
+            decision("zaim-copy-fakebank-b", kind="password_copy", site=SITE, account="other"),
+            decision("zaim-copy-fakebank-b2", kind="password_copy", site=SITE, account="other", revoked=True,
+                     recorded_at="2027-01-03T10:00:00+0900"))
+        self.assertEqual(cr.policy_basis(b_revoked, site_id=SITE, account_id="other", today=NOON.date())[2], "copy_not_approved")
+        self.assertEqual(self.basis(b_revoked)[2], "ok")
 
     def test_latest_record_wins_so_a_revocation_stops(self) -> None:
-        revoked = good_policy(decision("zaim-copy-fakebank-r", kind="password_copy", site=SITE, revoked=True,
+        revoked = good_policy(decision("zaim-copy-fakebank-r", kind="password_copy", site=SITE, account=ACC, revoked=True,
                                        recorded_at="2027-01-03T10:00:00+0900"))
         self.assertEqual(self.basis(revoked)[2], "copy_not_approved")
         q3 = good_policy(decision("zaim-q3", revoked=True, recorded_at="2027-01-03T10:00:00+0900"))
@@ -467,6 +516,21 @@ class SelectTest(_Tmp):
         no_copy = {"decisions": [decision("zaim-q1"), decision("zaim-q3")]}
         t = self.target(policy=no_copy)
         self.assertEqual((t["reasons"], t["decision_ids"]), (["copy_not_approved"], []))
+        site_only = {"decisions": [*no_copy["decisions"], decision("c", kind="password_copy", site=SITE)]}
+        self.assertEqual(self.reasons(policy=site_only), ["copy_not_approved"])
+
+    def test_other_account_on_the_same_site_is_not_selected_by_the_neighbours_approval(self) -> None:
+        # サイトの設定が口座 B を指している。方針の記録にあるのは口座 A の了承だけ → B は動かない
+        self.site["consent"]["account"] = "other"
+        cl.ensure_entry(self.led, ROSTER["accounts"][1]).update({"renew_mode": "armed_once", "broken_since": BROKEN})
+        self.mark_dry_run()
+        t = self.target()
+        self.assertEqual((t["account"], t["eligible"], t["reasons"], t["decision_ids"]), ("other", False, ["copy_not_approved"], []))
+        s = FakeSession()
+        res = cr.renew_one(t, self.site, s, consent_ledger=self.led, persist=self.persist, now=NOON, backend=self.be)
+        self.assertEqual((res["status"], s.calls), ("blocked", []))
+        self.policy = good_policy(decision("zaim-copy-fakebank-b", kind="password_copy", site=SITE, account="other"))
+        self.assertEqual(self.target()["decision_ids"], ["zaim-q1", "zaim-q3", "zaim-copy-fakebank-b"])
 
     def test_config_and_dry_run_mark(self) -> None:
         self.site["consent"]["agree_selector"] = ""
