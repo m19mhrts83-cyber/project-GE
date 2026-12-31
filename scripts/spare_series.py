@@ -247,6 +247,7 @@ def tools_items(repo, files):
 
 KPI_CARDS_PAGE = "/kpi/all"  # 12/23 PR #1315 から /kpi はボード。カードはここ（アイテム589）
 KPI_RED_PAGE = "/kpi/red"
+KPI_NO_RED_TEXT = "今赤の信号はありません"  # /kpi/red が0件の時に出す文
 KPI_PAGES = (KPI_CARDS_PAGE, KPI_RED_PAGE)
 KPI_TIERS = {"red": 0, "red_streak": 1, "yellow": 2, "unconnected": 3}
 KPI_COLOR = {"red": "赤", "red_streak": "続く赤", "yellow": "黄", "unconnected": "未接続"}
@@ -292,6 +293,12 @@ def element(body, tag, cls):
             return body[start.end():m.start()]
 
 
+def attr(attrs, name):
+    """開始タグの属性の値。順番や他の属性（data-* など）によらない。無ければ空。"""
+    m = re.search(r"(?:^|\s)%s=\"([^\"]*)\"" % re.escape(name), attrs)
+    return htmllib.unescape(m[1]) if m else ""
+
+
 def fact(body, label):
     """<dt>目標</dt><dd ...>…</dd> の dd の中身と class。"""
     m = re.search(r"<dt>%s</dt>\s*<dd(?:\s+class=\"([^\"]*)\")?[^>]*>(.*?)</dd>" % re.escape(label), body, re.S)
@@ -301,8 +308,12 @@ def fact(body, label):
 def parse_kpi_cards(page):
     """/kpi/all の HTML からカードを読む。印は画面と同じ（sig-red/yellow/green/none）。"""
     cards = []
-    for m in re.finditer(r"<article class=\"kpi-card sig-(\w+)\" id=\"kpi-([^\"]+)\">(.*?)</article>", page, re.S):
-        signal, card_id, body = m[1], htmllib.unescape(m[2]), m[3]
+    for m in re.finditer(r"<article\b([^>]*)>(.*?)</article>", page, re.S):
+        classes, elem_id, body = attr(m[1], "class").split(), attr(m[1], "id"), m[2]
+        signal = next((c[4:] for c in classes if c.startswith("sig-")), "")
+        if "kpi-card" not in classes or not signal or not elem_id.startswith("kpi-"):
+            continue
+        card_id = elem_id[4:]
         target, _ = fact(body, "目標")
         fresh, fresh_cls = fact(body, "鮮度")
         definition = element(body, "details", "kpi-def") or ""
@@ -335,15 +346,17 @@ def parse_red_streaks(page):
     table = element(head, "table", "prop-event-table") or ""
     collected = re.search(r"最後に集めた時刻\s*(?:<!-- -->)?\s*(\d{1,2}/\d{1,2}\s+\d{1,2}:\d{2})", head)
     rows = []
-    for m in re.finditer(r"<tr( class=\"red-over\")?>(.*?)</tr>", table.split("<tbody>", 1)[-1], re.S):
-        cells = re.findall(r"<td[^>]*>(.*?)</td>", m[2], re.S)
+    # 見出しの行は td が無いので下の数で落ちる。kr-label はスマホ用の項目名で、値ではないので外す
+    table = re.sub(r"<span\b[^>]*\bclass=\"kr-label\"[^>]*>.*?</span>", "", table, flags=re.S)
+    for m in re.finditer(r"<tr\b([^>]*)>(.*?)</tr>", table, re.S):
+        cells = re.findall(r"<td\b[^>]*>(.*?)</td>", m[2], re.S)
         link = re.search(r"href=\"/kpi/red/([^\"]+)\"", m[2])
         if len(cells) < 7 or not link:
             continue
         stage = text_of(cells[5]) or ""
         rows.append({"red_id": htmllib.unescape(link[1]), "title": text_of(cells[0]), "captain": text_of(cells[1]),
                      "first_red": text_of(cells[2]), "days": text_of(cells[3]), "latest": text_of(cells[4]),
-                     "stage": stage, "next_look": text_of(cells[6]), "over_line": bool(m[1]),
+                     "stage": stage, "next_look": text_of(cells[6]), "over_line": "red-over" in attr(m[1], "class").split(),
                      "owner_wait": "判断待ち" in stage or "🙏" in stage,
                      "lowered": "黄に下げた" in stage})
     return rows, (collected[1].strip() if collected else None)
@@ -459,6 +472,8 @@ def read_kpi():
     if not cards:
         raise ValueError("kpi_cards_not_found")
     reds, collected = parse_red_streaks(pages[KPI_RED_PAGE])
+    if not reds and KPI_NO_RED_TEXT not in pages[KPI_RED_PAGE]:
+        raise ValueError("kpi_reds_not_found")  # 表の形が変わって読めないのを「赤なし」にしない
     items, skipped = kpi_items(cards, reds, collected, base)
     return items, skipped, len(cards) + len(reds)
 

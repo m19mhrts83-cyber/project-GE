@@ -220,6 +220,44 @@ class KpiSeriesTest(unittest.TestCase):
         self.assertEqual(cards["b_wait"]["owner_wait"], "操作 1件 →")
         self.assertIn("失敗 2件", cards["c_yel"]["issue"])
 
+    def test_parse_card_with_extra_attributes_and_classes(self):
+        # 12/31 PR #1657 で data-kpi-fold が付き、0枚になった。属性の順番・追加と class の追加によらず読む（アイテム589）
+        old = '<article class="kpi-card sig-red" id="kpi-a_red">'
+        self.assertIn(old, KPI_HTML)
+        want = ss.parse_kpi_cards(KPI_HTML)
+        for new in ('<article class="kpi-card sig-red" id="kpi-a_red" data-kpi-fold="true">',
+                    '<article class="kpi-card sig-red is-open" id="kpi-a_red" data-kpi-fold>',
+                    '<article data-id="kpi-zzz" id="kpi-a_red" class="is-new kpi-card wide sig-red">'):
+            self.assertEqual(ss.parse_kpi_cards(KPI_HTML.replace(old, new)), want, new)
+        for other in ('<article class="note sig-red" id="kpi-x">x</article>', '<article class="kpi-card" id="kpi-x">x</article>',
+                      '<article class="kpi-card sig-red">x</article>'):
+            self.assertEqual(ss.parse_kpi_cards(other), [], other)
+
+    def test_card_label_with_nested_word_span(self):
+        # #1657 で印の言葉が kpi-sig の中の span に入った。未接続の判定に使うので中まで読む
+        page = card("n", "none", "未接続", '⚪ <span class="kpi-sig-word">未接続</span>').replace("<small>（理由）</small>", "")
+        self.assertEqual(ss.parse_kpi_cards(page)[0]["label"], "⚪ 未接続")
+
+    def test_red_table_with_roles_and_phone_labels(self):
+        # 12/28 から行に role、マスにスマホ用の項目名（kr-label）が付いた。0件にせず、項目名は値に混ぜない
+        label = '<span class="kr-label" aria-hidden="true">%s</span>'
+        page = (RED_HTML.replace("<tbody>", '<tbody role="rowgroup">').replace("<tr", '<tr role="row"')
+                .replace('<table class="prop-event-table">', '<table role="table" class="prop-event-table kpi-red-table">')
+                .replace("<td>隊長", '<td role="cell" class="kr-captain">' + label % "担当" + "隊長")
+                .replace("<td>12/4", '<td role="cell" class="kr-first">' + label % "初めて赤" + "12/4")
+                .replace("<td>12/26", '<td role="cell" class="kr-next">' + label % "次に見る日" + "12/26"))
+        self.assertIn('<tr role="row" class="red-over">', page)
+        self.assertEqual(ss.parse_red_streaks(page), ss.parse_red_streaks(RED_HTML))
+
+    def test_unreadable_red_table_is_not_treated_as_no_red(self):
+        def read(red):
+            with patch.object(ss, "kpi_env", return_value={}), \
+                 patch.object(ss, "fetch_kpi_pages", return_value=("", {"/kpi/all": KPI_HTML, "/kpi/red": red})):
+                return ss.read_kpi()
+        with self.assertRaisesRegex(ValueError, "kpi_reds_not_found"):
+            read("<table class=\"other\"></table>")
+        self.assertEqual(read('<p class="empty">今赤の信号はありません。</p>')[2], len(ss.parse_kpi_cards(KPI_HTML)))
+
     def test_red_streak_table_reads_open_rows_only(self):
         reds, collected = ss.parse_red_streaks(RED_HTML)
         self.assertEqual([r["red_id"] for r in reds], ["r1", "r2", "r3"])
@@ -264,7 +302,10 @@ class KpiSeriesTest(unittest.TestCase):
         # カードの印（article.kpi-card と id="kpi-…"）は KPI_CARDS_PAGE の page.tsx にある。画面の引っ越しで食い違わないように
         app = Path(__file__).resolve().parents[2] / "apps" / "jarvis-dashboard" / "app"
         page = (app / ss.KPI_CARDS_PAGE.strip("/") / "page.tsx").read_text(encoding="utf-8")
-        self.assertIn('<article className={`kpi-card sig-${c.signal}`} id={`kpi-${c.id}`}>', page)
+        self.assertRegex(page, r'<article className=\{`kpi-card sig-\$\{c\.signal\}[^`]*`\} id=\{`kpi-\$\{c\.id\}`\}')
+        red = (app / ss.KPI_RED_PAGE.strip("/") / "page.tsx").read_text(encoding="utf-8")
+        self.assertIn(ss.KPI_NO_RED_TEXT, red)
+        self.assertIn('className="kr-label"', red)
         self.assertIn('<details className="kpi-def">', page)
         self.assertIn('<a className="kpi-more"', page)
         self.assertNotIn("kpi-card sig-", (app / "kpi" / "page.tsx").read_text(encoding="utf-8"))
