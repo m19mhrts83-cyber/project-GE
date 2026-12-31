@@ -606,7 +606,9 @@ def sync_obsidian_picks(
         if deal.get("status") == "info":
             updates["status"] = "viewing"
         # Grok依頼中 → 詳細調査反映済み（返信あり扱いでパイプラインを進める）
-        if deal.get("inquiry_status") == "awaiting_grok":
+        # 7日の時間切れで自分の問合せ側へ回した物件（grok_timeout_at あり）は、後から来た調査結果を
+        # 足すだけにして inquiry_status は変えない（アイテム813。自分の問合せが先なら上書きしない）
+        if deal.get("inquiry_status") == "awaiting_grok" and not sj.get("grok_timeout_at"):
             updates["inquiry_status"] = "has_reply"
             
         results.append({
