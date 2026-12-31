@@ -22,6 +22,14 @@ test('例外は松野さんの了承の記録がある時だけ達成になる',
   assert.equal(agentStatus(ex(undefined)), 'untested');
   assert.equal(checkText(ex(undefined).checks[1]).text, '例外の了承待ち');
   assert.equal(agentStatus(ex('判断 1番')), 'exception');
+  assert.equal(checkText({ state: 'exception', note: 'x', ok_ref: '判断 1番', ok_at: '2029-12-31' }).text, '例外（本人了承 12/31）');
+});
+
+test('①だけが了承つきの例外なら、項目は済みに数えるが担当は未検証のまま', () => {
+  const v = proofView(make([agent('a', { ...all('untested'), 1: { state: 'exception', note: 'x', ok_ref: '判断 1番' } }, { connection: 'shared' })]), NOW);
+  assert.deepEqual([v.achieved, v.counts.untested, v.counts.unlinked, v.checksPassed, v.checksException], [0, 1, 0, 1, 1]);
+  const no = proofView(make([agent('a', { ...all('untested'), 1: { state: 'exception', note: 'x' } })]), NOW);
+  assert.deepEqual([no.checksPassed, no.checksException], [0, 0]);
 });
 
 test('表示が終わるのは、全部達成して松野さんが確かめた時だけ', () => {
@@ -52,6 +60,7 @@ test('実データ: 5項目がそろい、合格には証拠、例外には了�
       if (c.state === 'pass') assert.ok(c.evidence?.length, `${a.id} ${k}: 合格に証拠が無い`);
       if (c.state === 'exception') assert.ok(c.ok_ref, `${a.id} ${k}: 例外に了承の記録が無い`);
     }
+    if (a.connection === 'shared') assert.equal(a.checks[1].state, 'exception', a.id);
     if (a.connection === 'none') assert.notEqual(a.checks[1].state, 'pass', a.id);
   }
   assert.ok(data.excluded.every((e) => e.name && e.reason));
