@@ -2472,6 +2472,27 @@ def main() -> int:
         if fp:
             fp_index[fp] = new_pass_id
         _add_tp(tp_index, row, new_pass_id)
+        if new_pass_id:
+            # 自動見送りの挿入にも created を残す（無いと履歴の起点が欠ける。アイテム813）
+            try:
+                from jarvis_kurashift_deal_events import insert_created_event_once
+
+                insert_created_event_once(
+                    sb,
+                    deal_id=new_pass_id,
+                    summary=f"取込（自動見送り）: {str(row.get('title') or '')[:80]}",
+                    actor="jarvis",
+                    to_status="passed",
+                    payload={
+                        "source": row.get("source"),
+                        "match_score": row.get("match_score"),
+                        "auto_pass_reason": (row.get("summary_json") or {}).get(
+                            "auto_pass_reason"
+                        ),
+                    },
+                )
+            except Exception as e:
+                print(f"# created event FAIL {new_pass_id}: {type(e).__name__}: {e}")
 
     print(f"# [Grok調査] mail_grok と同じ調査の写しを除外={twin_skipped}件", file=sys.stderr)
 

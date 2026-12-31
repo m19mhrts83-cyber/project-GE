@@ -63,3 +63,41 @@ def insert_deal_event(
         return True
     except Exception:
         return False
+
+
+def insert_created_event_once(
+    sb: Any,
+    *,
+    deal_id: str,
+    summary: str = "",
+    actor: str = "jarvis",
+    to_status: str | None = None,
+    payload: dict[str, Any] | None = None,
+) -> bool:
+    """created を1件だけ書く。既に created があれば書かない（アイテム813）。
+
+    自動で見送り（passed）として入れた案件にも created を残し、履歴の起点を揃える。
+    既存の確認に失敗した時は二重を避けて書かない。
+    """
+    try:
+        res = (
+            sb.table("kurashift_re_deal_events")
+            .select("id")
+            .eq("deal_id", deal_id)
+            .eq("event_type", "created")
+            .limit(1)
+            .execute()
+        )
+    except Exception:
+        return False
+    if res.data:
+        return False
+    return insert_deal_event(
+        sb,
+        deal_id=deal_id,
+        event_type="created",
+        summary=summary,
+        actor=actor,
+        to_status=to_status,
+        payload=payload,
+    )
