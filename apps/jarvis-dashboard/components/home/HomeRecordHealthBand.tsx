@@ -94,6 +94,8 @@ export default async function HomeRecordHealthBand() {
       ) : (
         <p className="sub">日記：前日の受け渡しなし</p>
       )}
+      {h.diaryMatch ? <p className="sub">日記の中身：{h.diaryMatch}</p> : null}
+      {h.diaryWeek ? <p className="sub">日記の7日：{h.diaryWeek}</p> : null}
     </article>
   );
 }

@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -238,6 +239,74 @@ class DiaryChecksTest(unittest.TestCase):
             (Path(tmp) / "inbox_20261207_225500.log").write_text(
                 "# start\nOGD upload ok 2 note(s): 2026-12-07.md, 2026-12-01.md\n# end exit=0\n", encoding="utf-8")
             self.assertEqual(watch.ogd_logged_names(Path(tmp)), {"2026-12-07.md", "2026-12-01.md"})
+
+
+def note(d, suffix=""):
+    return {"review_date": d, "saved_paths": [f"01_Journaling/★Journal/{d[:7]}/{d}{suffix}.md"]}
+
+
+class DiaryMatchTest(unittest.TestCase):
+    ROWS = [note("2026-12-29"), note("2026-12-30"), note("2026-12-30", "_2"), note("2026-11-30"), note("2099-12-31")]
+
+    def test_all_same_and_test_rows_are_skipped(self):
+        seen = []
+
+        def compare(paths):
+            seen.extend(paths)
+            return {p: "ok" for p in paths}
+
+        c = watch.diary_match_check(self.ROWS, compare=compare)
+        self.assertEqual((c.status, c.metrics["files"], c.metrics["same"]), ("ok", 3, 3))
+        self.assertFalse([p for p in seen if "2099" in p or "2026-11-30" in p])
+
+    def test_no_answer_is_a_miss_not_ok(self):
+        c = watch.diary_match_check(self.ROWS, compare=lambda paths: {})
+        self.assertEqual((c.status, c.metrics["unread"], c.owner_bot), ("miss", 3, watch.DIARY_OWNER))
+        self.assertIn("確かめられない 3 件", c.detail)
+
+    def test_changed_copy_is_found(self):
+        """わざと1文字変えた写しを、本物の retag --dry-run の比べ方で見つける（Drive だけ偽物）。"""
+        import contextlib
+        import hashlib
+        import io
+        import jarvis_obsidian_ogd_retag as retag
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            paths = [r["saved_paths"][0] for r in self.ROWS[:3]]
+            drive = {}
+            for p in paths:
+                (vault / p).parent.mkdir(parents=True, exist_ok=True)
+                (vault / p).write_text("記録", encoding="utf-8")
+                drive[p] = {"id": "x", "md5Checksum": hashlib.md5((vault / p).read_bytes()).hexdigest()}
+            (vault / paths[1]).write_text("記緑", encoding="utf-8")
+            (vault / paths[2]).unlink()
+            (vault / "data.json").write_text('{"refreshToken": "x"}', encoding="utf-8")
+
+            def run(cmd, **_):
+                buf = io.StringIO()
+                with patch.object(sys, "argv", cmd[1:]), contextlib.redirect_stdout(buf):
+                    code = retag.main()
+                return watch.subprocess.CompletedProcess(cmd, code, buf.getvalue(), "")
+
+            with patch.object(retag, "VAULT", vault), patch.object(retag, "DATA_JSON", vault / "data.json"), \
+                 patch.object(retag, "access_token", return_value="x"), \
+                 patch.object(retag, "find_by_path", side_effect=lambda _s, p: drive.get(p)), \
+                 patch.object(watch, "MATCH_JOBS", 1), patch.object(watch.subprocess, "run", side_effect=run):
+                c = watch.diary_match_check(self.ROWS[:3])
+        self.assertEqual((c.status, c.metrics["same"], c.metrics["differ"], c.metrics["missing"]), ("miss", 1, 1, 1))
+        self.assertIn("違う 1 件: 2026-12-30.md", c.detail)
+
+    def test_timeout_is_not_ok(self):
+        with patch.object(watch.subprocess, "run", side_effect=watch.subprocess.TimeoutExpired("x", 1)):
+            self.assertEqual(watch.diary_match_check(self.ROWS).status, "miss")
+
+    def test_week_lists_days_and_is_never_red(self):
+        c = watch.diary_week_check(self.ROWS, date(2026, 12, 30))
+        self.assertEqual((c.status, c.metrics["received"]), ("ok", ["2026-12-29", "2026-12-30"]))
+        self.assertIn("7日のうち 2 日届いた（届いていない日 12/24・12/25", c.detail)
+
+    def test_names_do_not_look_like_a_dated_diary_check(self):
+        self.assertFalse(watch.MATCH_NAME.startswith("diary:") or watch.WEEK_NAME.startswith("diary:"))
 
 
 if __name__ == "__main__":

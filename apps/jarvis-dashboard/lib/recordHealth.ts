@@ -21,6 +21,9 @@ export type RecordHealth = {
   unrecorded: number | null;
   autoInserted: number | null;
   diary: { date: string; mac: string; drive: string }[];
+  /** 30日の日記が Mac と Drive で同じ中身か・7日の届いた日。見張りが古い朝は null */
+  diaryMatch: string | null;
+  diaryWeek: string | null;
   problems: IntegrityRow[];
   /** 既知の欠け（本人が直さないと決めた物）。灰色で出し、欠けの数に入れない */
   known: IntegrityRow[];
@@ -69,6 +72,8 @@ export function summarizeRecordHealth(rows: IntegrityRow[]): RecordHealth {
     unrecorded: num(im.unrecorded),
     autoInserted: num(im.auto_inserted),
     diary: [...diaryMap.values()].sort((a, b) => b.date.localeCompare(a.date)),
+    diaryMatch: by.get("diary_match:30d")?.detail || null,
+    diaryWeek: by.get("diary_week:7d")?.detail || null,
     problems,
     known: latest.filter((r) => r.status === "known").sort((a, b) => a.check_name.localeCompare(b.check_name)),
     escalated: problems.filter((r) => r.status === "escalated").length,
