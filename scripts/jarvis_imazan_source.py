@@ -28,6 +28,12 @@
   IMAZAN_ID_MAP_PATH        借入IDの対応表（JSON・非公開）。型は config/imazan_id_map.example.json
   JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY   --diff で --table-json が無い時だけ（SELECT だけ）
 
+違いの一覧の月額:
+  本番表の今の月額と、イマザンの「比べる日より後に来る回の返済額」（金利が変わった回から残高と残り回数で
+  計算し直した額）を比べる。当初の額（standardMonthlyPayment）は比べず imazan_info に添える。
+  ボーナス併用・元金均等など次回の額を出せない借入、本番表の金利の種類が文の書き方で固定/変動に
+  読めない行は not_compared に入れる（違いにしない）。
+
 対応表の scope:
   imazan      イマザンと結ぶ行（既定）。対応先が無ければ警告
   asset_side  イマザンの外・資産の側で出す行（保険の契約者貸付など）。イマザンに無くても警告にしない
@@ -37,8 +43,10 @@
 from __future__ import annotations
 
 import argparse
+import calendar
 import hashlib
 import json
+import math
 import os
 import sys
 from datetime import date, datetime, timezone
@@ -333,9 +341,81 @@ def latest_actual_balance(loan: Mapping[str, Any]) -> Optional[float]:
     return float(rows[-1]["balanceAfter"])
 
 
+def _payment_date(first: date, k: int, day: int) -> date:
+    months = first.month - 1 + k
+    y, m = first.year + months // 12, months % 12 + 1
+    return date(y, m, min(day, calendar.monthrange(y, m)[1]))
+
+
+def _annuity(balance: float, annual_pct: float, periods: int) -> int:
+    """元利均等の毎回の額（円未満切り捨て）。"""
+    if periods <= 0:
+        return 0
+    r = annual_pct / 1200
+    if r == 0:
+        return int(math.floor(balance / periods))
+    return int(math.floor(balance * r / (1 - (1 + r) ** -periods)))
+
+
+def next_payment(loan: Mapping[str, Any], on: date) -> dict:
+    """比べる日より後に来る回の返済額を出す（出せない時は amount=None と reason）。
+
+    元利均等だけ。金利が変わった回から、その時の残高と残りの回数で毎回の額を計算し直す
+    （イマザンの画面が出す「次回の額」と同じ。paymentRecalcRule が none でも画面は計算し直していた・2027-01-02 確認）。
+    実績の行があれば、最後の実績の残高と額から続ける。利息は月利（年利÷12）で切り捨て。
+    ボーナス併用・元金均等は、毎月の額をこの欄だけで出せないので出さない。
+    """
+    if loan.get("repaymentType") != "equal_payment":
+        return {"amount": None, "reason": "元金均等は回ごとに額が変わり、毎回の元金がイマザンの欄に無い"}
+    if loan.get("bonusEnabled"):
+        return {"amount": None, "reason": "ボーナス併用は毎月の額とボーナス月の額が分かれる"}
+    try:
+        first = date.fromisoformat(str(loan["firstPaymentDate"])[:10])
+        n = int(loan["totalPayments"])
+        day = int(loan.get("paymentDay") or first.day)
+        balance = float(loan["principal"])
+    except (KeyError, TypeError, ValueError):
+        return {"amount": None, "reason": "初回日・回数・元金が読めない"}
+    if not loan.get("ratePeriods"):
+        return {"amount": None, "reason": "金利の期間が無い"}
+    start_k = 0
+    payment: Optional[int] = None
+    cur_rate: Optional[float] = None
+    actual = [
+        r for r in loan.get("actualPayments") or []
+        if isinstance(r, dict) and r.get("paymentNumber") and r.get("balanceAfter") is not None
+    ]
+    if actual:
+        last = max(actual, key=lambda r: int(r["paymentNumber"]))
+        start_k = int(last["paymentNumber"])  # 次の回の添字（0始まり）
+        balance = float(last["balanceAfter"])
+        last_date = _payment_date(first, start_k - 1, day)
+        cur_rate = rate_at(loan, last_date)
+        if last.get("totalPayment"):
+            payment = int(float(last["totalPayment"]))
+    for k in range(start_k, n):
+        due = _payment_date(first, k, day)
+        rate = rate_at(loan, due)
+        if rate is None:
+            return {"amount": None, "reason": "金利が読めない"}
+        if payment is None or rate != cur_rate:
+            payment = _annuity(balance, rate, n - k)
+        cur_rate = rate
+        if due > on:
+            return {"amount": payment, "date": due.isoformat(), "reason": None}
+        interest = math.floor(balance * rate / 1200)
+        balance -= payment - interest
+    return {"amount": None, "reason": "比べる日より後の回が無い（完済済み）"}
+
+
 def imazan_view(loan: Mapping[str, Any], on: date) -> dict:
-    """本番表の欄に合わせて、イマザンの値を並べる（比べるためだけ。書き込みには使わない）。"""
-    monthly = loan.get("standardMonthlyPayment") if loan.get("repaymentType") == "equal_payment" else None
+    """本番表の欄に合わせて、イマザンの値を並べる（比べるためだけ。書き込みには使わない）。
+
+    月額は「比べる日より後に来る回の返済額」（next_payment）。当初の額（standardMonthlyPayment）は
+    金利が変わっても変えない欄なので比べず、initial_monthly_payment_jpy として添えるだけ。
+    """
+    nxt = next_payment(loan, on)
+    initial = loan.get("standardMonthlyPayment")
     return {
         "name": loan.get("name"),
         "lender": loan.get("bankName"),
@@ -344,8 +424,12 @@ def imazan_view(loan: Mapping[str, Any], on: date) -> dict:
         "rate_type": loan.get("rateType"),
         "start_date": str(loan.get("startDate"))[:10] if loan.get("startDate") else None,
         "payoff_month": payoff_date(loan),
-        "monthly_payment_jpy": float(monthly) if monthly is not None else None,
+        "monthly_payment_jpy": float(nxt["amount"]) if nxt["amount"] is not None else None,
         "balance_jpy": latest_actual_balance(loan),
+        # ここから下は添えるだけ（本番表の欄と比べない）
+        "next_payment_date": nxt.get("date"),
+        "monthly_not_compared_reason": nxt["reason"],
+        "initial_monthly_payment_jpy": float(initial) if isinstance(initial, (int, float)) and not isinstance(initial, bool) else None,
     }
 
 
@@ -370,18 +454,20 @@ def table_view(row: Mapping[str, Any]) -> dict:
     }
 
 
-def rate_type_word(v: Any) -> str:
-    """fixed / variable にそろえる。本番表の「変動（…）」のような書き方は頭の2文字で見る。"""
+def rate_type_word(v: Any) -> Optional[str]:
+    """fixed / variable にそろえる。本番表の「変動（…）」のような書き方は頭の2文字で見る。読み替えられなければ None。"""
     s = str(v).strip()
     if s.startswith("固定") or s == "fixed":
         return "fixed"
     if s.startswith("変動") or s == "variable":
         return "variable"
-    return s
+    return None
 
 
-# イマザンが値を持たない時は比べない欄（残高は実績の行が無いと出ない・月額は元利均等の時だけ）
+# イマザンが値を持たない時は比べない欄（残高は実績の行が無いと出ない・月額は次回の額が出せる時だけ）
 NOT_COMPARED_WHEN_IMAZAN_EMPTY = ("balance_jpy", "monthly_payment_jpy")
+# イマザン側の添え物（比べない）
+IMAZAN_INFO_KEYS = ("next_payment_date", "monthly_not_compared_reason", "initial_monthly_payment_jpy")
 
 
 def _same(key: str, a: Any, b: Any) -> bool:
@@ -433,12 +519,20 @@ def diff_rows(
             continue
         tv, iv = table_view(t), imazan_view(i, on)
         skipped = [k for k in NOT_COMPARED_WHEN_IMAZAN_EMPTY if iv[k] is None]
+        # 本番表の金利の種類が文の書き方（例「年○%（…）」）で fixed/variable に読めない時は比べない
+        if tv["rate_type"] is not None and rate_type_word(tv["rate_type"]) is None:
+            skipped.append("rate_type")
         diffs = {
             k: {"imazan": iv[k], "table": tv[k]} for k in tv if k not in skipped and not _same(k, iv[k], tv[k])
         }
-        matched.append(
-            {"table_id": tid, "imazan_id": iid, "diff": bool(diffs), "fields": diffs, "not_compared": skipped}
-        )
+        matched.append({
+            "table_id": tid,
+            "imazan_id": iid,
+            "diff": bool(diffs),
+            "fields": diffs,
+            "not_compared": skipped,
+            "imazan_info": {k: iv[k] for k in IMAZAN_INFO_KEYS},
+        })
     for tid in sorted(set(table) - mapped_table):
         warnings.append({"kind": "table_only_unmapped", "table_id": tid})
     for iid in sorted(set(imazan) - mapped_imazan):

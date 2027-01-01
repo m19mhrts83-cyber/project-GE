@@ -39,7 +39,7 @@ def fake_payload() -> dict:
                 "repaymentType": "equal_payment",
                 "rateType": "fixed",
                 "ratePeriods": [{"effectiveFrom": "2030-01-10", "annualRatePercent": 1.5}],
-                "standardMonthlyPayment": 42_300,
+                "standardMonthlyPayment": 42_320,
                 "actualPayments": [],
             },
             {
@@ -69,7 +69,7 @@ def fake_payload() -> dict:
 def fake_table() -> list:
     return [
         {"id": "fixed-a", "name": "架空ローンA", "lender": "架空銀行", "principal_jpy": 1_000_000, "rate_pct": 1.5,
-         "rate_type": "固定", "start_date": "2030-01-10", "payoff_date": "2032-01-10", "monthly_payment_jpy": 42_300,
+         "rate_type": "固定", "start_date": "2030-01-10", "payoff_date": "2032-01-10", "monthly_payment_jpy": 42_320,
          "balance_jpy": 900_000},
         {"id": "bbbb-2222", "name": "架空ローンB", "lender": "架空信金", "principal_jpy": 500_000, "rate_pct": 2.5,
          "rate_type": "変動（半年見直し）", "start_date": "2030-03-01", "payoff_date": "2031-03-20",
@@ -287,6 +287,93 @@ class DiffTest(unittest.TestCase):
         self.assertEqual(rows[1]["rate_pct"], 2.5)
         unmapped = im.to_table_rows(fake_payload(), [], on=ON)
         self.assertTrue(all(r["payload"].get("_imazan_unmapped") for r in unmapped))
+
+
+def rate_up_loan(**extra) -> dict:
+    """架空: 60万円・24回・元利均等。年2.0% → 7回目（2030-07-15）から年3.0%。当初の額は 25,524。"""
+    loan = {
+        "id": "dddd-4444",
+        "name": "架空ローンD",
+        "bankName": "架空銀行",
+        "principal": 600_000,
+        "startDate": "2029-12-15",
+        "firstPaymentDate": "2030-01-15",
+        "paymentDay": 15,
+        "totalPayments": 24,
+        "repaymentType": "equal_payment",
+        "rateType": "variable",
+        "paymentRecalcRule": "none",
+        "ratePeriods": [
+            {"effectiveFrom": "2029-12-15", "annualRatePercent": 2.0},
+            {"effectiveFrom": "2030-07-15", "annualRatePercent": 3.0},
+        ],
+        "standardMonthlyPayment": 25_524,
+        "actualPayments": [],
+    }
+    loan.update(extra)
+    return loan
+
+
+def one_loan_diff(loan: dict, table_row: dict) -> dict:
+    payload = {"version": 1, "loans": [loan]}
+    row = {"id": "fixed-d", "name": loan["name"], "lender": loan["bankName"], "principal_jpy": loan["principal"],
+           "rate_pct": 3.0, "rate_type": "変動", "start_date": loan["startDate"], "payoff_date": "2031-12-15",
+           "balance_jpy": None}
+    row.update(table_row)
+    d = im.diff_rows(payload, [row], [{"table_id": "fixed-d", "imazan_id": loan["id"], "scope": "imazan"}], on=ON)
+    return d["matched"][0]
+
+
+class NextPaymentTest(unittest.TestCase):
+    def test_initial_amount(self) -> None:
+        self.assertEqual(im._annuity(600_000, 2.0, 24), 25_524)
+        self.assertEqual(im._annuity(1_000_000, 1.5, 24), 42_320)
+
+    def test_rate_rise_recalculates_next_amount(self) -> None:
+        # 6回払った後の残高 452,240 を、年3.0%・残り18回で計算し直すと 25,725
+        nxt = im.next_payment(rate_up_loan(), ON)
+        self.assertEqual(nxt["amount"], 25_725)
+        self.assertEqual(nxt["date"], "2030-10-15")
+        # 上がる前の日なら当初の額のまま
+        self.assertEqual(im.next_payment(rate_up_loan(), date(2030, 3, 1))["amount"], 25_524)
+
+    def test_rate_rise_is_not_a_false_diff(self) -> None:
+        m = one_loan_diff(rate_up_loan(), {"monthly_payment_jpy": 25_725})
+        self.assertNotIn("monthly_payment_jpy", m["fields"])
+        self.assertEqual(m["imazan_info"]["initial_monthly_payment_jpy"], 25_524.0)
+        self.assertEqual(m["imazan_info"]["next_payment_date"], "2030-10-15")
+
+    def test_table_still_on_initial_amount_is_a_diff(self) -> None:
+        m = one_loan_diff(rate_up_loan(), {"monthly_payment_jpy": 25_524})
+        self.assertEqual(m["fields"]["monthly_payment_jpy"], {"imazan": 25_725.0, "table": 25_524.0})
+
+    def test_continues_from_last_actual_row(self) -> None:
+        loan = rate_up_loan(actualPayments=[
+            {"paymentNumber": 8, "paymentDate": "2030-08-15", "totalPayment": 25_800, "balanceAfter": 410_000},
+        ])
+        # 実績の後に金利が変わらなければ、実績の額が続く
+        self.assertEqual(im.next_payment(loan, ON)["amount"], 25_800)
+        # 実績の後に金利が変われば、実績の残高から計算し直す
+        loan["ratePeriods"].append({"effectiveFrom": "2030-09-15", "annualRatePercent": 4.0})
+        self.assertEqual(im.next_payment(loan, ON)["amount"], im._annuity(410_000, 4.0, 16))
+
+    def test_amount_not_derivable_goes_to_not_compared(self) -> None:
+        bonus = one_loan_diff(rate_up_loan(bonusEnabled=True), {"monthly_payment_jpy": 1})
+        self.assertIn("monthly_payment_jpy", bonus["not_compared"])
+        self.assertNotIn("monthly_payment_jpy", bonus["fields"])
+        self.assertIn("ボーナス", bonus["imazan_info"]["monthly_not_compared_reason"])
+        principal = one_loan_diff(rate_up_loan(repaymentType="equal_principal"), {"monthly_payment_jpy": 1})
+        self.assertIn("monthly_payment_jpy", principal["not_compared"])
+        done = im.next_payment(rate_up_loan(), date(2035, 1, 1))
+        self.assertIsNone(done["amount"])
+
+    def test_rate_type_written_as_sentence_is_not_compared(self) -> None:
+        m = one_loan_diff(rate_up_loan(), {"monthly_payment_jpy": 25_725, "rate_type": "年3.0%（契約書の2ページ）"})
+        self.assertIn("rate_type", m["not_compared"])
+        self.assertFalse(m["diff"], m["fields"])
+        # 読み替えられる書き方で違えば違いに出す
+        m2 = one_loan_diff(rate_up_loan(), {"monthly_payment_jpy": 25_725, "rate_type": "固定（10年）"})
+        self.assertEqual(m2["fields"]["rate_type"], {"imazan": "variable", "table": "固定（10年）"})
 
 
 if __name__ == "__main__":
