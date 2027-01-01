@@ -129,3 +129,7 @@ dx_kyouyuu/06_projects/神・大家さん倶楽部_AI活用推進/運営担当�
 
 # 問合せの経路仕分け・自分発信の見分けの実値（自分のアドレスと名乗り・相手の名前・運営のドメイン。見本 config/re_inquiry_channel.example.yaml は公開。2026-12-30）
 config/re_inquiry_channel.private.yaml
+
+# 家族会議の週次資料（議事録・Studio のプロンプト。家族の情報を含む。公開側は案内の README だけ。2027-01-01）
+docs/N1_NotebookLM/13_家族会議_週次/*
+!docs/N1_NotebookLM/13_家族会議_週次/README.md
