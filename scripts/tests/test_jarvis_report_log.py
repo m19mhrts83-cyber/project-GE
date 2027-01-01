@@ -236,6 +236,30 @@ class SessionModelsTest(unittest.TestCase):
             self.assertIsNone(rl.session_models("ctx_x1", s, u, d / "missing"))
 
 
+class WriteTest(unittest.TestCase):
+    ENV = {"JARVIS_SUPABASE_URL": "https://x.example.invalid/", "JARVIS_SUPABASE_ANON_KEY": "anon-k",
+           "JARVIS_SUPABASE_SERVICE_ROLE_KEY": "service-k", "JARVIS_DASHBOARD_LOGIN_EMAIL": "b@example.invalid",
+           "JARVIS_DASHBOARD_PASSWORD": "pw"}
+
+    def test_writes_with_bot_login_only(self):
+        calls = []
+
+        def post(url, body, headers):
+            calls.append((url, body, headers))
+            return (200, '{"access_token": "t"}') if "/auth/" in url else (201, "")
+
+        rl.write_row({"item": 1}, self.ENV, post)
+        url, body, headers = calls[1]
+        self.assertEqual((url, body), ("https://x.example.invalid/rest/v1/report_log", {"item": 1}))
+        self.assertEqual(headers, {"apikey": "anon-k", "Authorization": "Bearer t", "Prefer": "return=minimal"})
+        self.assertNotIn("service-k", str(calls))
+
+    def test_failure_does_not_show_secrets(self):
+        with self.assertRaises(SystemExit) as c:
+            rl.write_row({}, self.ENV, lambda *a: (400, "invalid"))
+        self.assertNotIn("pw", str(c.exception))
+
+
 class EntriesTest(unittest.TestCase):
     def test_unknown_cause_is_rejected(self):
         with tempfile.TemporaryDirectory() as t:

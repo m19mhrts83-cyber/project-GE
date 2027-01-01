@@ -28,6 +28,7 @@
   python3 scripts/jarvis_report_log.py --check    # entries の claimed（手で書いた時刻）と Orca の値を照合。ずれたら終了コード 1
   python3 scripts/jarvis_report_log.py --summary  # 担当・モデル・作業種別ごとの見立てと実績の差
   python3 scripts/jarvis_report_log.py --dir <場所> --json
+  python3 scripts/jarvis_report_log.py --write <1行の JSON>  # 本番の表へ1行（ボット用ログイン。読み返せない）
 """
 from __future__ import annotations
 
@@ -37,6 +38,8 @@ import os
 import statistics
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -371,6 +374,51 @@ def summary(pairs: Iterable[tuple[dict, dict]]) -> list[dict]:
     return out
 
 
+# ------------------------------------------------------------------ 本番の表へ1行書く（ボット用ログインだけ）
+ENV_FILE = Path.home() / "git-repos" / ".env.jarvis_private"
+
+
+def read_env(path: Path = ENV_FILE) -> dict[str, str]:
+    """設定ファイルの KEY=値。値は表示しない。"""
+    out = {}
+    for ln in path.read_text(encoding="utf-8").splitlines():
+        k, sep, v = ln.strip().removeprefix("export ").partition("=")
+        v = v.strip()
+        if sep and not k.startswith("#"):
+            out[k.strip()] = v[1:-1] if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'" else v
+    return out
+
+
+def http_post(url: str, body: dict, headers: dict[str, str]) -> tuple[int, str]:
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": "report-log", **headers})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, r.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", errors="replace")
+
+
+def bot_headers(env: dict[str, str], post: Callable = http_post) -> dict[str, str]:
+    """ボット用ログインの通行証。管理の鍵（service_role）は使わない。"""
+    url = env["JARVIS_SUPABASE_URL"].rstrip("/")
+    key = env.get("JARVIS_SUPABASE_ANON_KEY") or env["JARVIS_SUPABASE_PUBLISHABLE_KEY"]
+    status, raw = post(url + "/auth/v1/token?grant_type=password",
+                       {"email": env["JARVIS_DASHBOARD_LOGIN_EMAIL"], "password": env["JARVIS_DASHBOARD_PASSWORD"]},
+                       {"apikey": key})
+    if status != 200:
+        raise SystemExit(f"ボット用ログインに失敗（HTTP {status}）")
+    return {"apikey": key, "Authorization": "Bearer " + json.loads(raw)["access_token"]}
+
+
+def write_row(row: dict, env: dict[str, str], post: Callable = http_post) -> None:
+    """report_log に1行。ボット用ログインは読み返せないので return=minimal。"""
+    headers = {**bot_headers(env, post), "Prefer": "return=minimal"}
+    status, raw = post(env["JARVIS_SUPABASE_URL"].rstrip("/") + "/rest/v1/report_log", row, headers)
+    if status != 201:
+        raise SystemExit(f"書けなかった（HTTP {status}）: {raw[:200]}")
+
+
 # ------------------------------------------------------------------ 入出力
 def load_entries(path: Path) -> list[dict]:
     if not path.exists():
@@ -396,7 +444,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--summary", action="store_true")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write", type=Path, help="1行の JSON を本番の表 report_log へ書く（ボット用ログイン）")
     a = ap.parse_args(argv)
+    if a.write:
+        write_row(json.loads(a.write.read_text(encoding="utf-8")), read_env())
+        print("1行書いた")
+        return 0
     entries = load_entries(a.dir / "entries.jsonl")
     if not entries:
         print(f"{a.dir / 'entries.jsonl'} に行が無い", file=sys.stderr)
