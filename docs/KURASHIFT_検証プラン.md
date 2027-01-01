@@ -1,5 +1,7 @@
 # KURASHIFT 検証プラン（ユーザー実行）
 
+> 金額入りの元の版は非公開リポ `project-GE-private` の `docs/KURASHIFT_検証プラン.md`（2027-01-01 に分けた）。ここに金額は書かない。
+
 プラン末尾 To-do: **`verification-with-user`**
 
 技術単体ではなく、**あなたがアプリからサイクルを回し、意図どおり実行できるか**を見る。  
@@ -95,9 +97,9 @@ Jarvis ダッシュボード（パートナーメール等）は **別アプリ*
 | 段 | 内容 | 状態 |
 |---|---|---|
 | **A** | Bloomo を MF（m19m）へ連携 | **完了** |
-| **B** | MF→週次評価。Zaim の Bloomo は手動更新のため数字ずれあり → **MF を正** | **完了**（625,626円） |
+| **B** | MF→週次評価。Zaim の Bloomo は手動更新のため数字ずれあり → **MF を正** | **完了**（金額は非公開） |
 | **C** | あかつきを MF 経由にしたい意図 → **メールOTP必須のため MF 断念**。既存 Playwright＋Zaim を正本のまま継続 | **割り切り完了** |
-| **D** | SBI インデックス評価は **Zaim「SBI 証券」正本**（サイト直ログイン廃止） | **完了**（2026-08-12・1,685,829円） |
+| **D** | SBI インデックス評価は **Zaim「SBI 証券」正本**（サイト直ログイン廃止） | **完了**（2026-08-12）（金額は非公開） |
 
 銀行3件を MF から外した枠は、あかつき用には使わない（戻す／空けたままは任意。財務正本は Zaim）。
 
@@ -169,7 +171,7 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_job_wo
 
 **1A 確定メモ（2026-08-12）**
 
-- 株式・債券等の Core 合計 ≈ **2,162万円**で意図一致（貸付除外）
+- 株式・債券等の Core 合計（金額は非公開）が意図と一致（貸付除外）
 - **確定拠出年金（NRK等）**: 退職まで動かせない・日常の判断対象外 → **当面 KURASHIFT Core／ホーム合計から省く**。資産であることは認めるが、把握・テーマ提案の対象外。後で「退職・ロック資産」枠が欲しくなったら追加
 - **負債（残高）**: 保険契約者貸付をホーム①に参考表示（合計には含めない）
 - **利率・利回り％**: 本線①の合格条件外。→ **B-RATE**（後回しバックログ）に集約
@@ -204,7 +206,7 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_job_wo
 - 提案: `propose-from-status` で「Bloomo 動的スリーブの見直し」新規 draft。年1RBは既存カードを再利用
 - 対象: **インデックス年1リバランス検討**（`6f375115-…`）→ consulting → approved → preview → execute_assist（`executing`・手順4ステップ・live=false）
 - 相談: 「①-B検証: インデックス年1RB」を open で作成しテーマにリンク
-- 仮説更新: SBI評価 1,685,829円を反映（旧「スナップ未取得」を解消）
+- 仮説更新: SBI評価（金額は非公開）を反映（旧「スナップ未取得」を解消）
 
 **1C 検証メモ（2026-08-12）**
 
@@ -235,10 +237,10 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_job_wo
 | 項目 | 結果 |
 |---|---|
 | 実績年 | **2025**（サマリー CSV・Numbers あり） |
-| αβγ | α **17.0%**／β **68.7%**／γ **22.0%**（目標 20/60/20） |
-| ギャップ | α −3.0pp／β +8.7pp／γ +2.0pp |
-| 19不動産 CF | 収入 6,976,458 − 支出 16,936,341 = **−9,959,883** |
-| 教育 | 2,773,536円（世帯収入比 21.4%） |
+| αβγ | （金額は非公開）（目標 20/60/20） |
+| ギャップ | （金額は非公開） |
+| 19不動産 CF | （金額は非公開） |
+| 教育 | （金額は非公開） |
 | ROI行 | CF同上・返済明示行（金額は非公開）（奨学金等） |
 | Step4 | `budget_2025.csv` **268行**生成・`applied=false`・`confirm_apply=false` |
 | スナップ | `kurashift_plan_snapshots` へ **保存成功** |
@@ -389,7 +391,7 @@ cd ~/git-repos && ~/selenium_env/venv/bin/python scripts/jarvis_kurashift_job_wo
 | Zaim confirm | ✅ `/lifeplan?mode=annual` に「Zaim本番反映（要確認）」＋API `ui_confirmed` | 2026-08-13 |
 | `/tax` 手動取込 | ✅ 「3. 手動フォルダ（inbox）を取り込む」＋ドラフト表記 | 2026-08-13 |
 | `/lifeplan` 画面通し | ✅ 年次モード・4段階ルーティン・αβγ／19表示 | 2026-08-13 |
-| `/realestate` 19CF | ✅ Bridge: 収入 6,976,458／支出 16,936,341／CF -9,959,883・loan-tracker リンク | 2026-08-13 |
+| `/realestate` 19CF | ✅ Bridge: 収入／支出／CF（金額は非公開）・loan-tracker リンク | 2026-08-13 |
 | ジョブ詳細に秘密なし | ✅ 一覧に password/token なし（log は theme JSON のみ） | 2026-08-13 |
 | ソニー週次再取得 | ⏸ 01:58 JST は **サービス時間外**（debug HTML title）。誤 `no-table` → 時間外検出を追加。日中に `portfolio_weekly --force` 再検証 | 2026-08-13 |
 | CF月50万 KPI | ✅ ホーム③・`/realestate` に現状÷12とギャップ・定義メモ | 2026-08-13 |
