@@ -352,3 +352,6 @@ config/re_inquiry_channel.private.yaml
 # 家族会議の週次資料（議事録・Studio のプロンプト。家族の情報を含む。公開側は案内の README だけ。2027-01-01）
 docs/N1_NotebookLM/13_家族会議_週次/*
 !docs/N1_NotebookLM/13_家族会議_週次/README.md
+
+# 会員サイトから自動で取った結果（家族の情報を含む。中身は非公開リポの同じ相対パス。2027-01-01）
+215_kamiooya/C1_cursor/browser_automation/output/
