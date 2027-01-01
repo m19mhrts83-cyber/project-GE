@@ -1,5 +1,7 @@
 /** αβγ 分類。区分は明細の印が正しく、名前からの推測は印が無い時だけ。 */
 
+import { isAiConsultIncome } from "./aiConsultIncome";
+
 export type AbgBucket =
   | "alpha"
   | "beta"
@@ -115,6 +117,8 @@ export type AbgYear = {
   year: number;
   periodLabel: string;
   incomeHousehold: number;
+  /** incomeHousehold のうち AIコンサルの収入 */
+  incomeAiConsult: number;
   spendTotal: number;
   alpha: number;
   beta: number;
@@ -144,7 +148,7 @@ export type AbgYear = {
 export function guessAbg(category: string): AbgBucket {
   const c = (category || "").trim();
   if (!c || c.startsWith("合計")) return "other";
-  if (c.startsWith("0.")) return "income";
+  if (c.startsWith("0.") || isAiConsultIncome(c)) return "income";
   if (c.startsWith("19") || /不動産|賃貸|不労所得/.test(c)) return "delta_re";
   if (c.startsWith("21") || /AIリスキリング|AIコンサル/.test(c)) return "delta_re";
   if (c.startsWith("6.2") || c.includes("自己投資")) return "gamma";
@@ -167,9 +171,11 @@ const MARK_BUCKET: Record<string, AbgBucket> = {
 
 /**
  * 区分。取込が明細の印から決めた値（kurashift_finance_category_year.abg）→ 費目名の先頭の印 → 推測、の順。
+ * AIコンサルの収入（19.5）だけは先に決める。Zaim に印が無く、前の取込が推測で delta_re を入れているため。
  * 古い取込は印を落として abg に other / income を入れているので、その2つは印とみなさず推測に回す。
  */
 export function classifyAbg(category: string, stored?: string | null): AbgBucket {
+  if (isAiConsultIncome(category)) return "income";
   if (stored === "alpha" || stored === "beta" || stored === "gamma" || stored === "delta_re") {
     return stored;
   }
@@ -245,6 +251,7 @@ function emptyYear(year: number, periodLabel: string): AbgYear {
     year,
     periodLabel,
     incomeHousehold: 0,
+    incomeAiConsult: 0,
     spendTotal: 0,
     alpha: 0,
     beta: 0,
@@ -283,6 +290,7 @@ export function aggregateAbgFromCategoryYear(
     const exp = Number(r.expense_jpy) || 0;
     if (bucket === "income") {
       out.incomeHousehold += inc;
+      if (isAiConsultIncome(cat)) out.incomeAiConsult += inc;
       continue;
     }
     if (bucket === "delta_re") {
@@ -320,6 +328,7 @@ export function abgYearFromSnapshot(
   periodLabel: string,
   m: {
     income_household_jpy?: number | null;
+    income_ai_consult_jpy?: number | null;
     expense_alpha_jpy?: number | null;
     expense_beta_jpy?: number | null;
     expense_gamma_jpy?: number | null;
@@ -336,6 +345,7 @@ export function abgYearFromSnapshot(
   return {
     ...emptyYear(year, periodLabel),
     incomeHousehold,
+    incomeAiConsult: Number(m.income_ai_consult_jpy) || 0,
     spendTotal,
     alpha,
     beta,

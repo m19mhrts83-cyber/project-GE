@@ -190,6 +190,20 @@ class IngestTest(LifeplanTestBase):
         self.assertEqual((m["expense_gamma_jpy"], m["expense_beta_jpy"]), (7, 0))
         self.assertEqual((m["expense_delta_re_jpy"], m["re19"]["expense_jpy"]), (100, 60))
 
+    def test_ai_consult_income_is_household_not_real_estate(self) -> None:
+        d = self.tax / "2025年度"
+        d.mkdir(parents=True)
+        (d / "Zaim_ライフプラン_サマリー_2025年度.csv").write_text(
+            "カテゴリ,収入（円）,支出（円）\n0.給与,1000,0\n19.5 事業収入(AIコンサル),70,0\n19.1 家賃収入(個人),40,0\n"
+            "21F.AIコンサル,0,9\n19F.賃貸,0,60\n合計,1110,69\n",
+            encoding="utf-8",
+        )
+        m = self.run_main("--step", "ingest_actuals", "--year", "2025", "--dry-run")["metrics"]
+        self.assertEqual((m["income_household_jpy"], m["income_ai_consult_jpy"]), (1070, 70))
+        self.assertEqual((m["income_delta_re_jpy"], m["expense_delta_re_jpy"]), (40, 69))
+        self.assertEqual([r["category"] for r in m["re19"]["rows"]], ["19.1 家賃収入(個人)", "19F.賃貸"])
+        self.assertEqual(m["re19"]["cf_jpy"], -20)
+
     def test_apply_without_keys_saves_state_only(self) -> None:
         self._put_summary()
         res = self.run_main("--step", "ingest_actuals", "--year", "2025")

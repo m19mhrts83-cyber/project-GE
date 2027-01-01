@@ -18,6 +18,7 @@ GUESS = {
     "10.2F.こども学費/結婚_固定": "gamma", "10.3F.学資保険": "alpha", "11.1F.クルマ維持": "beta",
     "12.C.その他/使途不明": "beta", "13.1F.生命保険": "alpha", "13.2F.自動車保険": "beta",
     "15F.奨学金返済": "beta", "17S.帰省・旅行": "beta", "19F.賃貸経営(法人)": "delta_re",
+    "19.1 家賃収入(個人)": "delta_re", "19.4 事業収入(不動産)": "delta_re", "19.5 事業収入(AIコンサル)": "income",
     "20.1S.大型出費": "beta", "21F.AIリスキリング": "delta_re", "21F.AIコンサル": "delta_re",
     "A.C.会社費用": "beta", "A.会社費用(収入)": "other", "B.C.投資": "alpha", "D.保険増加分": "other",
     "E.車売却": "other", "G.ローン借換/新規": "other", "J.外国債受取": "other", "合計": "other",
@@ -34,6 +35,13 @@ class AbgTest(unittest.TestCase):
         self.assertEqual(abg.classify_abg("3C.水道/光熱", "α"), "alpha")
         self.assertEqual(abg.classify_abg("γ.3C.水道/光熱"), "gamma")
         self.assertEqual(abg.classify_abg("3C.水道/光熱", ""), "beta")
+
+    def test_ai_consult_income(self):
+        for name in ("19.5 事業収入(AIコンサル)", "δ.19.5 事業収入(AIコンサル)", "19.5"):
+            self.assertTrue(abg.is_ai_consult_income(name), name)
+            self.assertEqual(abg.classify_abg(name, "δ"), "income")
+        for name in ("19.4 事業収入(不動産)", "19.50 別", "19.1 家賃収入(個人)", "21F.AIコンサル", "", None):
+            self.assertFalse(abg.is_ai_consult_income(name), name)
 
     def test_split_mark(self):
         self.assertEqual(abg.split_mark("β.2C.食費"), ("β", "2C.食費"))

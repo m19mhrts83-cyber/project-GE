@@ -21,6 +21,7 @@ import {
   type FinanceCategoryYearRow,
   type Mark,
 } from "@/lib/abgClassify";
+import { AI_CONSULT_INCOME_LABEL } from "@/lib/aiConsultIncome";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,7 @@ type Metrics = {
   beta_target_pct?: number | null;
   gamma_target_pct?: number | null;
   income_household_jpy?: number | null;
+  income_ai_consult_jpy?: number | null;
   expense_alpha_jpy?: number | null;
   expense_beta_jpy?: number | null;
   expense_gamma_jpy?: number | null;
@@ -167,6 +169,11 @@ function AbgYearCard({
           ? ` · 世帯収入 ${fmtYen(data.incomeHousehold)}（参考）`
           : ""}
       </p>
+      {data?.incomeAiConsult ? (
+        <p className="meta">
+          うち {AI_CONSULT_INCOME_LABEL} {fmtYen(data.incomeAiConsult)}
+        </p>
+      ) : null}
       <AbgBar
         label="α 貯蓄・投資"
         pct={data?.alphaPct}
@@ -325,7 +332,7 @@ export default async function LifeplanPage({
         </header>
         <p className="meta" style={{ margin: "0 0 8px" }}>
           分母は世帯収入ではなく、暮らしの支出合計です。目標は α20 / β60 / γ20。
-          ここの ○△× は目標との差（±3pt / ±8pt）です。下の固定→変動の識別（変えにくさ）とは別です。αβγ は Zaim の費目に付けた印で分け、δ（不動産・事業）は分母に含めません。
+          ここの ○△× は目標との差（±3pt / ±8pt）です。下の固定→変動の識別（変えにくさ）とは別です。αβγ は Zaim の費目に付けた印で分け、δ（不動産・AI の支出）は分母に含めません。{AI_CONSULT_INCOME_LABEL}は不動産ではなく世帯収入に入れます。
         </p>
         <ul className="meta" style={{ margin: 0, paddingLeft: 18 }}>
           {ABG_MEANING.map((x) => (

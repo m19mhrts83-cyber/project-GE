@@ -18,6 +18,8 @@ REPO = Path(__file__).resolve().parents[1]
 STATE = Path.home() / "git-repos" / ".jarvis_state" / "kurashift_re_revise"
 sys.path.insert(0, str(REPO / "scripts"))
 
+from jarvis_kurashift_abg import is_ai_consult_income  # noqa: E402
+
 
 def sb_client():
     url = os.environ.get("JARVIS_SUPABASE_URL")
@@ -65,6 +67,8 @@ def main() -> int:
         )
         for r in rows:
             cat = (r.get("category") or "")
+            if is_ai_consult_income(cat):
+                continue  # 19系でも不動産ではなく家計の収入
             if "19" in cat or "賃貸" in cat or "家賃" in cat:
                 actual_ytd += int(float(r.get("income_jpy") or 0)) - int(
                     float(r.get("expense_jpy") or 0)

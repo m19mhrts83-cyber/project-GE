@@ -1,5 +1,7 @@
 /** ③-A: Zaim 投影 `kurashift_finance_category_year` から個人／法人／合算を集計。 */
 
+import { isAiConsultIncome } from "./aiConsultIncome";
+
 export type FinanceCategoryYearRow = {
   fiscal_year: number;
   category: string | null;
@@ -16,6 +18,7 @@ export type ReCfBucket = {
 };
 
 function isRe19(cat: string): boolean {
+  if (isAiConsultIncome(cat)) return false; // 19系でも家計の収入
   return (
     cat.startsWith("19") ||
     cat.includes("不動産") ||
