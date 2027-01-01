@@ -94,6 +94,7 @@ zsh scripts/install_demand_persona_513_launchd.sh                  # 定時の�
 - Mac の Python 環境（既定は `~/selenium_env/venv/bin/python`）。足す物: `pyyaml`・`supabase`
 - 点検の本体: `scripts/jarvis_demand_persona_trial_513.py`（`run`・`status`・`trial --sample`）
 - 定時: `scripts/install_demand_persona_513_launchd.sh` と `launchd/demand_persona_513_runner.sh`
+  - ランナーの確かめ: `launchd/demand_persona_513_runner.sh --check`（鍵・Webhook の有無、Python と pyyaml・supabase、ノートの置き場と件数。通信・送信・書き込みなし。足りなければ終了コード 1）／`--dry-run`（読むだけで送らない・前回の値も変えない）。設定の見本は `config/demand_persona_513_runner.example.env`、テストは `scripts/tests/test_demand_persona_513_runner.py`。画面（Selenium・ブラウザ）は使わないので画面ロック中でも動く
 - 材料の取込と台帳への反映（513 はしない・前提として要る）: `scripts/jarvis_kurashift_obsidian_pick_sync.py` と `launchd/bucho_inbox_poll_runner.sh`（15分ごと）
 - Slack の Webhook（`#report`・`#ops`）
 
@@ -105,3 +106,4 @@ zsh scripts/install_demand_persona_513_launchd.sh                  # 定時の�
 | 2026-12-26 | 試運転版（dry-run）と flow.json の埋め直し・未決 Q1〜Q9（アイテム520） |
 | 2026-12-26 | Q1〜Q9 確定（全部 A）で運用へ。前回と比べる報告・平日8:30の定時 |
 | 2026-12-28 | 「人に渡す時に変える所」「入れる物の一覧」を足した（アイテム455） |
+| 2027-01-01 | ランナーの設定（Python・ログ置き場・残す日数）を外へ出し、--check・--dry-run・使い方・テストを足した。.env が無い日は何も動かさず止まる（アイテム570） |
