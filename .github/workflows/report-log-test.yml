@@ -7,6 +7,8 @@ on:
       - scripts/jarvis_report_log.py
       - scripts/tests/test_jarvis_report_log.py
       - .github/workflows/report-log-test.yml
+      - apps/jarvis-dashboard/supabase/review/report_log.sql
+      - apps/jarvis-dashboard/tests/reportLogSql.test.mjs
 
 permissions:
   contents: read
@@ -21,3 +23,17 @@ jobs:
         with:
           python-version: "3.12"
       - run: python3 -m unittest scripts/tests/test_jarvis_report_log.py
+
+  table-draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/jarvis-dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: node --experimental-strip-types --test tests/reportLogSql.test.mjs
