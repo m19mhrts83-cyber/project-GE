@@ -101,6 +101,8 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 ~/selenium_env/venv/bin/python scripts/jarvis_teiki_barai_chance.py --run --push
 # ETC（取得反映＋ダッシュ＋Slack）
 ~/selenium_env/venv/bin/python scripts/jarvis_etc_rebate_fetch.py --apply --push
+# ETC の定例ランナー（launchd と同じ呼び方）。設定の確かめだけ: --check（ログインしない）・使い方: --help
+launchd/etc_rebate_monthly_runner.sh --check
 # Vポイント定例
 ~/selenium_env/venv/bin/python scripts/jarvis_vpoint_routine.py --apply --push
 # Slack だけ dry-run
@@ -169,6 +171,7 @@ zsh launchd/uninstall_card_benefit_monthly_launchd.sh
 | 2026-12-08 | **Bonvoy の集計を修正**。①プラチナエリートの集計期間を暦年に（根拠: AMEX の 2026-12-02 の案内メール）。無料宿泊は 3/1 起点のまま。期間は段ごとに持てる（`tiers[].period`）。②年会費の消費税の行が利用額に入っていたので除外（`zaim_fee_tax`。年会費と同じ日・同じカードで、お店が「消費税」の行だけ）。反映は `jarvis_card_benefit_watch.py --refresh-bonvoy` で再集計してから。単体テスト `scripts/tests/test_card_benefit_periods.py` |
 | 2026-12-08 | **年間特典の取込を2件修正**。①Bonvoy は取込 index の行に負の支出行（値引き・返金）が無く過大だったので、CSV の支出行を直接読んで純額で足す（同じ内容の行もまとめない。「集計に含めない」の行は数える）。②Olive の月次メールの件名が『継続特典条件達成状況のお知らせ』に変わり新規0件だったので、新旧の件名を検索し、本文の集計期間も保存。反映は `jarvis_card_benefit_watch.py --refresh` |
 | 2026-12-25 | **Vpass 残高の見かけの赤を直す（アイテム589）**。①失敗の理由を種類ごとの終了コードに分けた（1 原因不明・4 アクセス集中・5 認証情報が未設定・6 ログインできていない・7 時間切れ）。以前は1つの理由に「アクセス集中・認証・未設定など」を並べていたので、600室の🔴見張りが語だけを見て1回目から「ログイン切れ（人の操作が必要）」にしていた。人の操作が要らない理由には「ログイン」「認証」を入れない。②例外の型名を理由の末尾に残す（以前は捨てていて原因を追えなかった）。③一時的な失敗（1・4・7・時間切れ）だけ、1時間以上あけて同じ日にもう1回取り直す（朝の取りこぼし → 09:40 の定例。1日2回まで）。ログインできていない・画面が変わった失敗は翌日まで取らない |
+| 2027-01-01 | **ETC 月次ランナーを人に渡せる形に（アイテム570）**。`launchd/etc_rebate_monthly_runner.sh`: Python・ログ置き場・秘密の .env の場所を `JARVIS_PYTHON`（→`JARVIS_PYTHON_MAC`）・`JARVIS_ETC_REBATE_LOG_DIR`・`JARVIS_ENV_FILE` で変えられるように（既定は従来どおり。見本 `config/etc_rebate_monthly_runner.example.env`）。本体にも同じ .env の場所を渡す。`--check`（.env・ID/パスワードの有無・Python・playwright と Chromium・本体の `--check-config`。ログインしない）・`--dry-run`（本体の `--dry-run`。ログインはする）・`--help` を追加。ログの最後に `# end exit=<コード>` を必ず残す（以前は失敗時に残らなかった）。.env の読めない行のエラー文（値の切れ端が混ざる）を別ログへ書かないように。画面: 本体は Playwright の Chromium を画面なしで開く（Selenium は使わない）。手元の偽サイトで画面なしの取得が通ることを既存の `HeadlessLocalTests` で確かめた。launchd の入れ直しは不要（plist は引数なしで呼ぶまま）。単体テスト `scripts/tests/test_etc_rebate_monthly_runner.py` |
 
 ## Slack は異常の時だけ（2026-12-11 松野さん「報告を減らす枠組み」）
 
