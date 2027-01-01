@@ -8,7 +8,7 @@ on:
       - scripts/tests/test_jarvis_report_log.py
       - .github/workflows/report-log-test.yml
       - apps/jarvis-dashboard/supabase/migrations/20270101125808_report_log_table.sql
-      - apps/jarvis-dashboard/supabase/review/report_log_sequence.sql
+      - apps/jarvis-dashboard/supabase/migrations/20270101131036_report_log_sequence.sql
       - apps/jarvis-dashboard/tests/reportLogSql.test.mjs
 
 permissions:

@@ -1,4 +1,4 @@
-// 報告ログの表（本番に適用済みの migration）と、連番の権限を締める案（未適用）を PGlite で確かめる。架空の値だけ。
+// 報告ログの表（本番に適用済みの migration）と、連番の権限を締める migration（本番に適用済み）を PGlite で確かめる。架空の値だけ。
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -101,11 +101,11 @@ test('実績・止め・失敗の行がある依頼には当初を書けない�
   }
 });
 
-test('連番の権限を締める案: 3役の権限が消え、ボット用ログインの挿入は通る', async () => {
+test('連番の権限を締める migration: 3役の権限が消え、ボット用ログインの挿入は通る', async () => {
   const privs = async () => (await db.query(`select bool_or(has_sequence_privilege(r, 'public.report_log_id_seq', p)) as any
     from unnest(array['anon','authenticated','service_role']) r, unnest(array['usage','select','update']) p`)).rows[0].any;
-  assert.equal(await privs(), true); // 本番と同じ、既定の権限が付いた状態
-  await db.exec(file('review/report_log_sequence.sql'));
+  assert.equal(await privs(), true); // 締める前の本番と同じ、既定の権限が付いた状態
+  await db.exec(file('migrations/20270101131036_report_log_sequence.sql'));
   assert.equal(await privs(), false);
   const maxId = async () => Number((await as('authenticated', OWNER, 'select max(id) as m from public.report_log'))[0].m);
   const before = await maxId();
