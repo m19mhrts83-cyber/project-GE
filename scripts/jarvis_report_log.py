@@ -19,6 +19,8 @@
   処理 … 分の見立て（minutes）の当初と更新を、処理の分（着手〜完了から waits を引いた分）と比べる。waits が書かれていなければ「未計測」
          （待ちが無ければ "waits": [] と書く。分の幅 [60, 90] は、幅の中なら差0、外なら近い端との差）
 作業の単位は「アイテム＋最初の依頼の ts（request_ts。無ければ requested_at）」。同じスレッドでも依頼の ts が違えば別の作業。
+どちらも UNIX 秒.6桁にそろえる（表の案 report_log.sql の request_ts と同じ形）。同じ依頼のやり直し（別の実行 ID）は、
+最初の依頼の値を引き継いで書く（当初の見立てはそのまま、やり直しの見立ては更新になる）。
 集計は、未計測を含む全件数・計測率・絶対誤差の中央値・測れた件数を出す。
 
 使い方:
@@ -37,6 +39,7 @@ import subprocess
 import sys
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -167,17 +170,26 @@ def session_models(dispatch_id: str, since: datetime | None, until: datetime | N
     return found if hit else None
 
 
-def request_time(entry: dict) -> datetime | None:
-    v = entry.get("request_ts")
+def request_key(entry: dict) -> str | None:
+    """依頼を見分ける値。表の request_ts と同じ形（UNIX 秒.6桁）。分からなければ None。"""
     try:
-        return parse_ts(float(v)) if v is not None else parse_ts(entry.get("requested_at"))
-    except (TypeError, ValueError):
-        return parse_ts(entry.get("requested_at"))
+        v = Decimal(str(entry.get("request_ts")))
+        if v.is_finite():
+            return f"{v:.6f}"
+    except InvalidOperation:
+        pass
+    d = parse_ts(entry.get("requested_at"))
+    return f"{int(d.replace(microsecond=0).timestamp())}.{d.microsecond:06d}" if d else None
+
+
+def request_time(entry: dict) -> datetime | None:
+    key = request_key(entry)
+    return parse_ts(float(key)) if key else None
 
 
 def work_key(entry: dict) -> str:
     """作業の単位。依頼の ts が分からない行は、ほかの行とまとめない。"""
-    req = entry.get("request_ts") or entry.get("requested_at")
+    req = request_key(entry)
     return f"item-{entry.get('item')}@{req}" if req else str(entry.get("id"))
 
 

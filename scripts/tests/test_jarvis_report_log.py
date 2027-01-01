@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -168,6 +169,27 @@ class HandCalculationTest(unittest.TestCase):
         split = rl.works([({**a[0], "request_ts": "1.0", "thread_ts": "0.5"}, a[1]),
                           ({**b[0], "request_ts": "2.0", "thread_ts": "0.5"}, b[1])])
         self.assertEqual((len(merged), len(split)), (1, 2))
+
+    def test_rerun_keeps_initial_and_other_request_is_separate(self):
+        a = work("A", "15:00:00", "15:05:00", "15:06:00", [{"said_at": t("15:00:00"), "due": t("15:10:00")}], waits=[])
+        b = work("B", "16:00:00", "16:05:00", "16:06:00", [{"said_at": t("16:00:00"), "due": t("16:30:00")}], waits=[])
+        first = ({**a[0], "request_ts": "1798700000.000001", "run": {"id": "ctx_a"}}, a[1])
+        rerun = ({**b[0], "request_ts": "1798700000.000001", "run": {"id": "ctx_rerun"}}, b[1])
+        [w] = rl.works([rerun, first])  # 並びが逆でも当初は先に出した方
+        self.assertEqual((w["shown"]["initial"]["due"], w["shown"]["latest"]["due"]), (t("15:10:00"), t("16:30:00")))
+        other = ({**rerun[0], "request_ts": "1798700000.000002"}, rerun[1])
+        self.assertEqual([x["shown"]["initial"]["due"] for x in rl.works([first, other])], [t("15:10:00"), t("16:30:00")])
+
+    def test_request_key_has_one_form_shared_with_table(self):
+        keys = [rl.request_key(e) for e in (
+            {"request_ts": "1798700000.5"}, {"request_ts": 1798700000.5},
+            {"requested_at": "2026-12-31T15:53:20.500+09:00"}, {"requested_at": "2026-12-31T06:53:20.500Z"})]
+        self.assertEqual(set(keys), {"1798700000.500000"})
+        sql = (Path(__file__).resolve().parents[2] / "apps/jarvis-dashboard/supabase/review/report_log.sql").read_text(encoding="utf-8")
+        pattern = re.search(r"request_ts ~ '([^']+)'", sql).group(1)
+        self.assertRegex(keys[0], pattern)
+        self.assertIsNone(rl.request_key({"request_ts": "NaN"}))
+        self.assertIsNone(rl.request_key({}))
 
     def test_shown_stops_at_next_request(self):
         first = {**ENTRY, "request_ts": None, "requested_at": t("14:55:00")}
