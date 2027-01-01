@@ -4,6 +4,7 @@
  */
 
 import { fetchedDayJst, liquidityStamp } from "./liquidityLatest";
+import { AI_CONSULT_INCOME_LABEL, isAiConsultIncome } from "./aiConsultIncome";
 import fs from "fs";
 import path from "path";
 import {
@@ -420,6 +421,23 @@ export function composeHouseholdBs(args: {
         entity: "combined",
       });
     }
+  }
+
+  const aiConsultJpy = (args.categoryYear ?? [])
+    .filter((r) => r.fiscal_year === yNum && isAiConsultIncome(r.category))
+    .reduce((sum, r) => sum + num(r.income_jpy), 0);
+  if (aiConsultJpy > 0) {
+    rows.push({
+      id: "ai_consult_income",
+      label: AI_CONSULT_INCOME_LABEL,
+      quadrant: "income",
+      // 自分が働いて得る収入なので給与と同じ扱い（「ポケットに入る収入」には数えない）
+      band: "engine",
+      amountJpy: aiConsultJpy,
+      countsTowardTotal: true,
+      hint: "Zaim年次",
+      entity: "combined",
+    });
   }
 
   const mqCombined = mqSlice(args.mqFacts, year, "combined");
