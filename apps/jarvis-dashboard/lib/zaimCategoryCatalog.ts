@@ -113,6 +113,7 @@ export const ZAIM_CATEGORY_CATALOG: ZaimCategoryEntry[] = [
     group: "β 生活",
     genres: [],
   },
+  { value: "β.21F.AIコンサル", label: "21F. AIコンサル", group: "β 生活", genres: [] },
   { value: "B.C.投資", label: "B.C. 投資", group: "投資・法人", genres: [] },
   {
     value: "A.C.会社費用",
