@@ -50,6 +50,7 @@ DB: Supabase **`jarvis-dashboard`**（`JARVIS_SUPABASE_*`）
 - ③-C: `/realestate/properties` — 号室・RR合計 vs 月返済・合算金利・DSCR
 - ③-D: `/realestate/finance-pack` — 物件／運転／フリー／教育 × 個人／法人、マイナ共通、コピーのみ（送信なし）
 - loan-tracker: OneDrive `240_融資/loan_tracker_export/loans.json` → `jarvis_kurashift_loan_tracker_sync.py --apply` で投影（**二重入力しない**）
+  - 2027-01-01（アイテム862）: イマザンの元データを Drive のファイルIDで読む `jarvis_imazan_source.py`（読むだけ・写し＋sha256・形が違えば止める・本番表との違いの一覧）と、`--source imazan`（下見だけ）を足した。**既定の同期元は loans.json のまま**。切替は別承認
 - B-RATE-4b: 残高加重合算金利（キャラメル目安 ≈2.55%）
 - 買い進め Excel: ingest／STEP3 export
 - 履歴: lifeplan `.numbers` + Zaim → `kurashift_lifeplan_*` / `kurashift_finance_*`

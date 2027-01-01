@@ -1,0 +1,629 @@
+#!/usr/bin/env python3
+"""借入残高チェッカー（イマザン）の元データを、Drive のファイルIDで読むだけで取る。
+
+何をする:
+  1. Drive の元データ（JSON）を **ファイルID** で取る（名前では探さない）。drive.readonly だけ。書き込みはしない。
+  2. 取るたびに、中身の写しと sha256 を非公開の置き場（IMAZAN_SNAPSHOT_DIR）に残し、manifest.jsonl に1行足す。
+  3. 形を確かめる。想定と違う時は止めて知らせる（終了コード 3）。知らせには「最後の良い写し」と
+     「最終同期日」と「古い」の印を出す。良い写しの指し先（last_good.json）は動かさない。
+  4. --diff の時は、借入IDの対応表（IMAZAN_ID_MAP_PATH）で本番表の行と結び、違いの一覧を出す。
+     本番表・イマザン・loans.json のどれも書き換えない。
+
+引数:
+  --check        設定とファイルの有無だけ確かめる（Drive にもつながない）
+  --fetch        Drive から取って写しを残し、形を確かめる（既定）
+  --snapshot P   Drive ではなく手元の写し P を確かめる（テスト・やり直し用。写しは残さない）
+  --diff         取った（または --snapshot の）データと本番表の違いの一覧を出す
+  --table-json P 本番表の行（JSON の配列）を P から読む。無ければ Supabase を SELECT だけで読む
+  --json         結果を JSON で出す
+
+出力: 標準出力に要約。最後の行は "IMAZAN_RESULT:{...}"（ok・sha256・stale・last_good など）。
+終了コード: 0=成功 / 2=設定・取得の失敗 / 3=形が想定と違う（止めた）。
+
+必要な設定（環境変数。値はログに出さない。型は config/personal.example.env）:
+  IMAZAN_DRIVE_FILE_ID      元データの Drive ファイルID（必須）
+  IMAZAN_DRIVE_TOKEN_PATH   Drive を読む OAuth トークン（drive.readonly が入った物）。
+                            無ければ LOAN_TRACKER_DRIVE_TOKEN_PATH を使う
+  IMAZAN_SNAPSHOT_DIR       写しの置き場（既定 ~/.jarvis_reports/imazan_snapshots。リポの外・非公開）
+  IMAZAN_ID_MAP_PATH        借入IDの対応表（JSON・非公開）。型は config/imazan_id_map.example.json
+  JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY   --diff で --table-json が無い時だけ（SELECT だけ）
+
+対応表の scope:
+  imazan      イマザンと結ぶ行（既定）。対応先が無ければ警告
+  asset_side  イマザンの外・資産の側で出す行（保険の契約者貸付など）。イマザンに無くても警告にしない
+
+テスト: scripts/tests/test_imazan_source.py（通信なし・架空のデータだけ）
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping, Optional
+
+FILE_ID_ENV = "IMAZAN_DRIVE_FILE_ID"
+TOKEN_ENV = "IMAZAN_DRIVE_TOKEN_PATH"
+TOKEN_FALLBACK_ENV = "LOAN_TRACKER_DRIVE_TOKEN_PATH"
+SNAPSHOT_DIR_ENV = "IMAZAN_SNAPSHOT_DIR"
+ID_MAP_ENV = "IMAZAN_ID_MAP_PATH"
+DEFAULT_SNAPSHOT_DIR = Path("~/.jarvis_reports/imazan_snapshots")
+DRIVE_READONLY = ["https://www.googleapis.com/auth/drive.readonly"]
+TABLE = "kurashift_loan_tracker_loans"
+SECRET_ENVS = ("JARVIS_SUPABASE_SERVICE_ROLE_KEY", "JARVIS_SUPABASE_URL", FILE_ID_ENV)
+
+# ---- 形（この形から外れたら止める） ----------------------------------------------------------
+TOP_REQUIRED = {"version": (int,), "loans": (list,)}
+LOAN_REQUIRED = {
+    "id": (str,),
+    "name": (str,),
+    "principal": (int, float),
+    "startDate": (str,),
+    "firstPaymentDate": (str,),
+    "paymentDay": (int,),
+    "totalPayments": (int,),
+    "repaymentType": (str,),
+    "ratePeriods": (list,),
+}
+REPAYMENT_TYPES = ("equal_payment", "equal_principal")
+RATE_TYPES = ("fixed", "variable")
+DATE_KEYS = ("startDate", "firstPaymentDate")
+
+
+class ShapeError(ValueError):
+    """元データの形が想定と違う。"""
+
+
+def _env(env: Optional[Mapping[str, str]]) -> Mapping[str, str]:
+    return os.environ if env is None else env
+
+
+def _get(env: Optional[Mapping[str, str]], key: str) -> str:
+    return (_env(env).get(key) or "").strip()
+
+
+def redact(text: str, env: Optional[Mapping[str, str]] = None) -> str:
+    for k in SECRET_ENVS:
+        v = _get(env, k)
+        if v and len(v) >= 6:
+            text = text.replace(v, f"<{k}>")
+    return text
+
+
+def snapshot_dir(env: Optional[Mapping[str, str]] = None) -> Path:
+    raw = _get(env, SNAPSHOT_DIR_ENV)
+    return (Path(raw) if raw else DEFAULT_SNAPSHOT_DIR).expanduser()
+
+
+def token_path(env: Optional[Mapping[str, str]] = None) -> Optional[Path]:
+    raw = _get(env, TOKEN_ENV) or _get(env, TOKEN_FALLBACK_ENV)
+    first = raw.split(",")[0].strip() if raw else ""
+    return Path(first).expanduser() if first else None
+
+
+def _is_date(v: Any) -> bool:
+    if not isinstance(v, str):
+        return False
+    try:
+        date.fromisoformat(v[:10])
+    except ValueError:
+        return False
+    return True
+
+
+def validate_shape(payload: Any) -> list:
+    """形の誤りを文字で返す（空なら良い）。知らない欄が増えただけなら誤りにしない。"""
+    errs: list = []
+    if not isinstance(payload, dict):
+        return ["一番外が JSON のオブジェクトではない"]
+    for k, types in TOP_REQUIRED.items():
+        if k not in payload:
+            errs.append(f"一番外に {k} が無い")
+        elif isinstance(payload[k], bool) or not isinstance(payload[k], types):
+            errs.append(f"一番外の {k} の型が違う")
+    loans = payload.get("loans")
+    if not isinstance(loans, list):
+        return errs
+    seen: set = set()
+    for i, loan in enumerate(loans):
+        where = f"loans[{i}]"
+        if not isinstance(loan, dict):
+            errs.append(f"{where} がオブジェクトではない")
+            continue
+        for k, types in LOAN_REQUIRED.items():
+            if k not in loan:
+                errs.append(f"{where} に {k} が無い")
+            elif isinstance(loan[k], bool) or not isinstance(loan[k], types):
+                errs.append(f"{where}.{k} の型が違う")
+        lid = loan.get("id")
+        if isinstance(lid, str):
+            if lid in seen:
+                errs.append(f"{where}.id が重なっている")
+            seen.add(lid)
+        for k in DATE_KEYS:
+            if k in loan and not _is_date(loan[k]):
+                errs.append(f"{where}.{k} が日付でない")
+        if loan.get("repaymentType") not in REPAYMENT_TYPES and "repaymentType" in loan:
+            errs.append(f"{where}.repaymentType が知らない値")
+        if "rateType" in loan and loan["rateType"] not in RATE_TYPES:
+            errs.append(f"{where}.rateType が知らない値")
+        periods = loan.get("ratePeriods")
+        if isinstance(periods, list):
+            if not periods:
+                errs.append(f"{where}.ratePeriods が空")
+            for j, p in enumerate(periods):
+                if not isinstance(p, dict) or not _is_date(p.get("effectiveFrom")) or not isinstance(
+                    p.get("annualRatePercent"), (int, float)
+                ) or isinstance(p.get("annualRatePercent"), bool):
+                    errs.append(f"{where}.ratePeriods[{j}] の形が違う")
+    return errs
+
+
+def sha256_hex(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+# ---- 写しと manifest ---------------------------------------------------------------------------
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _private(path: Path) -> None:
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def read_last_good(sdir: Path) -> Optional[dict]:
+    p = sdir / "last_good.json"
+    if not p.is_file():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def record_snapshot(
+    raw: bytes,
+    sdir: Path,
+    *,
+    meta: Optional[Mapping[str, Any]] = None,
+    fetched_at: Optional[str] = None,
+) -> dict:
+    """写しを残して形を確かめ、manifest に1行足す。良い時だけ last_good.json を進める。"""
+    fetched_at = fetched_at or _now()
+    sdir.mkdir(parents=True, exist_ok=True)
+    prev = read_last_good(sdir)
+    try:
+        os.chmod(sdir, 0o700)
+    except OSError:
+        pass
+    digest = sha256_hex(raw)
+    stamp = fetched_at.replace("-", "").replace(":", "")
+    path = sdir / f"{stamp}_{digest[:12]}.json"
+    path.write_bytes(raw)
+    _private(path)
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+        errs = validate_shape(payload)
+    except (UnicodeDecodeError, ValueError):
+        payload, errs = None, ["JSON として読めない"]
+    entry = {
+        "fetched_at": fetched_at,
+        "sha256": digest,
+        "path": path.name,
+        "ok": not errs,
+        "errors": errs[:20],
+        "data_version": payload.get("version") if isinstance(payload, dict) else None,
+        "data_updated_at": payload.get("updatedAt") if isinstance(payload, dict) else None,
+        "drive_modified_time": (meta or {}).get("modifiedTime"),
+        "drive_version": (meta or {}).get("version"),
+        # 最後の良い写しから中身が変わったか（値を変えた写しの印）
+        "changed_since_last_good": prev is None or prev.get("sha256") != digest,
+    }
+    manifest = sdir / "manifest.jsonl"
+    with manifest.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    _private(manifest)
+    if not errs:
+        good = sdir / "last_good.json"
+        good.write_text(json.dumps(entry, ensure_ascii=False, indent=2), encoding="utf-8")
+        _private(good)
+    return {"entry": entry, "payload": payload if not errs else None, "last_good": read_last_good(sdir)}
+
+
+def stop_notice(errors: list, last_good: Optional[dict]) -> dict:
+    """形が違う時の知らせ。最後の良い写しと最終同期日を添え、古い印を付ける。"""
+    if last_good:
+        msg = (
+            f"イマザンの元データの形が想定と違うので止めた（{len(errors)}件）。"
+            f"最後の良い写し: {last_good.get('path')}（sha256 {str(last_good.get('sha256'))[:12]}）・"
+            f"最終同期日: {last_good.get('fetched_at')}。画面の値はこの日より古い。"
+        )
+    else:
+        msg = f"イマザンの元データの形が想定と違うので止めた（{len(errors)}件）。良い写しはまだ無い。"
+    return {
+        "ok": False,
+        "stale": True,
+        "reason": "shape_changed",
+        "errors": errors[:20],
+        "last_good": (last_good or {}).get("path"),
+        "last_good_sha256": (last_good or {}).get("sha256"),
+        "last_synced_at": (last_good or {}).get("fetched_at"),
+        "message": msg,
+    }
+
+
+# ---- Drive（読むだけ） ---------------------------------------------------------------------------
+def drive_service(path: Path) -> Any:
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+
+    # 取り直すアクセストークンを drive.readonly に絞る
+    creds = Credentials.from_authorized_user_file(str(path), scopes=DRIVE_READONLY)
+    if not creds.valid and creds.refresh_token:
+        creds.refresh(Request())
+    return build("drive", "v3", credentials=creds, cache_discovery=False)
+
+
+def fetch_by_id(svc: Any, file_id: str) -> tuple:
+    """ファイルIDで中身とメタデータを取る（get と get_media だけ。書く API は呼ばない）。"""
+    import io
+
+    from googleapiclient.http import MediaIoBaseDownload
+
+    meta = svc.files().get(fileId=file_id, fields="id,mimeType,modifiedTime,version,size,trashed").execute()
+    buf = io.BytesIO()
+    downloader = MediaIoBaseDownload(buf, svc.files().get_media(fileId=file_id))
+    done = False
+    while not done:
+        _, done = downloader.next_chunk()
+    return buf.getvalue(), meta
+
+
+# ---- 対応表と違いの一覧 ---------------------------------------------------------------------------
+def load_id_map(path: Path) -> list:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    entries = data.get("entries") if isinstance(data, dict) else data
+    if not isinstance(entries, list):
+        raise ValueError("対応表に entries（配列）が無い")
+    out = []
+    for e in entries:
+        scope = e.get("scope") or "imazan"
+        if scope not in ("imazan", "asset_side"):
+            raise ValueError(f"対応表の scope が知らない値: {scope}")
+        out.append({"table_id": e.get("table_id"), "imazan_id": e.get("imazan_id"), "scope": scope})
+    return out
+
+
+def rate_at(loan: Mapping[str, Any], on: date) -> Optional[float]:
+    periods = sorted(
+        (p for p in loan.get("ratePeriods") or [] if isinstance(p, dict)), key=lambda p: str(p.get("effectiveFrom"))
+    )
+    cur = None
+    for p in periods:
+        if str(p.get("effectiveFrom"))[:10] <= on.isoformat():
+            cur = p.get("annualRatePercent")
+    if cur is None and periods:
+        cur = periods[0].get("annualRatePercent")
+    return float(cur) if cur is not None else None
+
+
+def payoff_date(loan: Mapping[str, Any]) -> Optional[str]:
+    try:
+        first = date.fromisoformat(str(loan["firstPaymentDate"])[:10])
+        n = int(loan["totalPayments"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    months = first.month - 1 + n - 1
+    return f"{first.year + months // 12:04d}-{months % 12 + 1:02d}"
+
+
+def latest_actual_balance(loan: Mapping[str, Any]) -> Optional[float]:
+    rows = [r for r in loan.get("actualPayments") or [] if isinstance(r, dict) and r.get("balanceAfter") is not None]
+    if not rows:
+        return None
+    rows.sort(key=lambda r: (int(r.get("paymentNumber") or 0), str(r.get("paymentDate") or "")))
+    return float(rows[-1]["balanceAfter"])
+
+
+def imazan_view(loan: Mapping[str, Any], on: date) -> dict:
+    """本番表の欄に合わせて、イマザンの値を並べる（比べるためだけ。書き込みには使わない）。"""
+    monthly = loan.get("standardMonthlyPayment") if loan.get("repaymentType") == "equal_payment" else None
+    return {
+        "name": loan.get("name"),
+        "lender": loan.get("bankName"),
+        "principal_jpy": float(loan["principal"]) if loan.get("principal") is not None else None,
+        "rate_pct": rate_at(loan, on),
+        "rate_type": loan.get("rateType"),
+        "start_date": str(loan.get("startDate"))[:10] if loan.get("startDate") else None,
+        "payoff_month": payoff_date(loan),
+        "monthly_payment_jpy": float(monthly) if monthly is not None else None,
+        "balance_jpy": latest_actual_balance(loan),
+    }
+
+
+def table_view(row: Mapping[str, Any]) -> dict:
+    def f(v: Any) -> Optional[float]:
+        try:
+            return None if v is None or v == "" else float(v)
+        except (TypeError, ValueError):
+            return None
+
+    payoff = row.get("payoff_date")
+    return {
+        "name": row.get("name"),
+        "lender": row.get("lender"),
+        "principal_jpy": f(row.get("principal_jpy")),
+        "rate_pct": f(row.get("rate_pct")),
+        "rate_type": row.get("rate_type"),
+        "start_date": str(row.get("start_date"))[:10] if row.get("start_date") else None,
+        "payoff_month": str(payoff)[:7] if payoff else None,
+        "monthly_payment_jpy": f(row.get("monthly_payment_jpy")),
+        "balance_jpy": f(row.get("balance_jpy")),
+    }
+
+
+def rate_type_word(v: Any) -> str:
+    """fixed / variable にそろえる。本番表の「変動（…）」のような書き方は頭の2文字で見る。"""
+    s = str(v).strip()
+    if s.startswith("固定") or s == "fixed":
+        return "fixed"
+    if s.startswith("変動") or s == "variable":
+        return "variable"
+    return s
+
+
+# イマザンが値を持たない時は比べない欄（残高は実績の行が無いと出ない・月額は元利均等の時だけ）
+NOT_COMPARED_WHEN_IMAZAN_EMPTY = ("balance_jpy", "monthly_payment_jpy")
+
+
+def _same(key: str, a: Any, b: Any) -> bool:
+    if a is None or b is None:
+        return a is None and b is None
+    if key == "rate_type":
+        return rate_type_word(a) == rate_type_word(b)
+    if isinstance(a, float) or isinstance(b, float):
+        try:
+            return abs(float(a) - float(b)) < 0.005
+        except (TypeError, ValueError):
+            return False
+    return str(a) == str(b)
+
+
+def diff_rows(
+    payload: Mapping[str, Any], table_rows: list, id_map: list, *, on: Optional[date] = None
+) -> dict:
+    """対応表で結び、違いの一覧を出す。何も書き換えない。
+
+    片方だけ空の欄は「違い」として出す（埋める人を決めるため）。scope=asset_side の行は
+    イマザンに無くても警告にせず、asset_side に数える。
+    """
+    on = on or date.today()
+    imazan = {str(l.get("id")): l for l in payload.get("loans") or [] if isinstance(l, dict)}
+    table = {str(r.get("id")): r for r in table_rows if isinstance(r, dict)}
+    mapped_imazan: set = set()
+    mapped_table: set = set()
+    matched, asset_side, warnings = [], [], []
+    for e in id_map:
+        tid, iid = e.get("table_id"), e.get("imazan_id")
+        if e["scope"] == "asset_side":
+            if tid:
+                mapped_table.add(str(tid))
+            asset_side.append({"table_id": tid, "in_table": str(tid) in table, "note": "イマザンの外・資産の側（意図どおり）"})
+            continue
+        if tid:
+            mapped_table.add(str(tid))
+        if iid:
+            mapped_imazan.add(str(iid))
+        t, i = table.get(str(tid)), imazan.get(str(iid))
+        if t is None or i is None:
+            warnings.append({
+                "kind": "mapped_but_missing",
+                "table_id": tid,
+                "imazan_id": iid,
+                "missing": "本番表" if t is None else "イマザン",
+            })
+            continue
+        tv, iv = table_view(t), imazan_view(i, on)
+        skipped = [k for k in NOT_COMPARED_WHEN_IMAZAN_EMPTY if iv[k] is None]
+        diffs = {
+            k: {"imazan": iv[k], "table": tv[k]} for k in tv if k not in skipped and not _same(k, iv[k], tv[k])
+        }
+        matched.append(
+            {"table_id": tid, "imazan_id": iid, "diff": bool(diffs), "fields": diffs, "not_compared": skipped}
+        )
+    for tid in sorted(set(table) - mapped_table):
+        warnings.append({"kind": "table_only_unmapped", "table_id": tid})
+    for iid in sorted(set(imazan) - mapped_imazan):
+        warnings.append({"kind": "imazan_only_unmapped", "imazan_id": iid})
+    return {
+        "compared_on": on.isoformat(),
+        "matched": matched,
+        "asset_side": asset_side,
+        "warnings": warnings,
+        "counts": {
+            "matched": len(matched),
+            "with_diff": sum(1 for m in matched if m["diff"]),
+            "asset_side": len(asset_side),
+            "warnings": len(warnings),
+        },
+    }
+
+
+def to_table_rows(payload: Mapping[str, Any], id_map: list, *, on: Optional[date] = None) -> list:
+    """イマザンの借入を本番表の行の形に並べる（同期元の切替の下ごしらえ。ここでは書かない）。
+
+    ID は対応表の table_id を使う（固定ID）。対応表に無い借入はイマザンの ID のまま、
+    payload._imazan_unmapped=True を付ける。残高はイマザンの実績の行があればその値、無ければ空。
+    """
+    on = on or date.today()
+    to_table = {str(e["imazan_id"]): e["table_id"] for e in id_map if e.get("imazan_id") and e["scope"] == "imazan"}
+    now = datetime.now(timezone.utc).isoformat()
+    rows = []
+    for loan in payload.get("loans") or []:
+        if not isinstance(loan, dict):
+            continue
+        iid = str(loan.get("id"))
+        v = imazan_view(loan, on)
+        raw = dict(loan)
+        if iid not in to_table:
+            raw["_imazan_unmapped"] = True
+        monthly = v["monthly_payment_jpy"]
+        rows.append({
+            "id": str(to_table.get(iid, iid))[:120],
+            "name": str(v["name"] or iid)[:200],
+            "lender": (str(v["lender"])[:120] if v["lender"] else None),
+            "category_major": None,
+            "tags": [str(t) for t in (loan.get("categories") or [])][:20],
+            "principal_jpy": v["principal_jpy"],
+            "balance_jpy": v["balance_jpy"],
+            "monthly_payment_jpy": monthly,
+            "annual_payment_jpy": monthly * 12 if monthly is not None else None,
+            "rate_pct": v["rate_pct"],
+            "rate_type": v["rate_type"],
+            "start_date": v["start_date"],
+            "payoff_date": f"{v['payoff_month']}-01" if v["payoff_month"] else None,
+            "payload": raw,
+            "synced_at": now,
+        })
+    return rows
+
+
+def read_table_rows(path: Optional[Path]) -> list:
+    if path:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else data.get("rows") or []
+    url = os.environ.get("JARVIS_SUPABASE_URL")
+    key = os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY")
+    if not url or not key:
+        raise SystemExit("--table-json か JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY が必要です")
+    from supabase import create_client
+
+    # SELECT だけ。upsert・update・delete は呼ばない
+    return create_client(url, key).table(TABLE).select("*").execute().data or []
+
+
+# ---- 入口 ----------------------------------------------------------------------------------------
+def load_payload(args: argparse.Namespace, env: Optional[Mapping[str, str]] = None) -> tuple:
+    """(結果の dict, payload or None, 終了コード)。"""
+    sdir = snapshot_dir(env)
+    if args.snapshot:
+        raw = Path(args.snapshot).expanduser().read_bytes()
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+            errs = validate_shape(payload)
+        except (UnicodeDecodeError, ValueError):
+            payload, errs = None, ["JSON として読めない"]
+        if errs:
+            return stop_notice(errs, read_last_good(sdir)), None, 3
+        return {"ok": True, "stale": False, "sha256": sha256_hex(raw), "source": "snapshot"}, payload, 0
+    file_id = _get(env, FILE_ID_ENV)
+    tpath = token_path(env)
+    if not file_id:
+        return {"ok": False, "reason": f"{FILE_ID_ENV} が未設定"}, None, 2
+    if not tpath or not tpath.is_file():
+        return {"ok": False, "reason": "Drive のトークンが見つからない"}, None, 2
+    try:
+        raw, meta = fetch_by_id(drive_service(tpath), file_id)
+    except Exception as e:  # noqa: BLE001
+        last = read_last_good(sdir)
+        return {
+            "ok": False,
+            "stale": True,
+            "reason": "fetch_failed",
+            "error": redact(f"{type(e).__name__}: {e}", env)[:300],
+            "last_good": (last or {}).get("path"),
+            "last_synced_at": (last or {}).get("fetched_at"),
+        }, None, 2
+    if meta.get("trashed"):
+        return stop_notice(["元データがゴミ箱にある"], read_last_good(sdir)), None, 3
+    rec = record_snapshot(raw, sdir, meta=meta)
+    entry = rec["entry"]
+    if not entry["ok"]:
+        return stop_notice(entry["errors"], rec["last_good"]), None, 3
+    return {
+        "ok": True,
+        "stale": False,
+        "sha256": entry["sha256"],
+        "snapshot": entry["path"],
+        "data_version": entry["data_version"],
+        "drive_modified_time": entry["drive_modified_time"],
+        "changed_since_last_good": entry["changed_since_last_good"],
+        "source": "drive",
+    }, rec["payload"], 0
+
+
+def check(env: Optional[Mapping[str, str]] = None) -> dict:
+    tpath = token_path(env)
+    map_raw = _get(env, ID_MAP_ENV)
+    sdir = snapshot_dir(env)
+    return {
+        "file_id_set": bool(_get(env, FILE_ID_ENV)),
+        "token_found": bool(tpath and tpath.is_file()),
+        "id_map_found": bool(map_raw and Path(map_raw).expanduser().is_file()),
+        "snapshot_dir": str(sdir),
+        "last_good": (read_last_good(sdir) or {}).get("fetched_at"),
+    }
+
+
+def main(argv: Optional[list] = None) -> int:
+    ap = argparse.ArgumentParser(description="イマザンの元データを Drive のファイルIDで読むだけで取る（写し・sha256・形の確認・違いの一覧）")
+    ap.add_argument("--check", action="store_true", help="設定とファイルの有無だけ（Drive につながない）")
+    ap.add_argument("--fetch", action="store_true", help="Drive から取る（既定）")
+    ap.add_argument("--snapshot", help="手元の写しを確かめる（写しは残さない）")
+    ap.add_argument("--diff", action="store_true", help="本番表との違いの一覧を出す（書き換えない）")
+    ap.add_argument("--table-json", help="本番表の行の JSON（無ければ Supabase を SELECT だけ）")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+
+    if args.check:
+        info = check()
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+        print("IMAZAN_RESULT:" + json.dumps({"ok": info["file_id_set"] and info["token_found"], **info}, ensure_ascii=False))
+        return 0 if info["file_id_set"] and info["token_found"] else 2
+
+    result, payload, code = load_payload(args)
+    if code != 0 or payload is None:
+        if result.get("message"):
+            print(result["message"], file=sys.stderr)
+        print("IMAZAN_RESULT:" + json.dumps(result, ensure_ascii=False))
+        return code or 2
+
+    loans = payload.get("loans") or []
+    out: dict = {"result": result, "loans": len(loans)}
+    if args.diff:
+        map_raw = _get(None, ID_MAP_ENV)
+        if not map_raw:
+            print(f"{ID_MAP_ENV} が未設定（対応表が無いと違いの一覧は出せない）", file=sys.stderr)
+            return 2
+        id_map = load_id_map(Path(map_raw).expanduser())
+        table_rows = read_table_rows(Path(args.table_json).expanduser() if args.table_json else None)
+        out["diff"] = diff_rows(payload, table_rows, id_map)
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+    else:
+        print(f"# イマザン: 借入 {len(loans)} 件・sha256 {str(result.get('sha256'))[:12]}・source {result.get('source')}")
+        if "diff" in out:
+            c = out["diff"]["counts"]
+            print(f"# 違いの一覧: 結んだ {c['matched']}・違いあり {c['with_diff']}・資産の側 {c['asset_side']}・警告 {c['warnings']}")
+            for m in out["diff"]["matched"]:
+                if m["diff"]:
+                    print(f"  - {m['table_id']}: {', '.join(m['fields'])}")
+            for w in out["diff"]["warnings"]:
+                print(f"  ! {w['kind']}: {w.get('table_id') or w.get('imazan_id')}")
+    summary = dict(result)
+    if "diff" in out:
+        summary["diff_counts"] = out["diff"]["counts"]
+    print("IMAZAN_RESULT:" + json.dumps(summary, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

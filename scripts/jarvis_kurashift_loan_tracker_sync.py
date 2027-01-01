@@ -11,6 +11,9 @@
   --discover  どこにデータがあるかを調べて表示するだけ（書かない）
   --dry-run   読んで件数と先頭数件を表示するだけ（書かない）。引数なしもこれ
   --apply     Supabase に書く（--dry-run と同時には付けられない）
+  --source    同期元。json（既定・今まで）か imazan（イマザンの元データをファイルIDで読む下見。
+              書かない。--apply は同期元の切替の承認が出るまで付けられない）。
+              imazan の設定は scripts/jarvis_imazan_source.py の冒頭
 
 出力:
   標準出力に discover の結果（JSON）と件数。失敗・成功の行は "KURASHIFT_RESULT:{...}"。
@@ -68,6 +71,9 @@ DRIVE_SCOPES = [
     "https://www.googleapis.com/auth/drive.readonly",
     "https://www.googleapis.com/auth/drive.appdata",
 ]
+# 同期元。既定は今まで（json）。imazan への切替は別承認（アイテム862）
+SOURCES = ("json", "imazan")
+DEFAULT_SOURCE = "json"
 NAME_HINTS = (
     "loan-tracker",
     "loan_tracker",
@@ -377,14 +383,48 @@ def load_payload_from_discover(disc: dict[str, Any], env: Mapping[str, str] | No
     return None
 
 
+def run_imazan_preview(env: Mapping[str, str] | None = None) -> int:
+    """イマザンを同期元にした時の行を出すだけ（書かない）。写し・sha256・形の確認は jarvis_imazan_source が行う。"""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import jarvis_imazan_source as imazan
+
+    ns = argparse.Namespace(snapshot=None)
+    result, payload, code = imazan.load_payload(ns, env)
+    if code != 0 or payload is None:
+        if result.get("message"):
+            print(result["message"], file=sys.stderr)
+        print("KURASHIFT_RESULT:" + json.dumps({"ok": False, "source": "imazan", **result}, ensure_ascii=False))
+        return code or 2
+    map_raw = (_env(env).get(imazan.ID_MAP_ENV) or "").strip()
+    id_map = imazan.load_id_map(Path(map_raw).expanduser()) if map_raw else []
+    rows = imazan.to_table_rows(payload, id_map)
+    print(f"# source=imazan（下見・書かない） loans={len(rows)} sha256={str(result.get('sha256'))[:12]}")
+    for row in rows[:12]:
+        mark = "（対応表に無い）" if row["payload"].get("_imazan_unmapped") else ""
+        print(f"  - {row['id']} {row['name']}{mark}")
+    print("KURASHIFT_RESULT:" + json.dumps({"ok": True, "source": "imazan", "preview": len(rows)}, ensure_ascii=False))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="借入残高トラッカー → KURASHIFT 投影（読むだけ・--apply で Supabase に書く）")
     ap.add_argument("--discover", action="store_true", help="データの在りかを調べるだけ（書かない）")
     ap.add_argument("--dry-run", action="store_true", help="読んで件数を出すだけ（書かない・既定）")
     ap.add_argument("--apply", action="store_true", help="Supabase に upsert する")
+    ap.add_argument(
+        "--source",
+        choices=SOURCES,
+        default=DEFAULT_SOURCE,
+        help="同期元。json=今まで（loans.json→Drive の名前検索）・既定。"
+        "imazan=イマザンの元データを Drive のファイルIDで読む（下見だけ。--apply は別承認まで不可）",
+    )
     args = ap.parse_args(argv)
     if args.apply and args.dry_run:
         ap.error("--dry-run と --apply は同時に付けられない")
+    if args.source == "imazan":
+        if args.apply:
+            ap.error("--source imazan の --apply は、同期元の切替の承認が出るまで使えない（下見は --dry-run）")
+        return run_imazan_preview()
     if not args.apply and not args.discover:
         args.dry_run = True
 
