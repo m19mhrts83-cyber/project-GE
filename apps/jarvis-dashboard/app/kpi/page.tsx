@@ -29,6 +29,10 @@ import type { WeekRow } from "@/lib/kpiAskWeekly";
 import TokensPanel from "@/components/kpi/boards/TokensPanel";
 import { tokensBans, tokensConclusion, type TokensInput } from "@/lib/kpiTokens";
 import { loadTokens } from "@/lib/kpiTokensLoad";
+import ReportAccuracy from "@/components/kpi/boards/ReportAccuracy";
+import { AuditLine } from "@/components/kpi/AuditParts";
+import { loadAuditForViewer } from "@/lib/kpiAudit";
+import { loadAudit, loadReportRows } from "@/lib/kpiReportLoad";
 
 export const dynamic = "force-dynamic";
 
@@ -98,6 +102,13 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
   }
   // 9枚目（トークン）: 表側で束ねたビューだけを読む。開いた時だけ
   const tokens: { input: TokensInput | null } | null = board.id === "tokens" ? { input: await loadTokens(svc, now).catch(() => null) } : null;
+  const reportRows = board.id === "tokens" ? await loadReportRows().catch(() => null) : null;
+  // 監査の1行は松野さん本人の役だけ（ボットの役では出さない・読みにも行かない）
+  let audit: Awaited<ReturnType<typeof loadAuditForViewer>> = { allowed: false };
+  if (board.id === "todo") {
+    const who = await (await createClient()).rpc("send_approval_viewer");
+    audit = await loadAuditForViewer(who.error ? null : who.data, loadAudit);
+  }
   const updated = `${new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(now)} 時点`;
   return (
     <Shell active="/kpi">
@@ -112,6 +123,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
         {board.id === "todo" ? (
           <>
             <ScopeNote check={scopeCheck(cards, items)} updated={updated} />
+            {audit.allowed ? <AuditLine data={audit.data} /> : null}
             <div className="kb-tools">
               <FreshStrip notes={freshNotes(cards)} />
               <NumbersDrawer label="全部の数字" summary={`${cards.length}個・赤 ${sig.red}・黄 ${sig.yellow}`}>
@@ -157,7 +169,10 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
             <AskWeekPanel rows={ask.weeks} />
           </AskPanel>
         ) : tokens ? (
-          <TokensPanel input={tokens.input} />
+          <>
+            <ReportAccuracy rows={reportRows} />
+            <TokensPanel input={tokens.input} />
+          </>
         ) : (
           <>
             {/* iPhone 幅では件数とリンクだけ（締めの分 C4）。広い画面では下の中身（.kb-wide）を出す */}
