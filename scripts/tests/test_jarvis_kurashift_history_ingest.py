@@ -1,22 +1,26 @@
 """jarvis_kurashift_history_ingest の単体テスト。
 
-架空の CSV / 空の .numbers 相当ファイルだけを使う。Supabase・Numbers.app・
-ネットワークには触れない（sb_client と osascript は呼ばれたら失敗させる）。
+架空の CSV / 空の .numbers 相当ファイルだけを使う（numbers-parser がある Python なら、
+作り物の .numbers を1つ書いて読む）。Supabase・Numbers.app・ネットワークには触れない（sb_client と osascript は呼ばれたら失敗させる）。
 """
 import csv
+import importlib.util
 import io
 import json
 import re
 import sys
 import tempfile
+import unicodedata
 import unittest
 from contextlib import redirect_stdout
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import jarvis_kurashift_history_ingest as hi  # noqa: E402
+import numbers_file_read as nf  # noqa: E402
 
 SCRIPT = Path(hi.__file__)
 
@@ -311,15 +315,16 @@ class FilesTest(unittest.TestCase):
             annual_only_years=[2025], missing_years=[2027])
         client, saved = self.capture_client()
         version = {"id": "v1", "source_path": "x.numbers"}
-        with patch.object(hi, "extract_plan", return_value=plan):
-            out = hi.extract_structured_budget(client, version, [2025, 2026, 2027])
+        reader = SimpleNamespace(extract_plan=lambda *_a: plan)
+        out = hi.extract_structured_budget(client, version, [2025, 2026, 2027], reader)
         self.assertEqual((out["monthly_year"], out["annual_only_years"], out["years_without_plan"], out["errors"]),
                          (2026, [2025], [2027], []))
         self.assertEqual(saved["kurashift_lifeplan_budget_rows"][0]["plan_year"], 2026)
 
     def test_structured_budget_keeps_old_rows_when_unreadable(self):
         with patch.object(hi, "extract_plan", side_effect=ValueError("列が無い")), self.assertRaises(ValueError):
-            hi.extract_structured_budget(no_network, {"id": "v1", "source_path": "x.numbers"}, [2026])
+            hi.extract_structured_budget(
+                no_network, {"id": "v1", "source_path": "x.numbers"}, [2026], hi.make_reader("app"))
 
     def test_find_summary_csv(self):
         tax = self.make_tax_dir()
@@ -335,6 +340,96 @@ class FilesTest(unittest.TestCase):
         self.assertEqual(out["years"], [2023, 2024])
         self.assertIn({"year": 2024, "raw_rows": 3}, out["results"])
 
+    def finance_db(self):
+        """年ごとの行を持つ架空の DB。消した source_id と書いた年を見る"""
+        log = {"deleted": [], "years": set()}
+
+        class Query:
+            def __init__(self, table):
+                self.table, self.op, self.data = table, None, []
+
+            def upsert(self, row, **_kw):
+                if "source_key" in row:
+                    log["years"].add(row["fiscal_year"])
+                    self.data = [{"id": row["source_key"]}]
+                return self
+
+            def insert(self, rows):
+                log["years"].update(r["fiscal_year"] for r in rows)
+                return self
+
+            def delete(self):
+                self.op = "delete"
+                return self
+
+            def eq(self, col, value):
+                if self.op == "delete":
+                    log["deleted"].append((self.table, col, value))
+                return self
+
+            def __getattr__(self, _name):
+                return lambda *_a, **_kw: self
+
+        return SimpleNamespace(table=Query), log
+
+    def add_year(self, tax, year):
+        write_csv(tax / f"{year}年度" / f"Zaim.{year}年度.csv", ZAIM_HEADER, [
+            [f"{year}-02-01", "payment", "α.食費", "", "財布", "", "", "", "JPY", "0", "50", "", ""]])
+
+    def run_finance_on(self, tax, **kw):
+        db, log = self.finance_db()
+        with patch.object(hi, "TAX_DIR", tax), patch.object(hi, "sb_client", return_value=db), \
+                patch.object(hi, "load_entity_map", return_value={}), redirect_stdout(io.StringIO()):
+            out = hi.run_finance(dry_run=False, push_metrics=False, **kw)
+        return out, log
+
+    def test_run_finance_year_touches_only_that_year(self):
+        tax = self.make_tax_dir()
+        self.add_year(tax, 2022)
+        out, log = self.run_finance_on(tax, only_years=[2024])
+        self.assertEqual((out["years"], log["years"]), ([2024], {2024}))
+        self.assertEqual(log["deleted"], [
+            ("kurashift_finance_transactions", "source_id", "zaim_raw_2024"),
+            ("kurashift_finance_category_year", "source_id", "zaim_summary_2024")])
+
+    def test_run_finance_default_is_all_years(self):
+        tax = self.make_tax_dir()
+        self.add_year(tax, 2022)
+        out, log = self.run_finance_on(tax)
+        self.assertEqual(out["years"], [2022, 2023, 2024])
+        self.assertIn(("kurashift_finance_transactions", "source_id", "zaim_raw_2022"), log["deleted"])
+        self.assertIn(("kurashift_finance_transactions", "source_id", "zaim_raw_2024"), log["deleted"])
+
+    def test_run_finance_year_without_csv_stops_before_db(self):
+        tax = self.make_tax_dir()
+        # setUp の sb_client は、呼ばれたら失敗する
+        for year in (2023, 2031):
+            with patch.object(hi, "TAX_DIR", tax), self.assertRaises(SystemExit) as e:
+                hi.run_finance(dry_run=False, push_metrics=False, only_years=[2024, year])
+            self.assertIn(str(year), str(e.exception))
+
+    def test_parse_years(self):
+        self.assertEqual(hi.parse_years("2026"), [2026])
+        self.assertEqual(hi.parse_years("2026, 2025,2026"), [2025, 2026])
+        for bad in ("", "26", "2026年", "2025-2026"):
+            with self.assertRaises(hi.argparse.ArgumentTypeError):
+                hi.parse_years(bad)
+
+    def test_main_year_goes_to_the_right_mode(self):
+        with patch.object(hi, "STATE", self.root / "state"), redirect_stdout(io.StringIO()), \
+                patch("sys.stderr", io.StringIO()), \
+                patch.object(hi, "run_finance", return_value={}) as fin, \
+                patch.object(hi, "run_category_from_txns", return_value={}) as cat:
+            hi.main(["--finance", "--year", "2026", "--dry-run"])
+            self.assertEqual(fin.call_args.kwargs["only_years"], [2026])
+            hi.main(["--finance", "--dry-run"])
+            self.assertIsNone(fin.call_args.kwargs["only_years"])
+            # 前は --years の省略形として通っていた
+            hi.main(["--category-from-txns", "--year", "2022,2023", "--dry-run"])
+            self.assertEqual(cat.call_args.args[0], [2022, 2023])
+            with self.assertRaises(SystemExit):
+                hi.main(["--lifeplan", "--year", "2026"])
+
     def make_lifeplan_dir(self):
         lp = self.root / "lp"
         (lp / "old").mkdir(parents=True)
@@ -348,6 +443,77 @@ class FilesTest(unittest.TestCase):
         with patch.object(hi, "LIFEPLAN_DIR", lp), redirect_stdout(io.StringIO()):
             files = hi.discover_numbers_files()
         self.assertEqual([p.name for p in files], ["240101_plan.numbers", "260621_plan.numbers"])
+
+    def test_discover_skips_copies_but_keeps_canonical(self):
+        lp = self.make_lifeplan_dir()
+        names = ["270101_plan（写し）.numbers", "270102_plan Copy.numbers",
+                 unicodedata.normalize("NFD", "260621_plan_入力前バックアップ.numbers"), "270103_plan_仮.numbers"]
+        for n in names:
+            (lp / n).write_bytes(b"x" * 2048)
+
+        def found(*args, canonical=""):
+            with patch.object(hi, "LIFEPLAN_DIR", lp), redirect_stdout(io.StringIO()), \
+                    patch.object(hi, "playbook", return_value={"numbers": {"canonical_path": str(canonical)}}):
+                return [p.name for p in hi.discover_numbers_files(*args)]
+
+        base = ["240101_plan.numbers", "260621_plan.numbers"]
+        self.assertEqual(found(), [*base, names[3]])
+        self.assertEqual(found((*hi.COPY_MARKS, "仮")), base)
+        self.assertEqual(len(found(())), 6)
+        self.assertIn(names[0], found(canonical=lp / names[0]))
+
+    def run_lifeplan_on(self, lp, load, db_versions):
+        written = []
+
+        class Query:
+            def __init__(self, table):
+                self.table, self.data = table, db_versions
+
+            def upsert(self, rows, **_kw):
+                written.extend(r["version_key"] for r in rows if "version_key" in r)
+                return self
+
+            def __getattr__(self, _name):
+                return lambda *_a, **_kw: self
+
+        with patch.object(hi, "LIFEPLAN_DIR", lp), patch.object(hi, "playbook", return_value={}), \
+                patch.object(hi, "sb_client", return_value=SimpleNamespace(table=Query)), \
+                patch.object(nf, "require_available"), patch.object(nf, "load", load), \
+                patch.object(hi, "extract_one_version",
+                             side_effect=lambda _sb, v, _r, **_kw: {"version_key": v["version_key"]}), \
+                redirect_stdout(io.StringIO()):
+            return hi.run_lifeplan(dry_run=False, extract=True, dump_sheet=False), written
+
+    def test_run_lifeplan_leaves_unreadable_and_missing_versions(self):
+        lp = self.make_lifeplan_dir()
+
+        def load(path):
+            if path.name.startswith("240101"):
+                raise nf.UnreadableNumbers("古い形式")
+
+        db = [{"version_key": k, "source_filename": k} for k in ("180101", "240101", "260621")]
+        out, written = self.run_lifeplan_on(lp, load, db)
+        self.assertEqual(written, ["260621"])
+        self.assertEqual([e["version_key"] for e in out["extracts"]], ["260621"])
+        self.assertEqual(out["unreadable"], {"240101_plan.numbers": "古い形式"})
+
+    def test_run_lifeplan_stops_when_canonical_unreadable(self):
+        lp = self.make_lifeplan_dir()
+        canonical = lp / "260621_plan.numbers"
+        with patch.object(hi, "LIFEPLAN_DIR", lp), redirect_stdout(io.StringIO()), \
+                patch.object(hi, "playbook", return_value={"numbers": {"canonical_path": str(canonical)}}), \
+                patch.object(nf, "require_available"), \
+                patch.object(nf, "load", side_effect=nf.UnreadableNumbers("壊れている")), \
+                self.assertRaises(SystemExit):
+            hi.run_lifeplan(dry_run=False, extract=True, dump_sheet=False)
+
+    def test_file_reader_without_parser_stops_before_db(self):
+        lp = self.make_lifeplan_dir()
+        with patch.object(hi, "LIFEPLAN_DIR", lp), patch.object(hi, "playbook", return_value={}), \
+                patch.dict("os.environ", {"KURASHIFT_NUMBERS_PYTHON": str(self.root / "no-python")}), \
+                redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as e:
+            hi.run_lifeplan(dry_run=False, extract=True, dump_sheet=False)
+        self.assertIn("numbers-parser", str(e.exception))
 
     def test_register_versions_dry_run(self):
         lp = self.make_lifeplan_dir()
@@ -384,6 +550,87 @@ class FilesTest(unittest.TestCase):
         with self.assertRaises(SystemExit), redirect_stdout(io.StringIO()), \
                 patch("sys.stderr", io.StringIO()):
             hi.main([])
+
+
+MONTHLY = [10 * m for m in range(1, 13)]  # 合計 780
+
+
+class NumbersFileReadTest(unittest.TestCase):
+    """作り物の表。見出しは 費目・年計2列・月別12列"""
+
+    HEAD = [None, "費目", "年計画金額B’25\n見本", "年計画金額B’26"] + [datetime(2019, m, 1) for m in range(1, 13)]
+    ROWS = [[None, "見本A", 120, 780, *MONTHLY], [None, "見本B", 13, None, *[None] * 12]]
+
+    def doc(self):
+        cells = [[nf._plain(v) for v in row] for row in (self.HEAD, *self.ROWS)]
+        return {"sheets": [{"name": "S", "tables": [{"name": "T", "cells": cells}]}]}
+
+    def check_plan(self, plan):
+        self.assertEqual((plan.monthly_year, plan.annual_only_years, plan.missing_years, plan.mismatched),
+                         (2026, [2025], [2027], []))
+        got = {}
+        for r in plan.records:
+            got.setdefault((r["year"], r["category_key"]), []).append(r["amount_yen"])
+        self.assertEqual(got, {(2025, "a"): [10] * 12, (2025, "b"): [2] + [1] * 11, (2026, "a"): MONTHLY})
+
+    def test_extract_plan(self):
+        with patch.object(nf, "load", return_value=self.doc()):
+            self.check_plan(nf.extract_plan(Path("x"), "S", "T", [2025, 2026, 2027], {"見本A": "a", "見本B": "b"}, []))
+            with self.assertRaises(RuntimeError):
+                nf.list_tables(Path("x"), "無い")
+            dump = nf.dump_table(Path("x"), "S", "T", max_cols=5, max_rows=2)
+        self.assertEqual((dump["row_count"], dump["col_count"]), (2, 5))
+        self.assertEqual(dump["grid"][0]["cells"],
+                         ["", "費目", "年計画金額B’25 見本", "年計画金額B’26", "2019年1月1日 火曜日 0:00:00"])
+        self.assertEqual(dump["grid"][1], {"r": 2, "cells": ["", "見本A", "120.0", "780.0", "10.0"]})
+
+    def test_merged_cells_take_top_left(self):
+        class Table:
+            name, num_rows, num_cols, merge_ranges = "T", 2, 3, ["A1:B2"]
+
+            def cell(self, r, c):
+                return SimpleNamespace(value={(0, 0): "見本", (1, 2): 5.0}.get((r, c)))
+
+        self.assertEqual(nf.table_to_plain(Table())["cells"], [["見本", "見本", None], ["見本", "見本", 5.0]])
+        self.assertEqual(nf._range_bounds("AA10:AB12"), (9, 26, 11, 27))
+
+    def test_cell_text(self):
+        self.assertEqual([nf.cell_text(v) for v in (None, True, 1234567, 0.5, "a\u2028b\nc")],
+                         ["", "true", "1234567.0", "0.5", "a b c"])
+
+    def test_old_parser_is_refused(self):
+        self.assertEqual([nf.version_ok(v) for v in ("4.16.3\n", "4.23.2\n", "5.0", "", "x.y")],
+                         [False, True, True, False, False])
+
+    def test_load_reports_reason(self):
+        with tempfile.NamedTemporaryFile(suffix=".numbers") as f:
+            bad = SimpleNamespace(returncode=4, stdout="", stderr="warn\nUnsupportedError: 古い形式")
+            with patch.object(nf.subprocess, "run", return_value=bad), \
+                    self.assertRaisesRegex(nf.UnreadableNumbers, "古い形式"):
+                nf.load(Path(f.name))
+
+    @unittest.skipUnless(importlib.util.find_spec("numbers_parser"), "numbers-parser が無い")
+    def test_real_file_round_trip(self):
+        from numbers_parser import Document
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "260101_見本.numbers"
+            doc = Document(sheet_name="S", table_name="T", num_rows=3, num_cols=16)
+            for r, row in enumerate((self.HEAD, *self.ROWS)):
+                for c, v in enumerate(row):
+                    if v is not None:
+                        doc.sheets[0].tables[0].write(r, c, v)
+            other = doc.sheets[0].add_table("結合", num_rows=3, num_cols=3)
+            other.write(0, 0, "見本")
+            other.merge_cells("A1:B2")
+            doc.save(path)
+            before = path.read_bytes()
+            with patch.dict("os.environ", {"KURASHIFT_NUMBERS_PYTHON": sys.executable}):
+                nf.require_available()
+                self.assertEqual((nf.list_sheets(path), nf.list_tables(path, "S")), (["S"], ["T", "結合"]))
+                merged = [g["cells"][:2] for g in nf.dump_table(path, "S", "結合")["grid"]]
+                self.assertEqual(merged, [["見本", "見本"], ["見本", "見本"], ["", ""]])
+                self.check_plan(nf.extract_plan(path, "S", "T", [2025, 2026, 2027], {"見本A": "a", "見本B": "b"}, []))
+            self.assertEqual(path.read_bytes(), before)
 
 
 if __name__ == "__main__":

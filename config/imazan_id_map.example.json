@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "fixed_on": "2030-01-01",
+  "note": "見本（IDは架空）。実の対応表は非公開の所に置き、IMAZAN_ID_MAP_PATH で指す。scope は imazan（既定）か asset_side（イマザンの外・資産の側で出す行。警告にしない）",
+  "entries": [
+    {"table_id": "example-bank-loan", "imazan_id": "00000000-0000-4000-8000-000000000001"},
+    {"table_id": "00000000-0000-4000-8000-000000000002", "imazan_id": "00000000-0000-4000-8000-000000000002"},
+    {"table_id": "example-policy-loan", "imazan_id": null, "scope": "asset_side"}
+  ]
+}
