@@ -29,6 +29,8 @@
 続き方: 日ごとに見て、赤の日が来たら続きが始まる。🟢の投稿が来たら終わる（🟡は終わらない）。
   最後の赤から GAP_DAYS 日たっても赤が無ければ「解消（赤が来ない）」として閉じる（週1の物も続くよう 8日）。
   投稿の読み直しで赤が1件も残らなくなった信号は、その回で閉じる（赤の日・回数は 0 に・2026-12-25 アイテム589）。
+  Grok Bot の定型報告は #consult の相談（🔴）を「<名前>｜ボスへの相談」の別の信号にする。#report の週次の 🟢 は
+  ボスの判断が済んだ印ではないので、相談の赤を閉じない（2027-01-01 アイテム589）。
   正常に戻っても Slack に 🟢 を出さない信号（SOURCE_META。今は 516 の S2・S9）は、元の見張りの状態（sync_meta）も見る。
   緑・停滞なし・値が新しい・最後の赤より後の日に送信がある、が全部そろった時だけ 🟢 の観測を1件足して閉じる（2026-12-26 アイテム589）。
 
@@ -243,6 +245,8 @@ def parse_message(text: str) -> list[Obs]:
             detail = (cause or bullets or ok or [""])[0]
         hb = REPORT_HEAD.match(head)
         key = cap_key(f"{hb.group(1)} {hb.group(2).strip()}") if hb else norm_head(head)
+        if GROK_HEAD.match(head) and GROK_TO_CONSULT.search(text):
+            key = cap_key(key + CONSULT_SUFFIX)
         col = color_of(m.group(1)) or "white"
         # 自動で入った判定（「判定: 🔴 要対応」だけ）が見出しの先頭の色と食い違う時は、見出しの色を使う。
         # 投稿部品が #consult の既定で 🔴 を足していた（313「🟢 Todoist の片付けを反映しました」・2026-12-24 アイテム589）
@@ -282,6 +286,22 @@ def parse_message(text: str) -> list[Obs]:
 LEAD_ICON = re.compile(r"^\s*(🔴|🟡|🟢|:red_circle:|:large_yellow_circle:|:large_green_circle:)")
 AUTO_LABELS = ("要対応", "遅れ気味", "回っています")  # jarvis_slack_signal.LABEL_JA（自動で足した判定の文言）
 
+# Grok Bot の定型報告は、#report の週次・月次（🟢）と #consult の相談・判断依頼・要ボス判断（🔴 要対応）が
+# 同じ見出し（「リソース経営部長」など）で来る。1つの信号にすると、ボスの判断が済んでいなくても
+# 次の週次の 🟢 で赤が閉じ、同じ日の数秒後の 🟢 では出た日に消えていた（2027-01-01 アイテム589）。
+# #consult の分は「｜ボスへの相談」を付けた別の信号にし、🟢 の報告では閉じない（8日赤が来ないか、人の「解消」で閉じる）。
+GROK_HEAD = re.compile(r"^\s*【Grok定型報告】")
+GROK_TO_CONSULT = re.compile(r"^\s*[・•]\s*ch\s*[:：]\s*#consult\b", re.M)
+CONSULT_SUFFIX = "｜ボスへの相談"
+GROK_KIND = re.compile(r"^種別\s*[:：]")
+
+
+def split_consult(key: str, channel: str | None, line: str | None) -> str:
+    """保存済みの観測（鍵・チャンネル・中身の1行）を今の鍵にそろえる。#consult の Grok 定型報告だけ分ける。"""
+    if channel != "consult" or key.endswith(CONSULT_SUFFIX) or agent_no(key) or not GROK_KIND.match(line or ""):
+        return key
+    return cap_key(key + CONSULT_SUFFIX)
+
 
 COUNT_IN_KEY = re.compile(r"\s*\d+\s+件")
 
@@ -315,10 +335,13 @@ def cleared_rows(open_keys: set[str], live: set[str], events: Iterable[Event], t
         nk = rekey(k)
         if nk in live or nk not in seen:
             continue
+        split = cap_key(nk + CONSULT_SUFFIX)
+        why = (f"→ {signal_id(split)} に分けた（#consult の相談は週次の🟢では閉じない）" if split in live
+               else "投稿を読み直したら赤ではなかったので閉じた")
         rows.append({"signal_key": k, "id": signal_id(k), "is_open": False, "over_line": False,
                      "closed_on": today.isoformat(), "closed_why": "quiet",
                      "first_red_on": None, "last_red_on": None, "run_days": 0, "red_days": 0, "red_posts": 0, "runs_total": 0,
-                     "latest_line": "投稿を読み直したら赤ではなかったので閉じた",
+                     "latest_line": why,
                      "updated_at": datetime.now(timezone.utc).isoformat()})
     return rows
 
@@ -662,9 +685,10 @@ def read_events(since: date) -> list[Event]:
     for page in range(50):
         rows = rest(
             "GET",
-            f"red_signal_events?day=gte.{since.isoformat()}&select=signal_key,ts,day,color&order=ts.asc&offset={page * 1000}&limit=1000",
+            f"red_signal_events?day=gte.{since.isoformat()}&select=signal_key,ts,day,color,line,channel&order=ts.asc&offset={page * 1000}&limit=1000",
         ) or []
-        out.extend(Event(rekey(r["signal_key"]), r["ts"], date.fromisoformat(r["day"]), r["color"]) for r in rows)
+        out.extend(Event(split_consult(rekey(r["signal_key"]), r.get("channel"), r.get("line")), r["ts"],
+                         date.fromisoformat(r["day"]), r["color"]) for r in rows)
         if len(rows) < 1000:
             break
     # 古い鍵の行と今の鍵の行が同じ投稿（ts）を2回数えないように

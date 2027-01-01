@@ -310,5 +310,57 @@ class OnedriveHeadOnlyTest(unittest.TestCase):
         self.assertTrue(all(R.signal_id(self.HEAD) in r["latest_line"] for r in rows))
 
 
+class GrokConsultSplitTest(unittest.TestCase):
+    """Grok 定型報告の #consult の相談は、#report の週次の 🟢 では閉じない別の信号（2027-01-01 アイテム589）"""
+    NAME = "リソース経営部長"
+    SPLIT = NAME + R.CONSULT_SUFFIX
+
+    def post(self, color, kind, ch):
+        label = {"red": ":red_circle: 要対応", "green": ":large_green_circle: 回っています"}[color]
+        return f"【Grok定型報告】{self.NAME}\n判定: {label}\n・種別: {kind}\n・題: x\n・ch: #{ch}\n\n本文"
+
+    def test_consult_and_report_get_different_keys(self):
+        con = R.parse_message(self.post("red", "要ボス判断", "consult"))
+        rep = R.parse_message(self.post("green", "週次", "report"))
+        self.assertEqual([(o.key, o.color, o.line) for o in con], [(self.SPLIT, "red", "種別: 要ボス判断")])
+        self.assertEqual([(o.key, o.color) for o in rep], [(self.NAME, "green")])
+        # Grok 以外の投稿は分けない
+        self.assertEqual(R.parse_message("【consult】516 業者開拓フォロー｜S2地場紹介\n判定: 🔴 要対応\n・ch: #consult")[0].key,
+                         "516 業者開拓フォロー｜S2地場紹介")
+
+    def test_weekly_green_does_not_close_consult_red(self):
+        con = R.parse_message(self.post("red", "要ボス判断", "consult"))[0]
+        rep = R.parse_message(self.post("green", "週次", "report"))[0]
+        evs = [ev(rep.key, date(2027, 1, 1), "green", "1.0"), ev(con.key, date(2027, 1, 1), "red", "2.0"),
+               ev(rep.key, date(2027, 1, 3), "green", "3.0")]
+        rows = {r["signal_key"]: r for r in R.build_signal_rows(evs, {}, date(2027, 1, 3), 6, {}, {})}
+        self.assertEqual(set(rows), {self.SPLIT})
+        self.assertTrue(rows[self.SPLIT]["is_open"])
+        # 8日赤が来なければ閉じる
+        r = R.runs_of([e for e in evs if e.key == self.SPLIT], date(2027, 1, 10))[-1]
+        self.assertEqual((r.closed_on, r.closed_why), (date(2027, 1, 9), "quiet"))
+
+    def test_stored_rows_are_split_and_old_card_points_to_new(self):
+        self.assertEqual(R.split_consult(self.NAME, "consult", "種別: 要ボス判断"), self.SPLIT)
+        self.assertEqual(R.split_consult(self.NAME, "report", "種別: 週次"), self.NAME)
+        self.assertEqual(R.split_consult(self.SPLIT, "consult", "種別: 要ボス判断"), self.SPLIT)
+        self.assertEqual(R.split_consult("516 業者開拓フォロー", "consult", "種別: x"), "516 業者開拓フォロー")
+        self.assertEqual(R.split_consult("夜の点検", "consult", "止まっています"), "夜の点検")
+        evs = [ev(self.NAME, date(2027, 1, 1), "green", "1.0"), ev(self.SPLIT, date(2027, 1, 1), "red", "2.0")]
+        live = {r["signal_key"] for r in R.build_signal_rows(evs, {}, date(2027, 1, 1), 6, {}, {})}
+        rows = R.cleared_rows({self.NAME}, live, evs, date(2027, 1, 2))
+        self.assertEqual([r["signal_key"] for r in rows], [self.NAME])
+        self.assertIn(R.signal_id(self.SPLIT), rows[0]["latest_line"])
+        self.assertFalse(rows[0]["is_open"])
+
+    def test_read_events_splits_and_dedups(self):
+        stored = [{"signal_key": self.NAME, "ts": "2.0", "day": "2027-01-01", "color": "red", "line": "種別: 要ボス判断", "channel": "consult"},
+                  {"signal_key": self.SPLIT, "ts": "2.0", "day": "2027-01-01", "color": "red", "line": "種別: 要ボス判断", "channel": "consult"},
+                  {"signal_key": self.NAME, "ts": "1.0", "day": "2027-01-01", "color": "green", "line": "種別: 週次", "channel": "report"}]
+        with mock.patch.object(R, "rest", return_value=stored):
+            got = R.read_events(date(2026, 12, 4))
+        self.assertEqual(sorted((e.key, e.ts) for e in got), [(self.NAME, "1.0"), (self.SPLIT, "2.0")])
+
+
 if __name__ == "__main__":
     unittest.main()
