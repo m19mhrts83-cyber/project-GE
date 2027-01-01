@@ -11,6 +11,8 @@ src = Path(sys.argv[1])
 sys.path.insert(0, str(src))
 import jarvis_audit_events as audit  # noqa: E402
 
+# 架空の時刻。元の場面の時刻は未来の日付なので、画面には過去の固定の時刻を出す
+SAMPLE_READ_AT = "2026-12-01T10:59:00+09:00"
 findings, sources = [], {}
 for f in sorted((src / "tests" / "fixtures" / "audit_events").glob("*.jsonl")):
     rows = audit.load(f)
@@ -23,7 +25,7 @@ for f in sorted((src / "tests" / "fixtures" / "audit_events").glob("*.jsonl")):
         if r["record"] == "source":
             s = sources.setdefault(r["source"], {"source": r["source"], "ok": True, "judged": 0, "total": 0, "last_read_at": None})
             if r.get("ok"):
-                s["last_read_at"] = max(filter(None, [s["last_read_at"], r.get("read_at")]), default=None)
+                s["last_read_at"] = SAMPLE_READ_AT
             else:
                 s["ok"] = False
         elif r["record"] == "event" and r["source"] in sources:

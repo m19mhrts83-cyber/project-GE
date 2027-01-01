@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { auditCounts, canSeeAudit, loadAuditForViewer } from '../lib/kpiAudit.ts';
+import { auditCounts, auditQuery, canSeeAudit, loadAuditForViewer } from '../lib/kpiAudit.ts';
 import { accuracy, toReportRows } from '../lib/kpiReport.ts';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -81,4 +81,22 @@ test('承認の画面は本人の役だけで、役の確認はリンクの確�
   assert.match(get, /if \(viewer !== "owner"\) \{/);
   assert.ok(get.indexOf('viewer !== "owner"') < get.indexOf('badLink('));
   assert.ok(get.indexOf('badLink(') < get.indexOf('createServiceClient()'));
+});
+
+test('やり直した依頼は全回の処理時間を合計し、分の無い回が1つでもあれば未計測', () => {
+  const r = (id, kind, processing_secs, extra = {}) => ({ id, kind, item: 2, request_ts: '1.000000', work_type: 'コード', agent: '工兵', model: 'm', est_minutes_low: null, est_minutes_high: null, processing_secs, ...extra });
+  const est = r(1, 'estimate', null, { est_minutes_low: 5 });
+  const done = [est, r(2, 'failed', 120), r(3, 'estimate_update', null, { est_minutes_low: 9 }), r(4, 'stopped', 60), r(5, 'result', 180)];
+  assert.deepEqual(toReportRows(done).map((x) => [x.est_minutes, x.actual_minutes]), [[5, 6]]);
+  assert.equal(toReportRows([...done, r(6, 'failed', null)])[0].actual_minutes, null);
+  assert.match(read('../components/kpi/boards/ReportAccuracy.tsx'), /処理時間（待ちを除く）/);
+});
+
+test('監査の例の指定は詳細へ行って戻っても変わらず、収集停止は未取得でも出す', () => {
+  assert.deepEqual(['zero', 'none', 'x', undefined].map((v) => auditQuery(v)), ['?audit=zero', '?audit=none', '', '']);
+  assert.match(read('../components/kpi/AuditParts.tsx'), /\/kpi\/audit\$\{auditQuery\(variant\)\}/);
+  assert.match(read('../app/kpi/audit/page.tsx'), /\/kpi\$\{auditQuery\(variant\)\}/);
+  assert.match(read('../app/kpi/page.tsx'), /variant=\{sp\.audit\}/);
+  assert.equal(read('../components/kpi/AuditParts.tsx').split('収集停止 ${').length - 1 >= 3, true);
+  assert.ok(JSON.parse(read('../lib/kpiAuditSample.json')).sources.every((s) => Date.parse(s.last_read_at) < Date.parse('2027-01-01')));
 });

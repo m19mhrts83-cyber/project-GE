@@ -85,7 +85,7 @@ export type ReportLogRecord = {
 
 /**
  * 表の行を「1行＝1作業（item＋最初の依頼の時刻）」にまとめる。見込みは当初の行。
- * 処理の分は実績の行の合計で、1行でも分が無ければ未計測。分の幅は、幅の中なら差0、外なら近い端と比べる。
+ * 処理の分は、集計（scripts/jarvis_report_log.py の works）と同じく全部の回（実績・失敗・中止）の合計で、1回でも分が無ければ未計測。分の幅は、幅の中なら差0、外なら近い端と比べる。
  */
 export function toReportRows(records: ReportLogRecord[]): ReportRow[] {
   const g = new Map<string, ReportLogRecord[]>();
@@ -95,7 +95,7 @@ export function toReportRows(records: ReportLogRecord[]): ReportRow[] {
   }
   return [...g.entries()].map(([work, list]) => {
     const first = list.find((r) => r.kind === "estimate");
-    const results = list.filter((r) => r.kind === "result");
+    const results = list.filter((r) => r.kind === "result" || r.kind === "failed" || r.kind === "stopped");
     const actual = results.length && results.every((r) => r.processing_secs != null)
       ? results.reduce((n, r) => n + (r.processing_secs as number), 0) / 60
       : null;

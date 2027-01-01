@@ -126,7 +126,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
         {board.id === "todo" ? (
           <>
             <ScopeNote check={scopeCheck(cards, items)} updated={updated} />
-            {audit.allowed ? <AuditLine data={audit.data} /> : null}
+            {audit.allowed ? <AuditLine data={audit.data} variant={sp.audit} /> : null}
             <div className="kb-tools">
               <FreshStrip notes={freshNotes(cards)} />
               <NumbersDrawer label="全部の数字" summary={`${cards.length}個・赤 ${sig.red}・黄 ${sig.yellow}`}>

@@ -7,7 +7,7 @@ export default function ReportAccuracy({ rows }: { rows: ReportRow[] | null }) {
   return (
     <section className="kb-list" aria-label="見積もりの精度">
       <h2>
-        見積もりの精度<small>担当・モデル・作業種別の中だけで比べます。順位はつけません</small>
+        見積もりの精度<small>担当・モデル・作業種別の中だけで比べます。順位はつけません。時間は処理時間（待ちを除く）で、提示までの時間ではありません</small>
       </h2>
       {!rows ? (
         <p className="kb-empty">未取得（報告ログを読めませんでした。0 件という意味ではありません）</p>
@@ -21,7 +21,7 @@ export default function ReportAccuracy({ rows }: { rows: ReportRow[] | null }) {
               <th>担当・モデル</th>
               <th>件数</th>
               <th>計測率</th>
-              <th>実績の中央値</th>
+              <th>処理時間（待ちを除く）の中央値</th>
               <th>絶対誤差の中央値</th>
             </tr>
           </thead>

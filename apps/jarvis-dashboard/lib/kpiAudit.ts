@@ -15,6 +15,9 @@ export type AuditData = { sample?: boolean; sources: AuditSource[]; findings: Au
 
 export const SAMPLE_MARK = "架空の出力（13場面）です。本番の記録はまだ読んでいません";
 
+/** プレビューの例の指定。1行→詳細→戻る で同じ例を保つ */
+export const auditQuery = (variant?: string): string => (variant === "zero" || variant === "none" ? `?audit=${variant}` : "");
+
 export const RULE_LABEL: Record<string, string> = {
   missing_approval: "必要な承認が記録に無い",
   version_mismatch: "承認と違う版",
