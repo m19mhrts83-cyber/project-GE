@@ -60,6 +60,7 @@ CAUSES = {
     "scope_change": "途中で中身が変わった",
     "estimate_basis": "見立ての根拠なし",
     "capacity": "枠の不足",
+    "no_estimate": "見込み無し",
     "other": "その他",
 }
 

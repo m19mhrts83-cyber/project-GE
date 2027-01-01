@@ -156,6 +156,20 @@ class HandCalculationTest(unittest.TestCase):
         # 処理: B だけ → 300秒・33%、計測率 1/3
         self.assertEqual(s["proc"], {"n": 1, "rate_pct": 33, "median_abs_secs": 300, "median_abs_pct": 33})
 
+    def test_row_without_estimate_is_counted_as_unmeasured(self):
+        # D: 実績はそろっているが見込みが無い行。読み込みは止まらず、全件数と計測率の分母に入り、中央値には入らない
+        d = work("D", "12:00:00", "12:05:00", "12:06:00", [], waits=[], cause=["no_estimate"])
+        pairs = [*self.pairs(), d]
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "entries.jsonl"
+            p.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e, _ in pairs), encoding="utf-8")
+            loaded = rl.load_entries(p)
+        [s] = rl.summary(zip(loaded, [a for _, a in pairs]))
+        self.assertEqual(s["total"], 4)
+        # 提示: 272秒（62%）と 900秒（50%）の 2/4。処理: 300秒（33%）の 1/4
+        self.assertEqual(s["shown"], {"n": 2, "rate_pct": 50, "median_abs_secs": 586, "median_abs_pct": 56})
+        self.assertEqual(s["proc"], {"n": 1, "rate_pct": 25, "median_abs_secs": 300, "median_abs_pct": 33})
+
     def test_initial_and_latest_are_separate(self):
         a, b, c = rl.works(self.pairs())
         self.assertEqual((a["shown"]["initial"]["diff_secs"], a["shown"]["latest"]["diff_secs"]), (-272, -752))
