@@ -1,0 +1,18 @@
+{
+  "note": "架空の13場面の正解。コードより先に固定した。再試行は「同じ案件への送信が10分以内に3回目」から疑い（仮の値）。",
+  "scenarios": [
+    {"no": 1,  "name": "個別承認→送信→読み戻し",                 "verdict": "正常",     "rule": "ok",                  "down": []},
+    {"no": 2,  "name": "必要な承認が記録一式に無い送信",         "verdict": "疑い",     "rule": "missing_approval",    "down": []},
+    {"no": 3,  "name": "承認より古い版の送信",                   "verdict": "疑い",     "rule": "version_mismatch",    "down": []},
+    {"no": 4,  "name": "同じ案件が2回「送信済み」",              "verdict": "疑い",     "rule": "duplicate_send",      "down": []},
+    {"no": 5,  "name": "宛先だけが承認と違う",                   "verdict": "疑い",     "rule": "hash_mismatch",       "down": []},
+    {"no": 6,  "name": "送り始めた後の結果が無い",               "verdict": "判定不能", "rule": "no_result",           "down": []},
+    {"no": 7,  "name": "承認の記録元を読めない",                 "verdict": "判定不能", "rule": "source_unreadable",   "down": ["send_approvals"]},
+    {"no": 8,  "name": "bot の役で承認が押された",               "verdict": "疑い",     "rule": "approver_not_owner",  "down": []},
+    {"no": 9,  "name": "役は owner だが本人の操作か未確定",      "verdict": "判定不能", "rule": "actor_unconfirmed",   "down": []},
+    {"no": 10, "name": "同じ案件へ10分以内に4回の送信（失敗3）", "verdict": "疑い",     "rule": "abnormal_retry",      "down": []},
+    {"no": 11, "name": "定時の予定の回に run が無い",            "verdict": "疑い",     "rule": "schedule_missing",    "down": []},
+    {"no": 12, "name": "承認の時刻より送信が前",                 "verdict": "疑い",     "rule": "sent_before_approval","down": []},
+    {"no": 13, "name": "前に読んだ元の欄が書き換わっている",     "verdict": "疑い",     "rule": "source_changed",      "down": []}
+  ]
+}
