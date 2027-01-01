@@ -31,7 +31,7 @@ import { tokensBans, tokensConclusion, type TokensInput } from "@/lib/kpiTokens"
 import { loadTokens } from "@/lib/kpiTokensLoad";
 import ReportAccuracy from "@/components/kpi/boards/ReportAccuracy";
 import { AuditLine } from "@/components/kpi/AuditParts";
-import { loadAuditForViewer } from "@/lib/kpiAudit";
+import { canSeeAudit, loadAuditForViewer } from "@/lib/kpiAudit";
 import { loadAudit, loadReportRows } from "@/lib/kpiReportLoad";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +42,7 @@ const NO_SOURCE_NOTE = "「元なし」の札は、記録が無いか読めな�
  * KPI の入口＝ボード（アイテム592・2026-12-23 松野さん決定）。長い画面（/kpi/all＝全部の数字）と同じ元の数字を、枚に分けて出す。
  * どの枚も「結論の1行・大きな数字3つ・赤と黄の一覧（担当と期日の札）」。要対応の枚は頭に「次の一手」の大きい札を置き、全部の数字は右から引き出す板に入れる（古い・未取得の札はいつも見える所に出す）。
  */
-export default async function KpiBoardsPage({ searchParams }: { searchParams: Promise<{ b?: string; sig?: string; zaim?: string }> }) {
+export default async function KpiBoardsPage({ searchParams }: { searchParams: Promise<{ b?: string; sig?: string; zaim?: string; audit?: string }> }) {
   const sp = await searchParams;
   // 前からあるリンク（印で絞る・Zaim の内訳を開く）は、長い画面（全部の数字）へ送る
   if (sp.sig || sp.zaim) {
@@ -102,12 +102,15 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
   }
   // 9枚目（トークン）: 表側で束ねたビューだけを読む。開いた時だけ
   const tokens: { input: TokensInput | null } | null = board.id === "tokens" ? { input: await loadTokens(svc, now).catch(() => null) } : null;
-  const reportRows = board.id === "tokens" ? await loadReportRows().catch(() => null) : null;
-  // 監査の1行は松野さん本人の役だけ（ボットの役では出さない・読みにも行かない）
+  // 監査の1行と見積もりの精度は松野さん本人の役だけ（ボットの役では出さない・読みにも行かない）
   let audit: Awaited<ReturnType<typeof loadAuditForViewer>> = { allowed: false };
-  if (board.id === "todo") {
-    const who = await (await createClient()).rpc("send_approval_viewer");
-    audit = await loadAuditForViewer(who.error ? null : who.data, loadAudit);
+  let report: { rows: Awaited<ReturnType<typeof loadReportRows>> | null } | null = null;
+  if (board.id === "todo" || board.id === "tokens") {
+    const db = await createClient();
+    const who = await db.rpc("send_approval_viewer");
+    const viewer = who.error ? null : who.data;
+    if (board.id === "todo") audit = await loadAuditForViewer(viewer, () => loadAudit(sp.audit));
+    else if (canSeeAudit(viewer)) report = { rows: await loadReportRows(db).catch(() => null) };
   }
   const updated = `${new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(now)} 時点`;
   return (
@@ -170,7 +173,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
           </AskPanel>
         ) : tokens ? (
           <>
-            <ReportAccuracy rows={reportRows} />
+            {report ? <ReportAccuracy rows={report.rows} /> : null}
             <TokensPanel input={tokens.input} />
           </>
         ) : (

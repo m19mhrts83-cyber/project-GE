@@ -11,7 +11,9 @@ export type AuditFinding = {
   status: "未対応" | "確認中" | "解決" | "問題なし" | null;
 };
 export type AuditSource = { source: string; ok: boolean; judged: number | null; total: number | null; last_read_at: string | null };
-export type AuditData = { sources: AuditSource[]; findings: AuditFinding[] };
+export type AuditData = { sample?: boolean; sources: AuditSource[]; findings: AuditFinding[] };
+
+export const SAMPLE_MARK = "架空の出力（13場面）です。本番の記録はまだ読んでいません";
 
 export const RULE_LABEL: Record<string, string> = {
   missing_approval: "必要な承認が記録に無い",

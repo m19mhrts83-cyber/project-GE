@@ -1,14 +1,16 @@
 /** 監査の表示（本人の役だけに出す。出すかどうかは呼ぶ側が loadAuditForViewer で決める） */
-import { auditCounts, RULE_LABEL, type AuditData } from "@/lib/kpiAudit";
+import { auditCounts, RULE_LABEL, SAMPLE_MARK, type AuditData } from "@/lib/kpiAudit";
 
 const FMT = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const when = (v: string | null) => (v && Number.isFinite(Date.parse(v)) ? FMT.format(Date.parse(v)) : "読めた記録なし");
 
 export function AuditLine({ data }: { data: AuditData | null }) {
+  // どの記録元も読めた時刻が無い時は、0件ではなく未取得
   const c = data ? auditCounts(data) : null;
   return (
     <p className="kb-quiet">
-      監査: {c ? `疑い ${c.suspect}件・判定不能 ${c.unknown}件・最後に読めた時刻 ${when(c.lastReadAt)}${c.down.length ? `・収集停止 ${c.down.join("、")}` : ""}` : "元なし（0件という意味ではありません）"}
+      {data?.sample ? <strong>【{SAMPLE_MARK}】</strong> : null}
+      監査: {c?.lastReadAt ? `疑い ${c.suspect}件・判定不能 ${c.unknown}件・最後に読めた時刻 ${when(c.lastReadAt)}${c.down.length ? `・収集停止 ${c.down.join("、")}` : ""}` : "未取得（0件という意味ではありません）"}
       {"　"}
       <a href="/kpi/audit">監査の画面を開く</a>
     </p>
@@ -16,11 +18,16 @@ export function AuditLine({ data }: { data: AuditData | null }) {
 }
 
 export function AuditView({ data }: { data: AuditData | null }) {
-  if (!data) return <p className="kb-empty">監査の記録はまだ届いていません（疑いが0件という意味ではありません）</p>;
+  if (!data || !auditCounts(data).lastReadAt) return <p className="kb-empty">監査の記録は未取得です（疑いが0件という意味ではありません）</p>;
   const open = data.findings.filter((f) => f.verdict !== "正常");
   const c = auditCounts(data);
   return (
     <>
+      {data.sample ? (
+        <p className="kb-conclusion">
+          <strong>【{SAMPLE_MARK}】</strong>
+        </p>
+      ) : null}
       <p className="kb-conclusion">
         疑い {c.suspect}件・判定不能 {c.unknown}件{c.down.length ? `・収集停止 ${c.down.length}件` : ""}
       </p>

@@ -10,7 +10,7 @@ export default function ReportAccuracy({ rows }: { rows: ReportRow[] | null }) {
         見積もりの精度<small>担当・モデル・作業種別の中だけで比べます。順位はつけません</small>
       </h2>
       {!rows ? (
-        <p className="kb-empty">元なし（報告ログの表はまだありません。0 件という意味ではありません）</p>
+        <p className="kb-empty">未取得（報告ログを読めませんでした。0 件という意味ではありません）</p>
       ) : !rows.length ? (
         <p className="kb-empty">記録はまだありません</p>
       ) : (

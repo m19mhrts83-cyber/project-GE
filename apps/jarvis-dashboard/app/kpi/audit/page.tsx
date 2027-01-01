@@ -8,9 +8,10 @@ import { createClient } from "@/lib/supabase/server";
 export const dynamic = "force-dynamic";
 
 /** 監査の画面（アイテム855）。松野さん本人の役だけ。ボットの役・役が確かめられない時は「ページが無い」にする */
-export default async function KpiAuditPage() {
+export default async function KpiAuditPage({ searchParams }: { searchParams: Promise<{ audit?: string }> }) {
+  const { audit: variant } = await searchParams;
   const { data: viewer, error } = await (await createClient()).rpc("send_approval_viewer");
-  const audit = await loadAuditForViewer(error ? null : viewer, loadAudit);
+  const audit = await loadAuditForViewer(error ? null : viewer, () => loadAudit(variant));
   if (!audit.allowed) notFound();
   return (
     <Shell active="/kpi">
