@@ -138,3 +138,5 @@ python3 scripts/jarvis_property_research_117.py status
 - 動作確認: `python3 scripts/jarvis_property_research_117.py status`・テスト `python3 -m unittest scripts/tests/test_property_research_117.py`
 
 - アイテム749再発調査・判定追加（2026-12-31）: [事実・推測・未確認と検証](./再発調査_20261231.md)。フォーム送信通知・修繕候補の専用印・複数物件通知を共通判定へ。既存行は変更しない。
+
+- 2027-01-02 アイテム749: 入力欄型のフォーム控え・件数なしの配信／マッチング通知を本文でも判定。[調査記録](./再発調査_20270102.md)。配信説明前に具体的な物件要素があれば残す。

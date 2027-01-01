@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import os
+import html
 import re
 import unicodedata
 
@@ -170,17 +171,32 @@ _FORM_FORWARD = re.compile(r"ホームページ.{0,30}(問い?合わ?せ).{0,20}
 _DIGEST_TITLE = re.compile(r"[(（]\s*(\d+)\s*件\s*[)）]")
 
 
-def is_multi_listing_digest(title: str) -> bool:
+def is_multi_listing_digest(title: str, text: str = "") -> bool:
     """2件以上の物件をまとめた通知。単一物件として取り込まない。"""
     t = unicodedata.normalize("NFKC", title or "")
     m = _DIGEST_TITLE.search(t)
-    return bool(m and int(m.group(1)) >= 2 and re.search(r"物件|新着|値下げ", t))
+    if m and int(m.group(1)) >= 2 and re.search(r"物件|新着|値下げ", t):
+        return True
+    plain = html.unescape(re.sub(r"<[^>]+>", " ", strip_quoted(text)))
+    flat = _squash(plain)
+    # 件数のない定期配信。登録条件に基づく旨の明記があるものだけ。
+    if "本メールはマッチングメールです" in flat and "ご希望条件" in flat:
+        return True
+    # 配信条件の説明より前に具体的な物件があるメールは残す。
+    marker = "【物件情報の配信について】"
+    if marker in plain and "配信条件を変更" in flat:
+        return not has_listing_hint(plain.split(marker, 1)[0])
+    return False
 
 
 def is_own_inquiry_copy(subject: str, text: str) -> bool:
     own = strip_quoted(text)
     head = _squash(f"{subject}\n{own[:300]}")
-    return bool((_INQUIRY_COPY.search(head) or _FORM_FORWARD.search(head))
+    # お礼や「控え」の語がないフォーム入力の通知。希望欄と連絡先欄を両方要求。
+    form_fields = (re.search(r"[\[【]希望(種別|地域)[\]】]", own)
+                   and re.search(r"[\[【](お名前|連絡方法)[\]】]", own)
+                   and re.search(r"[\[【]質問事項[\]】]", own))
+    return bool((_INQUIRY_COPY.search(head) or _FORM_FORWARD.search(head) or form_fields)
                 and _SEARCH_REQUEST.search(_squash(own))
                 and not _REPLY_WITH_MATERIAL.search(_squash(own)))
 
@@ -207,7 +223,7 @@ def not_listing_reason(subject: str, text: str, *, is_intro: bool = False) -> st
         return "own_form_receipt"
     if is_vendor_directory(subject, own):
         return "vendor_directory"
-    if is_multi_listing_digest(subject):
+    if is_multi_listing_digest(subject, own):
         return "multi_listing_digest"
     if is_no_listing_reply(subject, text):
         return "no_listing_reply"
