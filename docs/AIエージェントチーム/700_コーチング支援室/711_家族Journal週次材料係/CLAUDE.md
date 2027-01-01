@@ -14,6 +14,7 @@ ID: **711**。コーチング支援室。registry は **候補**のまま（試�
 - **今回の試運転**: `scripts/jarvis_family_journal_trial_711.py`。ローカル材料の読み取り・欠日検出・未確認の材料パック・非機微な報告案を作る。
 - **未実装**: AIでの重要度判断・構成の取捨選択・人の判断を受けて生成し直す接続・採用判断ログの保存/次回取得。固定キーワードと日別抜粋はその代替完了ではない。
 - **未確認**: Drive直読み・OGD鮮度、日曜08:00投影と21:00統括の現在の実行状況、既存Notion投影の承認運用。既存コードがあることと現在稼働中は別。
+- **既存の週次投影の入口**: `launchd/family_journal_weekly_runner.sh`（日曜08:00＋RunAtLoad＋朝の取りこぼし）。使い方・設定・秘密の読み先は先頭と `--help`、確かめは `--check`（通信・書き込みなし）と `--dry-run`（手元の Journal を読むだけ）。画面・ブラウザ・Keychain は使わない。見本 `config/family_journal_weekly_runner.example.env`、テスト `scripts/tests/test_family_journal_weekly_runner.py`。
 - 型: 715 `CLAUDE.md` / `TASK.md` / `flow.json` / `scripts/friday_family_meeting_weekly.py`（週次開始、排他、結果別報告）。516の同文書と `scripts/jarvis_vendor_outreach_stall_runner.py`（入力確認、dry-run、取得/判断/報告を分離）。両者の外部送信・削除の権限は引き継がない。
 
 ## 2. 動き出す合図
@@ -55,3 +56,4 @@ Python 3.9以上・標準ライブラリのみ。秘密・ネット・画面操�
 |---|---|
 | 2026-10-09 | Phase D スタブ |
 | 2026-12-30 | item 520: 既存11工程とパックを維持しdry-run入口・試験を追加。715/516型で権限と結果を明示。候補・未決を維持。 |
+| 2027-01-02 | アイテム570: 週次投影ランナーを渡しやすく（Python・ログ置き場・vault を設定へ。`--check`/`--dry-run`/`--help`・本体 `--check-config`・テスト）。既定の動き・launchd は変えない。 |
