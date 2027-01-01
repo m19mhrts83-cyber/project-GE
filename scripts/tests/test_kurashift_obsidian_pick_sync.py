@@ -59,11 +59,14 @@ class FakeQuery:
         self.op = "select"
         self.payload = None
         self.single = False
+        self.eq_id = None
 
     def select(self, *_a, **_k):
         return self
 
-    def eq(self, *_a, **_k):
+    def eq(self, key, value=None, *_a, **_k):
+        if key == "id":
+            self.eq_id = value
         return self
 
     def in_(self, *_a, **_k):
@@ -71,6 +74,9 @@ class FakeQuery:
 
     def order(self, *_a, **_k):
         return self
+
+    def range(self, *_a, **_k):
+        return self  # 1ページで終わる（件数 < 1000）
 
     def maybe_single(self):
         self.single = True
@@ -87,6 +93,9 @@ class FakeQuery:
     def execute(self):
         self.sb.calls.append((self.table, self.op, self.payload))
         if self.single:
+            if self.table == "kurashift_re_deals" and self.op == "select":
+                hit = [d for d in self.sb.deals if d.get("id") == self.eq_id]
+                return mock.Mock(data=hit[0]) if hit else None
             return None  # 0 件（maybe_single）
         if self.table == "kurashift_re_deals" and self.op == "select":
             return mock.Mock(data=list(self.sb.deals))
@@ -377,3 +386,103 @@ class MainTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _PagedDeals:
+    """架空の台帳。select の列・range・呼び出し回数を記録し、取得行数の上限も再現する。"""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.log: list = []
+
+    def table(self, _name):
+        return _PagedDeals._Q(self)
+
+    class _Q:
+        def __init__(self, parent):
+            self.p, self.cols, self.ids, self.rng, self.single = parent, "*", None, None, False
+            self.statuses = None
+
+        def select(self, cols="*"):
+            self.cols = cols
+            return self
+
+        def in_(self, _k, vals):
+            self.statuses = vals
+            return self
+
+        def eq(self, _k, v):
+            self.ids = v
+            return self
+
+        def order(self, *_a):
+            return self
+
+        def range(self, a, b):
+            self.rng = (a, b)
+            return self
+
+        def maybe_single(self):
+            self.single = True
+            return self
+
+        def execute(self):
+            rows = self.p.rows
+            if self.ids is not None:
+                rows = [r for r in rows if r["id"] == self.ids]
+            if self.statuses is not None:
+                rows = [r for r in rows if r["status"] in self.statuses]
+            if self.rng:
+                rows = rows[self.rng[0] : self.rng[1] + 1]
+            if self.cols != "*":
+                keep = self.cols.split(",")
+                rows = [{k: r[k] for k in keep} for r in rows]
+            self.p.log.append((self.cols, self.rng, self.ids))
+            data = (rows[0] if rows else None) if self.single else rows
+            return type("R", (), {"data": data})()
+
+
+def _name(i):
+    """数字を使わない架空の地名（照合の地名抽出は漢字・かなだけを拾うため）。"""
+    kana = "あいうえおかきくけこ"
+    return "".join(kana[int(c)] for c in f"{i:05d}") + "町"
+
+
+def _fake_rows(n):
+    return [
+        {"id": f"id{i:05d}", "title": f"架空市 {_name(i)} 物件", "status": "info", "summary_json": {"k": i}}
+        for i in range(n)
+    ]
+
+
+class FindMatchingDealEgressTests(unittest.TestCase):
+    NOTE = {"deal_id": "未取得", "address": "架空県 " + _name(2500), "filename": "2027-01-01_S3.md"}
+
+    def test_pages_through_all_rows_not_just_first_1000(self):
+        sb = _PagedDeals(_fake_rows(2600))
+        got = pick.find_matching_deal(sb, self.NOTE)
+        self.assertIsNotNone(got)
+        self.assertEqual(got["id"], "id02500")  # 1000行打切りなら見落としていた行
+        self.assertIn("summary_json", got)  # 勝った1件は全列で返す
+
+    def test_select_is_narrow_for_scan_and_full_only_for_winner(self):
+        sb = _PagedDeals(_fake_rows(1500))
+        pick.find_matching_deal(sb, {**self.NOTE, "address": "架空県 " + _name(1400)})
+        scan = [c for c in sb.log if c[1] is not None]
+        self.assertEqual(len(scan), 2)  # 1000＋500
+        self.assertTrue(all(c[0] == pick.MATCH_COLUMNS for c in scan))
+        self.assertEqual([c[0] for c in sb.log if c[2] is not None], ["*"])
+
+    def test_cache_fetches_once_per_run(self):
+        sb = _PagedDeals(_fake_rows(1200))
+        cache: dict = {}
+        for n in (100, 1100, 5):
+            pick.find_matching_deal(sb, {**self.NOTE, "address": "架空県 " + _name(n)}, cache=cache)
+        self.assertEqual(len([c for c in sb.log if c[1] is not None]), 2)  # メモ3件でも取得は1回分（2ページ）
+
+    def test_same_result_as_old_logic_within_first_1000(self):
+        rows = _fake_rows(300)
+        kws = ["架空市", _name(42)]  # 旧ロジック（全行を同じ式で採点）
+        old_best = max(rows, key=lambda d: sum(1 for kw in kws if kw in d["title"]) + 0.5)
+        got = pick.find_matching_deal(_PagedDeals(rows), {**self.NOTE, "address": "架空県 架空市 " + _name(42)})
+        self.assertEqual(got["id"], old_best["id"])

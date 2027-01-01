@@ -350,7 +350,40 @@ def parse_s3_file(path: Path) -> dict[str, Any] | None:
 _UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 
-def find_matching_deal(sb: Any, s3_data: dict[str, Any]) -> dict[str, Any] | None:
+MATCH_STATUSES = ["info", "viewing", "offer", "passed"]
+# 地名照合に要る列だけ（本体の行は勝った1件だけ id で取り直す）。select(*) は1行約1.9KB。
+MATCH_COLUMNS = "id,title,status"
+MATCH_PAGE_SIZE = 1000
+
+
+def load_match_candidates(sb: Any, page_size: int = MATCH_PAGE_SIZE) -> list[dict[str, Any]]:
+    """照合候補を全件、列を絞ってページ送りで取る（1000行で打ち切らない）。読むだけ。"""
+    rows: list[dict[str, Any]] = []
+    start = 0
+    while True:
+        res = (
+            sb.table("kurashift_re_deals")
+            .select(MATCH_COLUMNS)
+            .in_("status", MATCH_STATUSES)
+            .order("id")
+            .range(start, start + page_size - 1)
+            .execute()
+        )
+        page = (res.data if res is not None else None) or []
+        rows.extend(page)
+        if len(page) < page_size:
+            return rows
+        start += page_size
+
+
+def find_matching_deal(
+    sb: Any,
+    s3_data: dict[str, Any],
+    candidates: list[dict[str, Any]] | None = None,
+    cache: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """candidates＝取得済みの候補（取得しない）。cache＝空の dict を渡すと、必要になった時に
+    1度だけ取ってその中へ置き、以後使い回す（1回の実行でメモ毎に取り直さない）。どちらも無ければ毎回取る。"""
     deal_id = s3_data.get("deal_id")
     # frontmatter に「未取得」等のプレースホルダが入ることがある。uuid 以外で照会すると
     # 22P02 で同期全体が落ちる（毎回の inbox_poll で再発）ため、住所照合へ回す。
@@ -384,9 +417,14 @@ def find_matching_deal(sb: Any, s3_data: dict[str, Any]) -> dict[str, Any] | Non
         return None
 
     # Query deals across candidate/active statuses
-    res = sb.table("kurashift_re_deals").select("*").in_("status", ["info", "viewing", "offer", "passed"]).execute()
-    deals = res.data or []
-    
+    deals = candidates
+    if deals is None and cache is not None:
+        if "rows" not in cache:
+            cache["rows"] = load_match_candidates(sb)
+        deals = cache["rows"]
+    if deals is None:
+        deals = load_match_candidates(sb)
+
     best_deal = None
     best_score = 0
     for d in deals:
@@ -399,8 +437,11 @@ def find_matching_deal(sb: Any, s3_data: dict[str, Any]) -> dict[str, Any] | Non
             best_score = score
             best_deal = d
 
-    if best_score >= 1.0:
-        return best_deal
+    if best_score >= 1.0 and best_deal is not None:
+        if "summary_json" in best_deal:  # 全列の行が渡された（読み終えた台帳など）
+            return best_deal
+        res = sb.table("kurashift_re_deals").select("*").eq("id", best_deal["id"]).maybe_single().execute()
+        return res.data if res is not None and res.data else None
     return None
 
 
@@ -415,6 +456,7 @@ def sync_obsidian_picks(
     sb = sb_client()
     md_files = sorted(local_dir.glob("*_S3.md"))
     
+    cache: dict[str, Any] = {}  # 候補は最初に必要になった時に1度だけ取り、この実行の間使い回す
     results = []
     for p in md_files:
         if "旧" in p.name:
@@ -423,7 +465,7 @@ def sync_obsidian_picks(
         if not data:
             continue
         
-        deal = find_matching_deal(sb, data)
+        deal = find_matching_deal(sb, data, cache=cache)
         if not deal:
             print(f"[SKIP] No matching deal for {p.name} (addr={data['address']})")
             continue

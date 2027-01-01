@@ -67,12 +67,23 @@ class _Q:
     def in_(self, *a):
         return self
 
+    def order(self, *a):
+        return self
+
+    def range(self, *a):
+        return self
+
+    single = False
+
     def maybe_single(self):
+        self.single = True
         return self
 
     def execute(self):
+        row = {"id": "d1", "title": "瀬戸市 松原町 アパート", "status": "info"}
+
         class R:
-            data = [{"id": "d1", "title": "瀬戸市 松原町 アパート", "status": "info"}]
+            data = row if self.single else [row]
 
         return R()
 
@@ -93,7 +104,7 @@ class PickSyncTests(unittest.TestCase):
             {"deal_id": "未取得", "address": "愛知県瀬戸市松原町", "filename": "2026-09-30_瀬戸市_松原町3丁目_S3.md"},
         )
         self.assertEqual(got["id"], "d1")
-        self.assertEqual(sb.calls, [])
+        self.assertNotIn(("id", "未取得"), sb.calls)  # プレースホルダで id 照会しない（勝った1件の取り直しだけ）
 
 
 class PreciseKickTests(unittest.TestCase):

@@ -213,7 +213,7 @@ def match_notes(notes: list[dict[str, Any]], rows: list[dict[str, Any]]) -> None
         elif n.get("filename") in reflected:
             n["_deal"], n["_how"] = reflected[n["filename"]], "反映済みの記録"
         else:
-            deal = pick.find_matching_deal(sb, n)
+            deal = pick.find_matching_deal(sb, n, candidates=[r for r in rows if r.get("status") in pick.MATCH_STATUSES])
             n["_deal"], n["_how"] = (deal["id"], "地名で推定(要確認)") if deal else (None, "当たらない")
 
 
