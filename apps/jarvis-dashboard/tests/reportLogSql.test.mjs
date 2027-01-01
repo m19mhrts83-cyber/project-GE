@@ -81,3 +81,10 @@ test('依頼の値が無い・形が違う行と、見込みの値が無い行�
   await assert.rejects(write('estimate', 'ctx_b', 'null', '1798700000.000003'), /estimate_has_value/);
   await write('result', 'ctx_a', 'null');
 });
+
+test('手元の記録にある実行の種類 self と原因 no_estimate の行が入る', async () => {
+  await as('report_log_writer', BOT, `insert into public.report_log (kind, item, run_kind, run_id, request_ts, work_type, agent, cause)
+    values ('result', 3, 'self', 'self-v4', '${REQ}', '資料の直し', '大佐', 'no_estimate')`);
+  const rows = await as('authenticated', OWNER, 'select run_kind, cause from public.report_log where item = 3');
+  assert.deepEqual(rows, [{ run_kind: 'self', cause: 'no_estimate' }]);
+});

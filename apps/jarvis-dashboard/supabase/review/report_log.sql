@@ -16,7 +16,7 @@ create table public.report_log (
   kind text not null check (kind in ('estimate', 'estimate_update', 'result', 'stopped', 'failed')),
   -- A1 共通ID
   item integer not null check (item > 0),
-  run_kind text not null check (run_kind in ('dispatch', 'automation_run', 'thread_ts', 'bot_handoff')),
+  run_kind text not null check (run_kind in ('dispatch', 'automation_run', 'thread_ts', 'bot_handoff', 'self')),
   run_id text not null check (run_id ~ '^[A-Za-z0-9_.:-]{1,100}$'),
   -- 依頼を見分ける値は item ＋ request_ts（最初の依頼の時刻。UNIX 秒.6桁＝Slack の ts の形だけ。集計の request_key と同じ）。
   -- やり直し（別の run_id）でも最初の依頼の値を引き継ぐ。別の書き方を通すと同じ依頼が2つに割れるので形を固定する
@@ -39,7 +39,7 @@ create table public.report_log (
   wait_owner_secs integer check (wait_owner_secs >= 0),       -- 本人の確認待ち
   wait_external_secs integer check (wait_external_secs >= 0),
   rework_secs integer check (rework_secs >= 0),
-  cause text check (cause in ('none', 'wait', 'dependency', 'retry', 'model_switch', 'scope_change', 'estimate_basis', 'capacity', 'other')),
+  cause text check (cause in ('none', 'wait', 'dependency', 'retry', 'model_switch', 'scope_change', 'estimate_basis', 'capacity', 'other', 'no_estimate')),
   reason text check (char_length(reason) <= 200),   -- 差の理由だけ。本文・個人名・金額は書かない
   constraint report_log_estimate_has_value check (kind not in ('estimate', 'estimate_update') or est_minutes_low is not null or est_due is not null)
 );
