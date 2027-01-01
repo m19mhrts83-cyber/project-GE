@@ -238,6 +238,41 @@ class MainTests(_CleanEnv):
         self.assertIn("normalized loans=2", out)
         dl.assert_called_once_with(svc, "F1")
 
+    def test_default_source_is_json(self) -> None:
+        self.assertEqual(s.DEFAULT_SOURCE, "json")
+        p = self.write_json("export/loans.json", _SAMPLE)
+        os.environ["LOAN_TRACKER_JSON_PATH"] = str(p)
+        with mock.patch.object(s, "run_imazan_preview") as preview:
+            code, out, _ = self.run_main("--dry-run")
+        self.assertEqual(code, 0)
+        preview.assert_not_called()
+        self.assertIn("normalized loans=2", out)
+
+    def test_imazan_source_refuses_apply(self) -> None:
+        fake = mock.MagicMock()
+        with mock.patch.object(s, "sb_client", return_value=fake), redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm:
+                s.main(["--source", "imazan", "--apply"])
+        self.assertEqual(cm.exception.code, 2)
+        fake.table.assert_not_called()
+
+    def test_imazan_source_preview_writes_nothing(self) -> None:
+        import jarvis_imazan_source as im
+
+        payload = {"version": 1, "loans": [{"id": "x1", "name": "架空", "principal": 100, "startDate": "2030-01-01",
+                   "firstPaymentDate": "2030-02-01", "paymentDay": 1, "totalPayments": 2,
+                   "repaymentType": "equal_principal", "ratePeriods": [{"effectiveFrom": "2030-01-01", "annualRatePercent": 1.0}]}]}
+        fake = mock.MagicMock()
+        with mock.patch.object(im, "load_payload", return_value=({"ok": True, "sha256": "0" * 64}, payload, 0)), \
+                mock.patch.object(s, "sb_client", return_value=fake):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = s.main(["--source", "imazan"])
+        self.assertEqual(code, 0)
+        self.assertIn('"preview": 1', out.getvalue())
+        self.assertIn("対応表に無い", out.getvalue())
+        fake.table.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

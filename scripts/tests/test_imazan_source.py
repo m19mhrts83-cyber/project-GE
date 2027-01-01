@@ -1,0 +1,293 @@
+"""jarvis_imazan_source のテスト（架空のデータだけ・通信なし）。
+
+正常・形を変えた写し（止まる・知らせ・古い印）・値を変えた写し（違いの印）を見る。
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import io
+import json
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import date
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import jarvis_imazan_source as im  # noqa: E402
+
+
+def fake_payload() -> dict:
+    return {
+        "version": 1,
+        "updatedAt": "2030-01-05T00:00:00Z",
+        "loans": [
+            {
+                "id": "aaaa-1111",
+                "name": "架空ローンA",
+                "bankName": "架空銀行",
+                "categories": ["架空"],
+                "principal": 1_000_000,
+                "startDate": "2030-01-10",
+                "firstPaymentDate": "2030-02-10",
+                "paymentDay": 10,
+                "totalPayments": 24,
+                "repaymentType": "equal_payment",
+                "rateType": "fixed",
+                "ratePeriods": [{"effectiveFrom": "2030-01-10", "annualRatePercent": 1.5}],
+                "standardMonthlyPayment": 42_300,
+                "actualPayments": [],
+            },
+            {
+                "id": "bbbb-2222",
+                "name": "架空ローンB",
+                "bankName": "架空信金",
+                "principal": 500_000,
+                "startDate": "2030-03-01",
+                "firstPaymentDate": "2030-04-20",
+                "paymentDay": 20,
+                "totalPayments": 12,
+                "repaymentType": "equal_principal",
+                "rateType": "variable",
+                "ratePeriods": [
+                    {"effectiveFrom": "2030-03-01", "annualRatePercent": 2.0},
+                    {"effectiveFrom": "2030-09-01", "annualRatePercent": 2.5},
+                ],
+                "actualPayments": [
+                    {"paymentNumber": 1, "paymentDate": "2030-04-20", "balanceAfter": 460_000},
+                    {"paymentNumber": 2, "paymentDate": "2030-05-20", "balanceAfter": 420_000},
+                ],
+            },
+        ],
+    }
+
+
+def fake_table() -> list:
+    return [
+        {"id": "fixed-a", "name": "架空ローンA", "lender": "架空銀行", "principal_jpy": 1_000_000, "rate_pct": 1.5,
+         "rate_type": "固定", "start_date": "2030-01-10", "payoff_date": "2032-01-10", "monthly_payment_jpy": 42_300,
+         "balance_jpy": 900_000},
+        {"id": "bbbb-2222", "name": "架空ローンB", "lender": "架空信金", "principal_jpy": 500_000, "rate_pct": 2.5,
+         "rate_type": "変動（半年見直し）", "start_date": "2030-03-01", "payoff_date": "2031-03-20",
+         "monthly_payment_jpy": None, "balance_jpy": 420_000},
+        {"id": "policy-loan-x", "name": "架空の契約者貸付", "principal_jpy": 300_000, "balance_jpy": 300_000},
+    ]
+
+
+ID_MAP = [
+    {"table_id": "fixed-a", "imazan_id": "aaaa-1111", "scope": "imazan"},
+    {"table_id": "bbbb-2222", "imazan_id": "bbbb-2222", "scope": "imazan"},
+    {"table_id": "policy-loan-x", "imazan_id": None, "scope": "asset_side"},
+]
+
+ON = date(2030, 10, 1)
+
+
+def raw(p: dict) -> bytes:
+    return json.dumps(p, ensure_ascii=False).encode("utf-8")
+
+
+class ShapeTest(unittest.TestCase):
+    def test_normal_shape_passes(self) -> None:
+        self.assertEqual(im.validate_shape(fake_payload()), [])
+
+    def test_extra_keys_are_allowed(self) -> None:
+        p = fake_payload()
+        p["newTopKey"] = 1
+        p["loans"][0]["newLoanKey"] = "x"
+        self.assertEqual(im.validate_shape(p), [])
+
+    def test_changed_shapes_are_caught(self) -> None:
+        cases = {
+            "loans を別名に": lambda p: p.__setitem__("items", p.pop("loans")),
+            "principal を別名に": lambda p: p["loans"][0].__setitem__("amount", p["loans"][0].pop("principal")),
+            "日付が壊れた": lambda p: p["loans"][1].__setitem__("startDate", "3/1/2030"),
+            "返済方法が知らない値": lambda p: p["loans"][0].__setitem__("repaymentType", "bullet"),
+            "金利が文字": lambda p: p["loans"][1]["ratePeriods"][0].__setitem__("annualRatePercent", "2.0"),
+            "ID が重なる": lambda p: p["loans"][1].__setitem__("id", "aaaa-1111"),
+        }
+        for label, mutate in cases.items():
+            with self.subTest(label):
+                p = fake_payload()
+                mutate(p)
+                self.assertTrue(im.validate_shape(p), label)
+
+
+class SnapshotTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.td = tempfile.TemporaryDirectory()
+        self.sdir = Path(self.td.name) / "snaps"
+
+    def tearDown(self) -> None:
+        self.td.cleanup()
+
+    def manifest(self) -> list:
+        return [json.loads(l) for l in (self.sdir / "manifest.jsonl").read_text(encoding="utf-8").splitlines()]
+
+    def test_normal_fetch_keeps_copy_hash_and_last_good(self) -> None:
+        data = raw(fake_payload())
+        rec = im.record_snapshot(data, self.sdir, meta={"modifiedTime": "2030-01-05T00:00:01Z"}, fetched_at="2030-01-06T00:00:00Z")
+        entry = rec["entry"]
+        self.assertTrue(entry["ok"])
+        self.assertEqual(entry["sha256"], im.sha256_hex(data))
+        self.assertEqual((self.sdir / entry["path"]).read_bytes(), data)
+        self.assertEqual(rec["last_good"]["sha256"], entry["sha256"])
+        self.assertTrue(entry["changed_since_last_good"])
+        self.assertEqual(len(self.manifest()), 1)
+        # 同じ中身をもう一度取ると「変わっていない」
+        rec2 = im.record_snapshot(data, self.sdir, fetched_at="2030-01-07T00:00:00Z")
+        self.assertFalse(rec2["entry"]["changed_since_last_good"])
+        self.assertEqual(len(self.manifest()), 2)
+
+    def test_changed_shape_stops_and_points_to_last_good(self) -> None:
+        good = im.record_snapshot(raw(fake_payload()), self.sdir, fetched_at="2030-01-06T00:00:00Z")["entry"]
+        broken = fake_payload()
+        broken["loans"][0]["amount"] = broken["loans"][0].pop("principal")
+        rec = im.record_snapshot(raw(broken), self.sdir, fetched_at="2030-01-08T00:00:00Z")
+        self.assertFalse(rec["entry"]["ok"])
+        self.assertIsNone(rec["payload"])
+        # 壊れた写しも残る（後で見るため）が、良い写しの指し先は動かない
+        self.assertTrue((self.sdir / rec["entry"]["path"]).is_file())
+        self.assertEqual(rec["last_good"]["sha256"], good["sha256"])
+        notice = im.stop_notice(rec["entry"]["errors"], rec["last_good"])
+        self.assertFalse(notice["ok"])
+        self.assertTrue(notice["stale"])
+        self.assertEqual(notice["reason"], "shape_changed")
+        self.assertEqual(notice["last_good"], good["path"])
+        self.assertEqual(notice["last_synced_at"], "2030-01-06T00:00:00Z")
+        self.assertIn("最終同期日: 2030-01-06T00:00:00Z", notice["message"])
+
+    def test_not_json_is_a_shape_error(self) -> None:
+        rec = im.record_snapshot(b"<html>login</html>", self.sdir, fetched_at="2030-01-06T00:00:00Z")
+        self.assertFalse(rec["entry"]["ok"])
+        self.assertIsNone(rec["last_good"])
+        self.assertIn("良い写しはまだ無い", im.stop_notice(rec["entry"]["errors"], None)["message"])
+
+    def test_load_payload_from_drive_stops_with_code_3(self) -> None:
+        im.record_snapshot(raw(fake_payload()), self.sdir, fetched_at="2030-01-06T00:00:00Z")
+        broken = fake_payload()
+        del broken["loans"]
+        token = Path(self.td.name) / "token.json"
+        token.write_text("{}", encoding="utf-8")
+        env = {im.FILE_ID_ENV: "fake-file-id", im.TOKEN_ENV: str(token), im.SNAPSHOT_DIR_ENV: str(self.sdir)}
+        with mock.patch.object(im, "drive_service", return_value=object()), mock.patch.object(
+            im, "fetch_by_id", return_value=(raw(broken), {"modifiedTime": "2030-01-08T00:00:00Z"})
+        ) as fetch:
+            result, payload, code = im.load_payload(argparse.Namespace(snapshot=None), env)
+        fetch.assert_called_once()
+        self.assertEqual(fetch.call_args[0][1], "fake-file-id")  # ファイルIDで取る
+        self.assertEqual(code, 3)
+        self.assertIsNone(payload)
+        self.assertTrue(result["stale"])
+        self.assertEqual(result["last_synced_at"], "2030-01-06T00:00:00Z")
+
+    def test_load_payload_from_drive_ok(self) -> None:
+        token = Path(self.td.name) / "token.json"
+        token.write_text("{}", encoding="utf-8")
+        env = {im.FILE_ID_ENV: "fake-file-id", im.TOKEN_ENV: str(token), im.SNAPSHOT_DIR_ENV: str(self.sdir)}
+        with mock.patch.object(im, "drive_service", return_value=object()), mock.patch.object(
+            im, "fetch_by_id", return_value=(raw(fake_payload()), {"modifiedTime": "2030-01-05T00:00:01Z"})
+        ):
+            result, payload, code = im.load_payload(argparse.Namespace(snapshot=None), env)
+        self.assertEqual(code, 0)
+        self.assertFalse(result["stale"])
+        self.assertEqual(len(payload["loans"]), 2)
+        self.assertEqual(result["drive_modified_time"], "2030-01-05T00:00:01Z")
+
+    def test_missing_settings(self) -> None:
+        result, _, code = im.load_payload(argparse.Namespace(snapshot=None), {im.SNAPSHOT_DIR_ENV: str(self.sdir)})
+        self.assertEqual(code, 2)
+        self.assertIn(im.FILE_ID_ENV, result["reason"])
+
+    def test_cli_snapshot_shape_changed_returns_3(self) -> None:
+        broken = fake_payload()
+        broken["version"] = "1"
+        p = Path(self.td.name) / "broken.json"
+        p.write_bytes(raw(broken))
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict("os.environ", {im.SNAPSHOT_DIR_ENV: str(self.sdir)}), redirect_stdout(out), redirect_stderr(err):
+            code = im.main(["--snapshot", str(p)])
+        self.assertEqual(code, 3)
+        self.assertIn('"stale": true', out.getvalue())
+        self.assertIn("止めた", err.getvalue())
+
+
+class DiffTest(unittest.TestCase):
+    def test_same_values_no_diff_and_asset_side_is_quiet(self) -> None:
+        d = im.diff_rows(fake_payload(), fake_table(), ID_MAP, on=ON)
+        self.assertEqual(d["counts"]["matched"], 2)
+        self.assertEqual(d["counts"]["with_diff"], 0, d["matched"])
+        self.assertEqual(d["counts"]["warnings"], 0)
+        self.assertEqual(d["counts"]["asset_side"], 1)
+        self.assertEqual(d["asset_side"][0]["table_id"], "policy-loan-x")
+        # 元利均等で実績の行が無いイマザンの残高は比べない
+        a = next(m for m in d["matched"] if m["table_id"] == "fixed-a")
+        self.assertIn("balance_jpy", a["not_compared"])
+
+    def test_changed_value_gets_diff_mark(self) -> None:
+        p = copy.deepcopy(fake_payload())
+        p["loans"][0]["principal"] = 1_100_000
+        p["loans"][1]["ratePeriods"][1]["annualRatePercent"] = 2.75
+        p["loans"][1]["actualPayments"][-1]["balanceAfter"] = 419_000
+        d = im.diff_rows(p, fake_table(), ID_MAP, on=ON)
+        self.assertEqual(d["counts"]["with_diff"], 2)
+        a = next(m for m in d["matched"] if m["table_id"] == "fixed-a")
+        self.assertEqual(a["fields"]["principal_jpy"], {"imazan": 1_100_000.0, "table": 1_000_000.0})
+        b = next(m for m in d["matched"] if m["table_id"] == "bbbb-2222")
+        self.assertEqual(set(b["fields"]), {"rate_pct", "balance_jpy"})
+
+    def test_rate_is_taken_on_the_compare_date(self) -> None:
+        d = im.diff_rows(fake_payload(), fake_table(), ID_MAP, on=date(2030, 5, 1))
+        b = next(m for m in d["matched"] if m["table_id"] == "bbbb-2222")
+        self.assertEqual(b["fields"]["rate_pct"], {"imazan": 2.0, "table": 2.5})
+
+    def test_unmapped_rows_warn_but_nothing_is_written(self) -> None:
+        p = fake_payload()
+        extra = copy.deepcopy(p["loans"][0])
+        extra["id"] = "cccc-3333"
+        p["loans"].append(extra)
+        table = fake_table() + [{"id": "only-in-table", "name": "架空"}]
+        before_p, before_t = copy.deepcopy(p), copy.deepcopy(table)
+        d = im.diff_rows(p, table, ID_MAP, on=ON)
+        kinds = sorted(w["kind"] for w in d["warnings"])
+        self.assertEqual(kinds, ["imazan_only_unmapped", "table_only_unmapped"])
+        self.assertEqual(p, before_p)
+        self.assertEqual(table, before_t)
+
+    def test_mapped_but_missing(self) -> None:
+        p = fake_payload()
+        p["loans"] = p["loans"][:1]
+        d = im.diff_rows(p, fake_table(), ID_MAP, on=ON)
+        self.assertEqual(d["warnings"], [{"kind": "mapped_but_missing", "table_id": "bbbb-2222", "imazan_id": "bbbb-2222", "missing": "イマザン"}])
+
+    def test_id_map_file_and_bad_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ok = Path(td) / "map.json"
+            ok.write_text(json.dumps({"version": 1, "entries": [{"table_id": "x", "imazan_id": "y"}]}), encoding="utf-8")
+            self.assertEqual(im.load_id_map(ok)[0]["scope"], "imazan")
+            bad = Path(td) / "bad.json"
+            bad.write_text(json.dumps({"entries": [{"table_id": "x", "scope": "other"}]}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                im.load_id_map(bad)
+
+    def test_example_id_map_in_repo_loads(self) -> None:
+        example = Path(__file__).resolve().parents[2] / "config" / "imazan_id_map.example.json"
+        entries = im.load_id_map(example)
+        self.assertIn("asset_side", {e["scope"] for e in entries})
+
+    def test_to_table_rows_uses_fixed_ids(self) -> None:
+        rows = im.to_table_rows(fake_payload(), ID_MAP, on=ON)
+        self.assertEqual([r["id"] for r in rows], ["fixed-a", "bbbb-2222"])
+        self.assertEqual(rows[0]["payoff_date"], "2032-01-01")
+        self.assertEqual(rows[1]["balance_jpy"], 420_000.0)
+        self.assertEqual(rows[1]["rate_pct"], 2.5)
+        unmapped = im.to_table_rows(fake_payload(), [], on=ON)
+        self.assertTrue(all(r["payload"].get("_imazan_unmapped") for r in unmapped))
+
+
+if __name__ == "__main__":
+    unittest.main()
