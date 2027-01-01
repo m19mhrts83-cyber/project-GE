@@ -30,7 +30,7 @@ from typing import Any, Iterable
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
-from jarvis_chat_ack import is_ack_only, is_file_only, is_mail_ack_only  # noqa: E402
+from jarvis_chat_ack import is_ack_only, is_file_only, is_mail_ack_only, is_office_answer_only  # noqa: E402
 from jarvis_mail_human import is_navi_approval_notice, looks_human_mail  # noqa: E402
 
 JST = timezone(timedelta(hours=9))
@@ -324,8 +324,15 @@ def is_chat_no_reply(it: dict[str, Any]) -> bool:
 
 
 def is_mail_no_reply(it: dict[str, Any]) -> bool:
-    """メールで、こちらの連絡へのお礼・了承だけの返信。赤に入れず通知（参考の件数）に数える（2026-12-31）。"""
-    return it.get("kind") == "mail" and is_mail_ack_only(str(it.get("original_body") or ""))
+    """メールで、お礼・了承だけの返信か、運営事務局の回答（読むだけ）。赤に入れず通知（参考の件数）に数える。"""
+    if it.get("kind") != "mail":
+        return False
+    body = str(it.get("original_body") or "")
+    if is_mail_ack_only(body):
+        return True
+    payload = it.get("payload") if isinstance(it.get("payload"), dict) else {}
+    # 途中で切れた本文は、後ろに質問があるかもしれないので回答だけとは見なさない
+    return not payload.get("original_body_truncated") and is_office_answer_only(body)
 
 
 def is_inquiry_reminder(it: dict[str, Any]) -> bool:

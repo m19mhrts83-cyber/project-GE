@@ -32,7 +32,7 @@ _NAME_LINE_RE = re.compile(r"^[^\n。!?！？、]{1,24}(?:さん|様|さま)\s*$
 _ACK = (
     r"(?:承知|了解|かしこまり|畏まり|(?:分|判|わ)かり)(?:(?:いた|致)?しま|まし|で|ま)?(?:した|す)?"
     r"|りょうかい(?:です)?"
-    r"|(?:ありがとう|有難う|有り難う)(?:ござい(?:ます|ました))?"
+    r"|(?:ありがとう|有難う|有り難う)(?:(?:ござい|御座い)(?:ます|ました))?"
     r"|感謝(?:いたします|致します|します|です)|助かりました"
     r"|大丈夫(?:です|でした)?|問題(?:ない|なかった)です|問題(?:ありません|ございません)(?:でした)?"
     r"|ok(?:です)?|オッケー(?:です)?"
@@ -44,7 +44,7 @@ _ACK_END_RE = re.compile(rf".{{1,30}}?(?:{_ACK}){_TAIL}", re.I)
 # それだけでは了承と見なさないが、混じっていてよいあいさつ・受けた側の一言
 _COURTESY_RE = re.compile(
     r"(?:はい|こちらこそ|お疲れ(?:様|さま)(?:です|でした)|(?:いつも)?(?:大変)?お世話になっ(?:ております|ています|てます)"
-    r"|(?:引き続き|今後とも|どうぞ|何卒)*(?:よろしく|宜しく)お願い(?:(?:いた|致)?します)?"
+    r"|(?:引き続き|今後とも|どうぞ|何卒)*(?:よろしく|宜しく)(?:お願い(?:(?:いた|致)?します)?)?"
     r"|(?:では|早速)?(?:やってみます|試してみます|(?:対応|確認)(?:いた|致)?します))" + _TAIL
 )
 # 1つでもあれば要返信のまま（質問・依頼・予定の相談・知らせ）
@@ -143,12 +143,17 @@ _QUOTE_START_RE = re.compile(
 )
 _QUOTE_HEADER_RE = re.compile(r"^[>\s]*(?:From|Sent|To|Cc|Date|Subject|差出人|送信日時|宛先|件名)\s*[:：].*$", re.I | re.M)
 _SLOT_RE = re.compile(r"(\d{1,2})/(\d{1,2})(?:\s*\([月火水木金土日]\))?の?\s*(\d{1,2}):(\d{2})")
-# こちらの依頼をそのまま受けた一言（募集の継続など）と、メールの書き出しのあいさつ
+_MAIL_GREETING_RE = re.compile(r"^\s*お世話になります[。\s]*$", re.M)
+# こちらの依頼をそのまま受けた一言（「この内容で募集させていただきます」など）。1文まるごとの時だけ
 _MAIL_ACCEPT_RE = re.compile(
-    r"^\s*(?:お世話になります"
-    r"|(?:引き続き|こちらの内容で)+募集(?:を(?:継続|開始))?(?:させて(?:頂き|いただき)|いたし|致し|し)ます)[。\s]*$",
+    r"(?:^|(?<=[。!]))[^\S\n]*(?:引き続き|(?:この|こちらの|上記の|(?:頂|いただ)いた)内容(?:で|にて)|、)+"
+    r"募集(?:を(?:継続|開始))?(?:させて(?:頂き|いただき)|いたし|致し|し)ます(?=[。!]|\s*$)",
     re.M,
 )
+# 罫線で始まる署名（■ ■ ■ や ----- の直後の数行に連絡先がある物だけ）
+_RULE_LINE_RE = re.compile(r"^\s*(?:[■□◆◇●○★☆*=\-_─━―~+#]\s*){5,}$", re.M)
+_CONTACT_RE = re.compile(r"〒|\b(?:TEL|FAX|MAIL|E-?MAIL)\b|電話", re.I)
+_QUESTION_RE = re.compile(r"\?|(?:です|ます|ません|でしょう|ました)か|教えて|追伸")
 _SIGNATURE_MAX_LINES = 4
 _SIGNATURE_LINE_MAX = 30
 
@@ -165,21 +170,35 @@ def _slots(text: str) -> set[tuple[int, ...]]:
     return {tuple(int(x) for x in m.groups()) for m in _SLOT_RE.finditer(text)}
 
 
+def _cut_ruled_signature(text: str) -> str:
+    """罫線で始まり連絡先が続く署名を外す。署名より後に質問があれば外さない（＝要対応のまま）。"""
+    for m in _RULE_LINE_RE.finditer(text):
+        after = text[m.end():]
+        near = [ln for ln in after.splitlines() if ln.strip()][:4]
+        if _CONTACT_RE.search("\n".join(near)):
+            return text if _QUESTION_RE.search(after) else text[: m.start()]
+    return text
+
+
 def is_mail_ack_only(body: str) -> bool:
     """メールの返信が、お礼・了承だけ。迷ったら False（要対応のまま）。
 
     - 引用（元のメール）より前だけを見る。引用の無いメールは、何への了承か分からないので False。
-    - 末尾の署名は、短い行が数行だけの時に外す。電話・URL・文が混じる署名は外さない（＝False になる）。
+      ただし「この内容で募集させていただきます」のように、受けた中身を自分で書いている時は引用が無くてもよい。
+    - 末尾の署名は、短い行が数行だけの時と、罫線で始まり連絡先が続く時に外す。ほかの電話・URL・文が混じる署名は
+      外さない（＝False になる）。
     - 日時は、こちらが引用の中で書いた日時と同じ時だけ了承の復唱とみなす。違う日時は予定の相談として残す。
     """
     raw = str(body or "").replace("\r\n", "\n")
     m = _QUOTE_START_RE.search(raw)
-    if not m:
+    head = _cut_ruled_signature(_normalize_slots(raw[: m.start()] if m else raw))
+    if not m and not _MAIL_ACCEPT_RE.search(head):
         return False
-    head = _normalize_slots(raw[: m.start()])
-    offered = _slots(_normalize_slots(_QUOTE_HEADER_RE.sub("", raw[m.start():])))
+    offered = _slots(_normalize_slots(_QUOTE_HEADER_RE.sub("", raw[m.start():]))) if m else set()
     head = _SLOT_RE.sub(lambda x: "" if tuple(int(v) for v in x.groups()) in offered else x.group(0), head)
     lines = [ln.strip() for ln in head.splitlines() if ln.strip()]
+    # 「…ます。引き続きよろしく」のように文の続きで終わる行は、署名ではなく文として見る
+    lines = [ln + "。" if re.search(r"[。!].*[^。!]$", ln) else ln for ln in lines]
     ends = [i for i, ln in enumerate(lines) if re.search(r"[。!]$", ln)]
     if not ends:
         return False
@@ -188,4 +207,35 @@ def is_mail_ack_only(body: str) -> bool:
         len(ln) > _SIGNATURE_LINE_MAX or _NEEDS_REPLY_RE.search(ln) or re.search(r"[。、]|です|ます", ln) for ln in sign
     ):
         return False
-    return is_ack_only(_MAIL_ACCEPT_RE.sub("", "\n".join(lines[: ends[-1] + 1])))
+    text = _MAIL_GREETING_RE.sub("", "\n".join(lines[: ends[-1] + 1]))
+    return is_ack_only(_MAIL_ACCEPT_RE.sub("承知しました", text))
+
+
+# ---- 運営事務局の回答（こちらの質問への助言。読むだけ・2027-01-01） ----
+_OFFICE_FIRST_LINE_RE = re.compile(r"^(?:神・?大家さん倶楽部\s*)?運営事務局です[。\s]*$")
+# 毎回付く「※ お願い ※」の定型。ここから下は見ない
+_OFFICE_FOOTER_RE = re.compile(r"^\s*-{3,}\s*※\s*お願い\s*※\s*-{3,}\s*$", re.M)
+# 助言の文（「〜しましょう」「〜と思います」）には当てず、こちらへの逆質問・依頼・日程の相談だけに当てる
+_OFFICE_ASK_RE = re.compile(
+    r"か(?:ね|な)?\s*(?:[。!]|$)|候補日|日程|日時|(?:\d|今|明)日(?:中|まで)|来週|今週"
+    r"|送って|送付し|送り|提出|返信|返答|ご回答|ご連絡|知らせて|(?:資料|情報).{0,6}(?:必要|ありません|見られません)",
+    re.M,
+)
+
+
+def is_office_answer_only(body: str) -> bool:
+    """運営事務局が、こちらの質問へ「＞質問 →回答」の形で助言を返しただけのメール。迷ったら False。
+
+    逆質問・依頼・日程の相談が混じる物は要対応のまま残す。引用（＞）の行はこちらの文なので見ない。
+    """
+    text = unicodedata.normalize("NFKC", str(body or "").replace("\r\n", "\n"))
+    foot = _OFFICE_FOOTER_RE.search(text)
+    lines = [ln.strip() for ln in (text[: foot.start()] if foot else text).splitlines() if ln.strip()]
+    if not lines or not _OFFICE_FIRST_LINE_RE.match(lines[0]):
+        return False
+    rest = lines[1:]
+    first_answer = next((i for i, ln in enumerate(rest) if re.match(r"[→⇒➡]", ln)), None)
+    if first_answer is None or not any(ln.startswith(">") for ln in rest[:first_answer]):
+        return False
+    own = "\n".join(ln for ln in rest if not ln.startswith(">"))
+    return not (_ASK_RE.search(own) or _OFFICE_ASK_RE.search(own))
