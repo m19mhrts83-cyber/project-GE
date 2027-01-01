@@ -62,9 +62,18 @@ export function looksHumanMail(fromEmail: string, subject: string, body: string)
   return false;
 }
 
+/**
+ * 神大家AIナビの「承認をお願いします」自動通知（scripts/jarvis_mail_human.py is_navi_approval_notice と同じ）。
+ * 承認は 002 神大家AI推進の持ち物（毎時の自動承認と、残った分の受け渡し）で、松野さんの判断ではない（116・2026-12-31）。
+ * 先頭からの一致だけ。人が返信した Re: や転送はデスクに残す。
+ */
+export const NAVI_APPROVAL_SUBJECT_RE = /^\s*【[^】]{0,20}AIナビ】\s*新規登録の承認をお願いします/;
+
 /** 人が判断するカードにするか */
 export function deskWorthy(r: Row): boolean {
   const pl = obj(r.payload);
+  // パートナーの行・カードに出した行でも、AIナビの承認依頼の自動通知はデスクに出さない（通知の扱い）
+  if (NAVI_APPROVAL_SUBJECT_RE.test(String(r.subject || ""))) return false;
   if (String(r.lane || "") === "partner") return true;
   if (pl.slack_ma_posted_at || pl.loopware_hesitated_at || pl.loopware_miss) return true;
   if (PAY_FAIL_RE.test(String(r.subject || ""))) return true;

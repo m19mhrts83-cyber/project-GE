@@ -186,3 +186,10 @@ test('デスク全文でも認証コードだけを伏せて期限を保持す�
   const card = d.toCard({ id: 'fictional-secret', original_body: '【認証コード】１２３ ４５６\nパスワードは12/28までに変更してください。' });
   assert.equal(card.bodyFull, '【認証コード】【伏せ：認証コード】\nパスワードは12/28までに変更してください。');
 });
+
+test('AIナビの承認依頼の自動通知はデスクに出さない（002 の持ち物）・人が返信した Re: は残す', () => {
+  const subject = '【サンプルAIナビ】新規登録の承認をお願いします';
+  assert.equal(d.deskWorthy({ lane: 'partner', kind: 'mail', subject, payload: { slack_ma_posted_at: 'x' } }), false);
+  assert.equal(d.deskWorthy({ lane: 'partner', kind: 'mail', subject: `Re: ${subject}` }), true);
+  assert.equal(d.deskWorthy({ lane: 'partner', kind: 'mail', subject: '【サンプルAIナビ】ご質問' }), true);
+});
