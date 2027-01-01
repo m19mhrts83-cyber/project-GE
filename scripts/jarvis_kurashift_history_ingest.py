@@ -6,7 +6,8 @@
 使い方
 ------
 前提:
-  - Mac（--lifeplan --extract は Numbers.app を AppleScript で開くため macOS 必須）
+  - --lifeplan --extract は .numbers を直接読む（Numbers.app は開かない）。専用の Python が要る
+    （準備は zaim_budget_sync/numbers_file_read.py の先頭。無ければ何も書かずに止まる）
   - Python に pyyaml / supabase。--finance と --dry-run は Numbers 不要
   - 書き込み先 Supabase の URL・キーは環境変数（値はリポに置かない）
 
@@ -19,6 +20,8 @@
   KURASHIFT_PYTHON        metrics push で子プロセスに使う Python
                           既定 ~/selenium_env/venv/bin/python（無ければ今の Python）
                           ※ 名前は venv の名前だけで、このスクリプトはブラウザ操作をしない
+  KURASHIFT_NUMBERS_PYTHON  .numbers を読む Python（numbers-parser 入り）
+                          既定 ~/.venvs/numbers-parser/bin/python
   KURASHIFT_HISTORY_STATE_DIR  実行結果 JSON の置き場（既定 <repo>/.jarvis_state/kurashift_history）
   個人のパス・ファイル名などは ~/git-repos/.env.jarvis_private 側に置く（リポに書かない）。
 
@@ -26,14 +29,16 @@
   cd ~/git-repos && set -a && source .env.jarvis_private && set +a
   PY=${KURASHIFT_PYTHON:-python3}
   $PY scripts/jarvis_kurashift_history_ingest.py --finance --dry-run   # 件数を数えるだけ
-  $PY scripts/jarvis_kurashift_history_ingest.py --finance
+  $PY scripts/jarvis_kurashift_history_ingest.py --finance               # 全部の年を消して入れ直す
+  $PY scripts/jarvis_kurashift_history_ingest.py --finance --year 2026   # その年だけ。ほかの年は触らない
   $PY scripts/jarvis_kurashift_history_ingest.py --lifeplan --extract
   $PY scripts/jarvis_kurashift_history_ingest.py --all --extract
 
-画面なし（headless）について（2026-12-21 試行）:
-  --extract は Numbers.app を開く（ログイン中の GUI セッションが要る）。
-  numbers-parser（純 Python）なら画面なしで読めるが、旧形式（Pre-BNC）の
-  古い版は読めず、値の一致も未検証のため本番の読み方は変えていない。
+--lifeplan の対象と読み方:
+  - ファイル名に「写し」「コピー」「バックアップ」「copy」「backup」を含む物は対象外（playbook の正本は外さない）。
+    足す時は --exclude <文字>（何回でも）。外さない時は --include-copies
+  - 2018年ごろの古い形式は直接読めない。その版は DB の前の取り込みを残し、結果の unreadable に出す
+  - --reader app で、以前の読み方（Numbers.app を画面で開く。Mac の画面ロックを外して実行）
 
 テスト: python -m unittest discover -s scripts/tests -p 'test_jarvis_kurashift_history_ingest.py'
 """
@@ -47,8 +52,10 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 from datetime import date, datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import yaml
@@ -85,9 +92,12 @@ PY = resolve_python()
 BUDGET_SHEET = "シングルインカム年収手取"
 BUDGET_TABLE = "表1.月別予算設定"
 CANONICAL_KEY = "260621"
+# ファイル名にこれを含む .numbers は、人が作った写しなので計画の版として扱わない
+COPY_MARKS = ("写し", "コピー", "バックアップ", "copy", "backup")
 
 sys.path.insert(0, str(ZAIM_SYNC))
 sys.path.insert(0, str(REPO / "scripts"))
+import numbers_file_read  # noqa: E402
 from numbers_budget_extract import extract_plan, load_mapping  # noqa: E402
 from jarvis_kurashift_abg import (  # noqa: E402
     classify_abg,
@@ -161,7 +171,21 @@ def version_key_from_path(path: Path) -> str:
     return safe[:48] or path.name[:48]
 
 
-def discover_numbers_files() -> list[Path]:
+def canonical_numbers_path() -> Path | None:
+    raw = str((playbook().get("numbers") or {}).get("canonical_path") or "").strip()
+    return Path(raw).expanduser() if raw else None
+
+
+def name_has_mark(name: str, marks: tuple[str, ...]) -> bool:
+    """大文字小文字と、Mac のファイル名の濁点の持ち方（NFD）の違いを無視して比べる。"""
+    def norm(text: str) -> str:
+        return unicodedata.normalize("NFKC", text).casefold()
+
+    return any(norm(m) in norm(name) for m in marks if m)
+
+
+def discover_numbers_files(exclude: tuple[str, ...] = COPY_MARKS) -> list[Path]:
+    canonical = canonical_numbers_path()
     files = list(LIFEPLAN_DIR.glob("*.numbers"))
     old = LIFEPLAN_DIR / "old"
     if old.is_dir():
@@ -169,6 +193,9 @@ def discover_numbers_files() -> list[Path]:
     usable: list[Path] = []
     for p in files:
         if not p.exists():
+            continue
+        if p != canonical and name_has_mark(p.name, exclude):
+            print(f"# skip copy: {p.name}", flush=True)
             continue
         try:
             # 空パッケージ（数百バイト）はスキップ
@@ -568,15 +595,33 @@ def run_category_from_txns(years: list[int], *, dry_run: bool) -> dict:
     return {"ok": True, "years": years, "results": results}
 
 
-def run_finance(*, dry_run: bool, push_metrics: bool) -> dict:
-    sb = None if dry_run else sb_client()
-    results = []
+def parse_years(raw: str) -> list[int]:
+    """「2026」「2025,2026」→ 年の一覧。"""
+    try:
+        years = sorted({int(x) for x in raw.split(",") if x.strip()})
+    except ValueError:
+        years = []
+    if not years or any(not 1000 <= y <= 9999 for y in years):
+        raise argparse.ArgumentTypeError(f"年は 2026 か 2025,2026 の形で指定: {raw!r}")
+    return years
+
+
+def run_finance(*, dry_run: bool, push_metrics: bool, only_years: list[int] | None = None) -> dict:
+    """only_years が無ければ全部の年。あればその年だけを消して入れ直す（ほかの年の行は触らない）。"""
     years = []
     for year_dir in sorted(TAX_DIR.glob("*年度")):
         m = re.match(r"^(\d{4})年度$", year_dir.name)
         if not m:
             continue
         years.append(int(m.group(1)))
+    if only_years is not None:
+        # 年の打ち間違いや CSV の置き忘れに、何も消さないうちに気づけるようにする
+        missing = [y for y in only_years if not (TAX_DIR / f"{y}年度" / f"Zaim.{y}年度.csv").is_file()]
+        if missing:
+            raise SystemExit(f"明細 CSV（Zaim.<年>年度.csv）がありません: {missing}（何も書いていません）")
+        years = list(only_years)
+    sb = None if dry_run else sb_client()
+    results = []
     for year in years:
         raw = TAX_DIR / f"{year}年度" / f"Zaim.{year}年度.csv"
         if raw.is_file():
@@ -593,6 +638,9 @@ def run_finance(*, dry_run: bool, push_metrics: bool) -> dict:
             else:
                 results.append(ingest_zaim_summary(sb, year, summary, dry_run=False))
                 print(f"# finance summary {year}: {results[-1].get('categories')} cats", flush=True)
+        elif only_years is not None:
+            print(f"# finance summary {year}: サマリー CSV が無いので、年×費目は前のまま"
+                  f"（明細から作るのは --category-from-txns --year {year}）", flush=True)
     if not dry_run and sb:
         sb.table("sync_meta").upsert(
             {
@@ -735,6 +783,16 @@ end replaceText
     return {"row_count": rc, "col_count": cc, "grid": grid}
 
 
+def make_reader(name: str) -> SimpleNamespace:
+    """.numbers の読み方。file＝ファイルを直接読む / app＝Numbers.app を画面で開く。"""
+    if name == "file":
+        nf = numbers_file_read
+        return SimpleNamespace(name=name, list_sheets=nf.list_sheets, list_tables=nf.list_tables,
+                               dump_table=nf.dump_table, extract_plan=nf.extract_plan)
+    return SimpleNamespace(name=name, list_sheets=applescript_list_sheets, list_tables=applescript_list_tables,
+                           dump_table=applescript_dump_table, extract_plan=extract_plan)
+
+
 def cashflow_named_tables() -> tuple[str, list[str]]:
     sheets = (playbook().get("numbers") or {}).get("sheets") or {}
     cf = str(sheets.get("cashflow") or "キャッシュフロー")
@@ -742,9 +800,9 @@ def cashflow_named_tables() -> tuple[str, list[str]]:
     return cf, named
 
 
-def upsert_table_dump(sb: Any, version: dict, sheet: str, table: str) -> None:
+def upsert_table_dump(sb: Any, version: dict, sheet: str, table: str, reader: SimpleNamespace) -> None:
     path = Path(version["source_path"])
-    dump = applescript_dump_table(path, sheet, table)
+    dump = reader.dump_table(path, sheet, table)
     sb.table("kurashift_lifeplan_sheet_dumps").upsert(
         {
             "version_id": version["id"],
@@ -758,14 +816,14 @@ def upsert_table_dump(sb: Any, version: dict, sheet: str, table: str) -> None:
     ).execute()
 
 
-def dump_named_cashflow_tables(sb: Any, version: dict) -> int:
+def dump_named_cashflow_tables(sb: Any, version: dict, reader: SimpleNamespace) -> int:
     """正本のキャッシュフロー表（ライフイベント含む）を名前指定で保存。"""
     path = Path(version["source_path"])
     cf_sheet, named = cashflow_named_tables()
     if not named:
         return 0
     try:
-        tables = applescript_list_tables(path, cf_sheet)
+        tables = reader.list_tables(path, cf_sheet)
     except Exception as e:
         print(f"# dump named skip {version.get('version_key')} {cf_sheet}: {e}", flush=True)
         return 0
@@ -774,14 +832,14 @@ def dump_named_cashflow_tables(sb: Any, version: dict) -> int:
         if table not in tables:
             continue
         try:
-            upsert_table_dump(sb, version, cf_sheet, table)
+            upsert_table_dump(sb, version, cf_sheet, table, reader)
             dumped += 1
         except Exception as e:
             print(f"# dump skip {version.get('version_key')} {cf_sheet}/{table}: {e}", flush=True)
     return dumped
 
 
-def dump_legacy_sheets(sb: Any, version: dict, *, per_sheet: int = 3) -> int:
+def dump_legacy_sheets(sb: Any, version: dict, reader: SimpleNamespace, *, per_sheet: int = 3) -> int:
     """表名が現行と違う旧版向け。各シートの先頭表を生保存。"""
     path = Path(version["source_path"])
     sheets = list(version.get("sheet_names") or [])
@@ -791,7 +849,7 @@ def dump_legacy_sheets(sb: Any, version: dict, *, per_sheet: int = 3) -> int:
     dumped = 0
     for sheet in sheets:
         try:
-            tables = applescript_list_tables(path, sheet)
+            tables = reader.list_tables(path, sheet)
         except Exception:
             continue
         if sheet == cf_sheet and cf_named:
@@ -803,15 +861,29 @@ def dump_legacy_sheets(sb: Any, version: dict, *, per_sheet: int = 3) -> int:
             pick = tables[:per_sheet]
         for table in pick:
             try:
-                upsert_table_dump(sb, version, sheet, table)
+                upsert_table_dump(sb, version, sheet, table, reader)
                 dumped += 1
             except Exception as e:
                 print(f"# dump skip {version.get('version_key')} {sheet}/{table}: {e}", flush=True)
     return dumped
 
-def register_versions(sb: Any, files: list[Path], *, dry_run: bool) -> list[dict]:
-    canonical_raw = str((playbook().get("numbers") or {}).get("canonical_path") or "").strip()
-    canonical = Path(canonical_raw).expanduser() if canonical_raw else None
+def find_unreadable(files: list[Path]) -> dict[Path, str]:
+    """直接は読めないファイルと、その理由。"""
+    out: dict[Path, str] = {}
+    for path in files:
+        try:
+            numbers_file_read.load(path)
+        except (numbers_file_read.UnreadableNumbers, subprocess.TimeoutExpired) as e:
+            out[path] = str(e)[:200]
+            print(f"# unreadable: {path.name}（前の取り込みを残す）: {out[path]}", flush=True)
+    return out
+
+
+def register_versions(
+    sb: Any, files: list[Path], *, dry_run: bool, skip: dict[Path, str] | None = None
+) -> list[dict]:
+    """版を登録する。skip のファイルは登録し直さない（版の名前の決め方だけ、全部のファイルでそろえる）。"""
+    canonical = canonical_numbers_path()
     out = []
     for path in files:
         as_of = parse_as_of_from_name(path.name) or date.fromtimestamp(path.stat().st_mtime)
@@ -837,13 +909,14 @@ def register_versions(sb: Any, files: list[Path], *, dry_run: bool) -> list[dict
             "updated_at": jst_now().isoformat(timespec="seconds"),
         }
         out.append(row)
+    out = [r for r in out if Path(r["source_path"]) not in (skip or {})]
     if dry_run:
         return out
     upsert_chunks(sb, "kurashift_lifeplan_versions", out, on_conflict="version_key", size=50)
     return out
 
 
-def extract_structured_budget(sb: Any, version: dict, years: list[int]) -> dict:
+def extract_structured_budget(sb: Any, version: dict, years: list[int], reader: SimpleNamespace) -> dict:
     """表1 の計画を年ごとに取り込む。列は見出しから決める（plan_layout）。
 
     月別の12列はそのファイルの計画年の分だけ。ほかの年は年計の列しか無いので、
@@ -852,7 +925,7 @@ def extract_structured_budget(sb: Any, version: dict, years: list[int]) -> dict:
     path = Path(version["source_path"])
     version_id = version["id"]
     exact, skip_patterns = load_mapping(ZAIM_SYNC / "budget_category_map.yaml")
-    plan = extract_plan(path, BUDGET_SHEET, BUDGET_TABLE, years, exact, skip_patterns)
+    plan = reader.extract_plan(path, BUDGET_SHEET, BUDGET_TABLE, years, exact, skip_patterns)
     all_recs = [
         {
             "version_id": version_id,
@@ -878,7 +951,9 @@ def extract_structured_budget(sb: Any, version: dict, years: list[int]) -> dict:
     }
 
 
-def extract_one_version(sb: Any, version: dict, *, dump_sheet: bool, structured_years: list[int] | None) -> dict:
+def extract_one_version(
+    sb: Any, version: dict, reader: SimpleNamespace, *, dump_sheet: bool, structured_years: list[int] | None
+) -> dict:
     path = Path(version["source_path"])
     notes: list[str] = []
     sheet_names: list[str] = []
@@ -886,7 +961,7 @@ def extract_one_version(sb: Any, version: dict, *, dump_sheet: bool, structured_
     result: dict[str, Any] = {"version_key": version["version_key"]}
 
     try:
-        sheet_names = applescript_list_sheets(path)
+        sheet_names = reader.list_sheets(path)
         result["sheets"] = sheet_names
     except Exception as e:
         notes.append(f"sheets:{e}")
@@ -904,7 +979,7 @@ def extract_one_version(sb: Any, version: dict, *, dump_sheet: bool, structured_
 
     if status != "failed":
         try:
-            ex = extract_structured_budget(sb, version, years)
+            ex = extract_structured_budget(sb, version, years, reader)
             result.update(ex)
             if ex["errors"] and ex["budget_rows"] == 0:
                 status = "partial"
@@ -919,7 +994,7 @@ def extract_one_version(sb: Any, version: dict, *, dump_sheet: bool, structured_
     # 正本はライフイベント（表3）を含むキャッシュフロー表を名前指定で保存
     if status != "failed" and version.get("is_canonical"):
         try:
-            n_cf = dump_named_cashflow_tables(sb, version)
+            n_cf = dump_named_cashflow_tables(sb, version, reader)
             result["cashflow_dumps"] = n_cf
         except Exception as e:
             notes.append(f"cashflow_dump:{e}")
@@ -928,7 +1003,9 @@ def extract_one_version(sb: Any, version: dict, *, dump_sheet: bool, structured_
     need_legacy = dump_sheet or not result.get("budget_rows")
     if status != "failed" and need_legacy:
         try:
-            n_dump = dump_legacy_sheets(sb, {**version, "sheet_names": sheet_names or version.get("sheet_names")})
+            n_dump = dump_legacy_sheets(
+                sb, {**version, "sheet_names": sheet_names or version.get("sheet_names")}, reader
+            )
             result["sheet_dumps"] = n_dump
             if n_dump and not result.get("budget_rows"):
                 status = "ok"
@@ -976,8 +1053,15 @@ def extract_one_version(sb: Any, version: dict, *, dump_sheet: bool, structured_
     return result
 
 
-def run_lifeplan(*, dry_run: bool, extract: bool, dump_sheet: bool) -> dict:
-    files = discover_numbers_files()
+def run_lifeplan(
+    *,
+    dry_run: bool,
+    extract: bool,
+    dump_sheet: bool,
+    reader_name: str = "file",
+    exclude: tuple[str, ...] = COPY_MARKS,
+) -> dict:
+    files = discover_numbers_files(exclude)
     print(f"# discovered {len(files)} .numbers under {LIFEPLAN_DIR}", flush=True)
     if dry_run:
         preview = []
@@ -992,8 +1076,18 @@ def run_lifeplan(*, dry_run: bool, extract: bool, dump_sheet: bool) -> dict:
             )
         return {"ok": True, "dry_run": True, "files": preview}
 
+    unreadable: dict[Path, str] = {}
+    if extract and reader_name == "file":
+        # 書く前に、読める物と読めない物を分ける。読めない版の行は触らない
+        numbers_file_read.require_available()
+        unreadable = find_unreadable(files)
+        canonical = canonical_numbers_path()
+        if canonical in unreadable:
+            raise SystemExit(f"正本が読めません（何も書いていません）: {unreadable[canonical]}")
+    reader = make_reader(reader_name)
+
     sb = sb_client()
-    register_versions(sb, files, dry_run=False)
+    registered = {r["version_key"] for r in register_versions(sb, files, dry_run=False, skip=unreadable)}
     vers = (
         sb.table("kurashift_lifeplan_versions")
         .select("*")
@@ -1002,13 +1096,15 @@ def run_lifeplan(*, dry_run: bool, extract: bool, dump_sheet: bool) -> dict:
         .data
         or []
     )
+    # DB にだけ残る版（ファイルが無い・対象外）は読み直さない
+    vers = [v for v in vers if v["version_key"] in registered]
     extracts = []
     if extract:
         for v in vers:
             print(f"# extracting {v['version_key']} ({v['source_filename']}) …", flush=True)
             try:
                 extracts.append(
-                    extract_one_version(sb, v, dump_sheet=dump_sheet, structured_years=None)
+                    extract_one_version(sb, v, reader, dump_sheet=dump_sheet, structured_years=None)
                 )
             except Exception as e:
                 extracts.append({"version_key": v["version_key"], "error": str(e)})
@@ -1035,6 +1131,8 @@ def run_lifeplan(*, dry_run: bool, extract: bool, dump_sheet: bool) -> dict:
         "versions": len(vers),
         "extracts": extracts,
         "registered": [v["version_key"] for v in vers],
+        "reader": reader_name,
+        "unreadable": {p.name: why for p, why in unreadable.items()},
     }
 
 
@@ -1053,7 +1151,21 @@ def main(argv: list[str] | None = None) -> int:
         default="",
         help="カンマ区切り年度（--category-from-txns 用。例: 2022,2023,2024）",
     )
-    ap.add_argument("--extract", action="store_true", help="Numbers から予算を抽出（AppleScript）")
+    ap.add_argument(
+        "--year",
+        type=parse_years,
+        help="--finance の対象の年（例: 2026 / 2025,2026）。その年だけ消して入れ直す。無ければ全部の年",
+    )
+    ap.add_argument("--extract", action="store_true", help="Numbers から予算を抽出")
+    ap.add_argument(
+        "--reader",
+        choices=("file", "app"),
+        default="file",
+        help="--extract の読み方。file=ファイルを直接読む（既定） / app=Numbers.app を画面で開く",
+    )
+    ap.add_argument("--exclude", action="append", default=[], metavar="文字",
+                    help="ファイル名にこの文字を含む .numbers を外す（何回でも）")
+    ap.add_argument("--include-copies", action="store_true", help="写し・バックアップも対象に入れる")
     ap.add_argument("--dump-sheet", action="store_true", help="月別予算表の生グリッドも保存")
     ap.add_argument("--no-metrics-push", action="store_true", help="metrics テーブルへの月次pushを省略")
     ap.add_argument("--dry-run", action="store_true")
@@ -1061,12 +1173,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if not (args.finance or args.lifeplan or args.all or args.category_from_txns):
         ap.error("--finance / --lifeplan / --all / --category-from-txns のいずれかを指定")
+    if args.year and not (args.finance or args.all or args.category_from_txns):
+        ap.error("--year は --finance か --category-from-txns と使う")
 
     STATE.mkdir(parents=True, exist_ok=True)
     report: dict[str, Any] = {"at": jst_now().isoformat(timespec="seconds")}
 
     if args.category_from_txns:
-        years = [int(x.strip()) for x in args.years.split(",") if x.strip()]
+        years = [int(x.strip()) for x in args.years.split(",") if x.strip()] or args.year
         if not years:
             years = [2022, 2023, 2024]
         print("# === category_from_txns ===", flush=True)
@@ -1075,7 +1189,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.all or args.finance:
         print("# === finance ===", flush=True)
         report["finance"] = run_finance(
-            dry_run=args.dry_run, push_metrics=not args.no_metrics_push and not args.dry_run
+            dry_run=args.dry_run,
+            push_metrics=not args.no_metrics_push and not args.dry_run,
+            only_years=args.year,
         )
     if args.all or args.lifeplan:
         print("# === lifeplan ===", flush=True)
@@ -1083,6 +1199,8 @@ def main(argv: list[str] | None = None) -> int:
             dry_run=args.dry_run,
             extract=args.extract and not args.dry_run,
             dump_sheet=args.dump_sheet,
+            reader_name=args.reader,
+            exclude=(() if args.include_copies else COPY_MARKS) + tuple(args.exclude),
         )
 
     out_path = STATE / f"ingest_{jst_now().strftime('%Y%m%d_%H%M%S')}.json"
