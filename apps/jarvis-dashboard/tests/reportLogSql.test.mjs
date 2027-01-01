@@ -1,4 +1,4 @@
-// 報告ログの表の案（supabase/review/report_log.sql・未適用）を PGlite で確かめる。架空の値だけ。
+// 報告ログの表（本番に適用済みの migration）と、連番の権限を締める案（未適用）を PGlite で確かめる。架空の値だけ。
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -25,13 +25,14 @@ before(async () => {
   await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
     grant usage on schema public to anon, authenticated, service_role;
     alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+    alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
     create schema auth; grant usage on schema auth to anon, authenticated, service_role;
     create table auth.users (id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
     insert into auth.users values ('${OWNER}'), ('${BOT}'), ('${STRANGER}');`);
   await db.exec(file('migrations/20261129_app_members_a_table.sql'));
   await db.exec(`insert into private.app_members (user_id, role) values ('${OWNER}', 'owner'), ('${BOT}', 'bot')`);
-  await db.exec(file('review/report_log.sql'));
+  await db.exec(file('migrations/20270101125808_report_log_table.sql'));
 });
 
 test('ボット用ログインは挿入だけ。読み返せず、直せず、消せない', async () => {
@@ -97,5 +98,21 @@ test('実績・止め・失敗の行がある依頼には当初を書けない�
     await assert.rejects(write('estimate', 'ctx_late', '15', req), /report_log_estimate_after_outcome/, kind);
     await write('estimate_update', 'ctx_late', '15', req);
     await write('estimate', 'ctx_other', '15', `1798700200.00000${i}`);
+  }
+});
+
+test('連番の権限を締める案: 3役の権限が消え、ボット用ログインの挿入は通る', async () => {
+  const privs = async () => (await db.query(`select bool_or(has_sequence_privilege(r, 'public.report_log_id_seq', p)) as any
+    from unnest(array['anon','authenticated','service_role']) r, unnest(array['usage','select','update']) p`)).rows[0].any;
+  assert.equal(await privs(), true); // 本番と同じ、既定の権限が付いた状態
+  await db.exec(file('review/report_log_sequence.sql'));
+  assert.equal(await privs(), false);
+  const maxId = async () => Number((await as('authenticated', OWNER, 'select max(id) as m from public.report_log'))[0].m);
+  const before = await maxId();
+  await write('result', 'ctx_seq', 'null', '1798700300.000001');
+  assert.ok((await maxId()) > before);
+  for (const role of ['anon', 'authenticated', 'service_role']) {
+    await assert.rejects(as(role, BOT, "select setval('public.report_log_id_seq', 1)"), denied, role);
+    await assert.rejects(as(role, BOT, "select nextval('public.report_log_id_seq')"), denied, role);
   }
 });

@@ -199,7 +199,7 @@ class HandCalculationTest(unittest.TestCase):
             {"request_ts": "1798700000.5"}, {"request_ts": 1798700000.5},
             {"requested_at": "2026-12-31T15:53:20.500+09:00"}, {"requested_at": "2026-12-31T06:53:20.500Z"})]
         self.assertEqual(set(keys), {"1798700000.500000"})
-        sql = (Path(__file__).resolve().parents[2] / "apps/jarvis-dashboard/supabase/review/report_log.sql").read_text(encoding="utf-8")
+        sql = (Path(__file__).resolve().parents[2] / "apps/jarvis-dashboard/supabase/migrations/20270101125808_report_log_table.sql").read_text(encoding="utf-8")
         pattern = re.search(r"request_ts ~ '([^']+)'", sql).group(1)
         self.assertRegex(keys[0], pattern)
         self.assertIsNone(rl.request_key({"request_ts": "NaN"}))
