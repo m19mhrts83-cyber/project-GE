@@ -21,7 +21,9 @@ from pathlib import Path
 import requests
 
 VAULT_NAME = "500_Obsidian_r1"
-VAULT = Path.home() / "Documents/500_Obsidian_r1"
+# 取込先の vault。JARVIS_OBSIDIAN_VAULT で変えられる（既定は従来どおり。読む側のスクリプトと同じ名前）
+_VAULT_ENV = (os.environ.get("JARVIS_OBSIDIAN_VAULT") or "").strip()
+VAULT = Path(_VAULT_ENV).expanduser() if _VAULT_ENV else Path.home() / "Documents/500_Obsidian_r1"
 DATA_JSON = VAULT / ".obsidian/plugins/google-drive-sync/data.json"
 ACCESS_URL = "https://ogd.richardxiong.com/api/access"
 DRIVE = "https://www.googleapis.com/drive/v3/files"

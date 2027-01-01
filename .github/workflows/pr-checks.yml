@@ -23,6 +23,8 @@ on:
       - "launchd/demand_persona_513_runner.sh"
       - "launchd/etc_rebate_monthly_runner.sh"
       - "config/etc_rebate_monthly_runner.example.env"
+      - "launchd/family_journal_weekly_runner.sh"
+      - "config/family_journal_weekly_runner.example.env"
       - "launchd/install_dashboard_push_launchd.sh"
       - "launchd/card_benefit_monthly_runner.sh"
       - "launchd/westudy_gdrive_archive_runner.sh"

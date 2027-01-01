@@ -14,9 +14,21 @@ Notion 投影用。移行安定後は launchd 停止可（`jarvis-family-coachin
   ~/selenium_env/venv/bin/python scripts/jarvis_family_journal_weekly.py --pull --apply --auto
   ~/selenium_env/venv/bin/python scripts/jarvis_family_journal_weekly.py --apply --force
 
-正本 Journal: ~/Documents/500_Obsidian_r1/01_Journaling/★Journal/
+  ~/selenium_env/venv/bin/python scripts/jarvis_family_journal_weekly.py --check-config
+
+正本 Journal: <vault>/01_Journaling/★Journal/（vault の既定 ~/Documents/500_Obsidian_r1）
 Notion 親: 子供コーチング配下の「Journal週次」ハブ（無ければ作成）
 自動: launchd 日曜 08:00（WeStudy Drive と同刻）＋ RunAtLoad ＋ 朝オープン取りこぼし（--auto）
+  入口は launchd/family_journal_weekly_runner.sh（使い方はその先頭・--help）
+
+設定（環境変数。どれも省略時は従来どおり）:
+  JARVIS_OBSIDIAN_VAULT        Obsidian の vault（既定 $HOME/Documents/500_Obsidian_r1）。--pull の取込先も同じ
+  JARVIS_PYTHON / JARVIS_PYTHON_MAC  --pull で OGD 取込を呼ぶ Python（既定 $HOME/selenium_env/venv/bin/python。
+                               無ければ今の Python）。名前に selenium とあるが画面・ブラウザは使わない
+  JARVIS_FAMILY_JOURNAL_WEEKLY_DISABLE=1  --auto を止める
+秘密: NOTION_API_TOKEN（環境変数）。--pull は vault の OGD プラグイン設定（data.json）の refreshToken を
+  jarvis_obsidian_ogd_pull.py が読む。どちらも値は出さない。Keychain・画面は使わない（画面なしで動く）
+--check-config: 上の設定・秘密の有無・ファイルの有無だけを JSON で出す（通信・書き込みなし）。足りなければ 2
 """
 from __future__ import annotations
 
@@ -37,11 +49,28 @@ JST = ZoneInfo("Asia/Tokyo")
 REPO = Path(__file__).resolve().parents[1]
 FAMILY_YAML = REPO / "config" / "notion_family_coaching.yaml"
 STATE_PATH = REPO / ".jarvis_state" / "family_journal_weekly.json"
-JOURNAL_ROOT = (
-    Path.home() / "Documents" / "500_Obsidian_r1" / "01_Journaling" / "★Journal"
-)
+JOURNAL_REL = Path("01_Journaling") / "★Journal"
+OGD_DATA_REL = Path(".obsidian") / "plugins" / "google-drive-sync" / "data.json"
+
+
+def vault_root() -> Path:
+    """JARVIS_OBSIDIAN_VAULT → $HOME/Documents/500_Obsidian_r1。"""
+    raw = (os.environ.get("JARVIS_OBSIDIAN_VAULT") or "").strip()
+    return Path(raw).expanduser() if raw else Path.home() / "Documents" / "500_Obsidian_r1"
+
+
+def pull_python() -> Path:
+    """--pull で使う Python: JARVIS_PYTHON → JARVIS_PYTHON_MAC → selenium_env → 今の Python。"""
+    for name in ("JARVIS_PYTHON", "JARVIS_PYTHON_MAC"):
+        raw = (os.environ.get(name) or "").strip()
+        if raw:
+            return Path(raw).expanduser()
+    default = Path.home() / "selenium_env" / "venv" / "bin" / "python"
+    return default if default.is_file() else Path(sys.executable)
+
+
+JOURNAL_ROOT = vault_root() / JOURNAL_REL
 OGD_PULL = REPO / "scripts" / "jarvis_obsidian_ogd_pull.py"
-PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
 NOTION_VERSION = "2022-06-28"
 API = "https://api.notion.com/v1"
 # WeStudy Drive 添付週次（日曜 08:00）に合わせる。Grok 家族コーチは日曜 21:00
@@ -163,13 +192,16 @@ def pull_journal() -> None:
         print("WARN: ogd_pull なし · スキップ", file=sys.stderr)
         return
     cmd = [
-        str(PY),
+        str(pull_python()),
         str(OGD_PULL),
         "--prefix",
         "01_Journaling/★Journal",
     ]
     print("# ogd_pull …")
-    subprocess.run(cmd, cwd=str(REPO), check=False)
+    try:
+        subprocess.run(cmd, cwd=str(REPO), check=False)
+    except OSError as e:  # Python が無い等。取込なしで手元の Journal だけで続ける（従来も check=False）
+        print(f"WARN: ogd_pull を起動できない · スキップ ({e.__class__.__name__})", file=sys.stderr)
 
 
 def find_journal_file(day: datetime, journal_root: Path | None = None) -> Path | None:
@@ -642,6 +674,44 @@ def save_state(
     )
 
 
+def _show(path: Path) -> str:
+    """リポの中ならリポからの相対、外ならそのまま。"""
+    try:
+        return str(path.relative_to(REPO))
+    except ValueError:
+        return str(path)
+
+
+def check_config() -> tuple[int, dict[str, str]]:
+    """設定・秘密の有無とファイルの有無だけを見る（通信・書き込みなし・値は出さない）。"""
+    vault = vault_root()
+    journal = vault / JOURNAL_REL
+    py = pull_python()
+    try:
+        hub = bool(str(_load_yaml().get("coaching_hub_page_id") or "").strip())
+        hub_note = "あり" if hub else "無い"
+    except Exception as e:  # yaml が無い・壊れている
+        hub, hub_note = False, f"読めない（{e.__class__.__name__}）"
+    required = {
+        "NOTION_API_TOKEN": bool((os.environ.get("NOTION_API_TOKEN") or "").strip()),
+        "journal_root": journal.is_dir(),
+        "coaching_hub_page_id": hub,
+    }
+    out = {
+        "NOTION_API_TOKEN": "設定あり" if required["NOTION_API_TOKEN"] else "未設定",
+        "journal_root": f"{journal}（{'あり' if required['journal_root'] else '無い'}）",
+        "coaching_hub_page_id": f"{_show(FAMILY_YAML)} に{hub_note}",
+        "pull_script": f"{_show(OGD_PULL)}（{'あり' if OGD_PULL.is_file() else '無い・--pull はスキップ'}）",
+        "pull_python": f"{py}（{'あり' if py.is_file() else '無い・--pull はスキップ'}）",
+        "ogd_refresh_token_file": (
+            f"{OGD_DATA_REL}（{'あり' if (vault / OGD_DATA_REL).is_file() else '無い・--pull は失敗する'}・値は読まない）"
+        ),
+        "auto_disabled": "はい" if os.environ.get("JARVIS_FAMILY_JOURNAL_WEEKLY_DISABLE") == "1" else "いいえ",
+        "state": f"{_show(STATE_PATH)}（{'あり' if STATE_PATH.is_file() else '無い・初回に作る'}）",
+    }
+    return (0 if all(required.values()) else 2), out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=FRI_WEEK_DAYS)
@@ -660,7 +730,17 @@ def main() -> int:
         help="launchd／朝取りこぼし用。金締パック＋日曜08:00成功済みならスキップ",
     )
     ap.add_argument("--force", action="store_true", help="--auto のスキップを無視")
+    ap.add_argument(
+        "--check-config",
+        action="store_true",
+        help="設定・秘密の有無だけを JSON で出す（通信・書き込みなし）。足りなければ 2",
+    )
     args = ap.parse_args()
+
+    if args.check_config:
+        rc, out = check_config()
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return rc
 
     if args.auto and not args.force:
         skip, reason = auto_should_skip()
