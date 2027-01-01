@@ -1,5 +1,7 @@
 # Tax YoY 回帰ゲート（2026-08-13）
 
+> 金額入りの元の版は非公開リポ `project-GE-private` の `docs/KURASHIFT_Tax_YoY_QAゲート_20260813.md`（2027-01-01 に分けた）。ここに金額は書かない。
+
 対象: `/tax` 年度推移・評価（plan `tax_yoy_screen_8eba82d2`）  
 DB: `jarvis-dashboard` · `kurashift_tax_year_metrics`（10行シード済）
 
@@ -23,9 +25,9 @@ DB: `jarvis-dashboard` · `kurashift_tax_year_metrics`（10行シード済）
 
 | scope | fiscal_year | 主な金額 |
 |---|---|---|
-| personal | 2025 | 課税所得 7,305,000 / 所得税 795,410 |
+| personal | 2025 | 課税所得・所得税（金額は非公開） |
 | personal | 2024…2017 | 複数年（前年差用） |
-| corporate | 2025 | 売上 973,104 / 経常 −175,832 / 法人税等 0 |
+| corporate | 2025 | 売上・経常・法人税等（金額は非公開） |
 
 ## 残チケット（本機能外）
 
