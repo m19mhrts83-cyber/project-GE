@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
+  <!-- 元の版は非公開リポ `project-GE-private` の `dx_kyouyuu/05_knowledge/DX互助会向け_ブラウジングオートメーションの取り組み紹介.html`（2027-01-01 に分けた）。 -->
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DX互助会向け ブラウジングオートメーションの取り組み紹介</title>
@@ -59,8 +60,8 @@
         </thead>
         <tbody>
           <tr>
-            <td><strong>nichinoken-fetch</strong></td>
-            <td>日能研 MY NICHINOKEN</td>
+            <td><strong>member-site-fetch</strong></td>
+            <td>会員制サイト</td>
             <td>ログイン → お知らせ・スケジュール等を取得 → 知りたい内容に答える</td>
           </tr>
           <tr>
@@ -72,6 +73,7 @@
       </table>
       <p>いずれも <strong>Cursor のチャットでコマンドを実行</strong>すると、AI が手順に従って Python スクリプトを呼び出し、結果を返す流れです。</p>
       <p class="note">💡 Cursor のコマンドは、<strong>Claude の Agent Skills（エージェントスキル）と同等のことができる</strong>仕組みです。特定のタスクの手順を事前に定義しておき、チャットで選択するだけで同じ流れで実行できます。</p>
+      <p class="note">※ 会員制サイトの名前と、そのコマンド名・設定名・質問の例は、一般的な名前に置き換えています。</p>
     </section>
 
     <!-- 2. Claude Agent Skills とは -->
@@ -93,16 +95,16 @@
       <h1>3. コマンドの実行の仕方（チャット画面のイメージ）</h1>
       <h2>① 登録された選択肢の中から選ぶ</h2>
       <p>入力欄に <code>/</code> を打つと、スラッシュコマンドとして登録したものが一覧で表示されます。言葉で直接入力するのではなく、<strong>あらかじめ登録された選択肢の中から選ぶ</strong>形です。</p>
-      <p>一覧から <strong>nichinoken-fetch</strong> や <strong>東海労金-振込</strong> を選んで送信すると、コマンドの手順が開始されます。</p>
+      <p>一覧から <strong>member-site-fetch</strong> や <strong>東海労金-振込</strong> を選んで送信すると、コマンドの手順が開始されます。</p>
     </section>
 
     <section class="slide">
       <h1>② 選択後に質問が表示される</h1>
       <p>コマンドを選択して送信すると、AI は <strong>いきなりスクリプトを動かさず</strong>、まず質問や確認を返します。</p>
-      <h2>日能研（nichinoken-fetch）を選択した場合</h2>
+      <h2>会員制サイト（member-site-fetch）を選択した場合</h2>
       <div class="chat-mockup">
-        <div class="msg user"><span class="label">あなた</span>nichinoken-fetch を一覧から選択して送信</div>
-        <div class="msg ai"><span class="label">AI</span>知りたい内容は何ですか？（例：3月1日の公開模試、口座振替、個別面談の案内など）</div>
+        <div class="msg user"><span class="label">あなた</span>member-site-fetch を一覧から選択して送信</div>
+        <div class="msg ai"><span class="label">AI</span>知りたい内容は何ですか？（例：来月の行事予定、支払い、手続きの案内など）</div>
       </div>
       <h2>東海労金（東海労金-振込）を選択した場合</h2>
       <div class="chat-mockup">
@@ -114,10 +116,10 @@
     <section class="slide">
       <h1>③ 質問に回答した後にどうなるか</h1>
       <p>表示された質問に回答すると、AI がその内容を受け取り、スクリプトを実行して結果を返します。</p>
-      <h2>日能研の例</h2>
+      <h2>会員制サイトの例</h2>
       <div class="chat-mockup">
-        <div class="msg user"><span class="label">あなた</span>3月の公開模試について知りたい</div>
-        <div class="msg ai"><span class="label">AI</span>スクリプトを実行して取得しました。3月の公開模試について、取得したお知らせから該当箇所をまとめます…（日付・会場・申込方法などを返答）</div>
+        <div class="msg user"><span class="label">あなた</span>来月の行事予定について知りたい</div>
+        <div class="msg ai"><span class="label">AI</span>スクリプトを実行して取得しました。来月の行事予定について、取得したお知らせから該当箇所をまとめます…（日付・会場・申込方法などを返答）</div>
       </div>
       <h2>東海労金の例</h2>
       <div class="chat-mockup">
@@ -154,14 +156,14 @@ flowchart TB
   end
 
   Chat --> Step
-  Step -->|nichinoken / tokairokin| Script
+  Step -->|member_site / tokairokin| Script
   Script -->|取得結果 or 振込画面| Chat
       </div>
     </section>
 
-    <!-- 5. 日能研の事例 -->
+    <!-- 5. 会員制サイトの事例 -->
     <section class="slide">
-      <h1>5. 日能研の情報取得（nichinoken-fetch）</h1>
+      <h1>5. 会員制サイトの情報取得（member-site-fetch）</h1>
       <p>コマンドが実行されると、AI はコマンド内の手順に従って動きます。</p>
       <table>
         <thead>
@@ -171,7 +173,7 @@ flowchart TB
           <tr>
             <td>1</td>
             <td>いきなりスクリプトを動かさない</td>
-            <td>「知りたい内容は何ですか？（例：3月1日の公開模試、口座振替、個別面談の案内など）」と質問</td>
+            <td>「知りたい内容は何ですか？（例：来月の行事予定、支払い、手続きの案内など）」と質問</td>
           </tr>
           <tr>
             <td>2</td>
@@ -181,24 +183,24 @@ flowchart TB
           <tr>
             <td>3</td>
             <td>スクリプト実行 → 取得 → 質問に答える形で返す</td>
-            <td><code>python fetch_after_login.py nichinoken</code> を実行し、出力ファイルを読み、該当箇所を抜き出して返答</td>
+            <td><code>python fetch_after_login.py member_site</code> を実行し、出力ファイルを読み、該当箇所を抜き出して返答</td>
           </tr>
         </tbody>
       </table>
     </section>
 
     <section class="slide">
-      <h1>日能研：Python プログラム側の動き</h1>
+      <h1>会員制サイト：Python プログラム側の動き</h1>
       <ol>
-        <li><code>config_nichinoken.yaml</code> と <code>.env</code> から設定・認証を読み込む</li>
-        <li>Playwright でブラウザを起動し、日能研 MY NICHINOKEN にログイン</li>
+        <li><code>config_member_site.yaml</code> と <code>.env</code> から設定・認証を読み込む</li>
+        <li>Playwright でブラウザを起動し、会員制サイトにログイン</li>
         <li>お知らせ・メッセージ・月間スケジュール（PDF）などを取得</li>
-        <li>結果を <code>500_Obsidian/02_Clippings/日能研/日能研_取得結果_YYYYMMDD_HHMMSS.md</code> に保存</li>
+        <li>結果を <code>500_Obsidian/02_Clippings/会員制サイト/会員制サイト_取得結果_YYYYMMDD_HHMMSS.md</code> に保存</li>
       </ol>
       <h2>コマンドとプログラムの結びつき</h2>
       <ul>
-        <li>コマンド（nichinoken-fetch.md）が「いつ・何を聞くか」「どのパスで実行するか」「出力をどう読むか」を AI に指示</li>
-        <li>AI がその指示に従い、適切なタイミングで <code>fetch_after_login.py nichinoken</code> を実行</li>
+        <li>コマンド（member-site-fetch.md）が「いつ・何を聞くか」「どのパスで実行するか」「出力をどう読むか」を AI に指示</li>
+        <li>AI がその指示に従い、適切なタイミングで <code>fetch_after_login.py member_site</code> を実行</li>
         <li>出力ファイルを読み、ユーザーが知りたいテーマに絞って返答</li>
       </ul>
     </section>
@@ -247,7 +249,7 @@ flowchart TB
       <h1>7. 共通の仕組み</h1>
       <table>
         <thead>
-          <tr><th>要素</th><th>日能研</th><th>東海労金</th></tr>
+          <tr><th>要素</th><th>会員制サイト</th><th>東海労金</th></tr>
         </thead>
         <tbody>
           <tr>
@@ -257,17 +259,17 @@ flowchart TB
           </tr>
           <tr>
             <td><strong>サイト指定</strong></td>
-            <td><code>nichinoken</code></td>
+            <td><code>member_site</code></td>
             <td><code>tokairokin</code></td>
           </tr>
           <tr>
             <td><strong>設定ファイル</strong></td>
-            <td><code>config_nichinoken.yaml</code></td>
+            <td><code>config_member_site.yaml</code></td>
             <td><code>config_tokairokin.yaml</code></td>
           </tr>
           <tr>
             <td><strong>認証</strong></td>
-            <td><code>.env</code> の <code>NICHINOKEN_USER</code> / <code>NICHINOKEN_PASS</code></td>
+            <td><code>.env</code> の <code>MEMBER_SITE_USER</code> / <code>MEMBER_SITE_PASS</code></td>
             <td><code>.env</code> の <code>TOKAIROKIN_USER</code> / <code>TOKAIROKIN_PASS</code></td>
           </tr>
           <tr>
@@ -293,7 +295,7 @@ flowchart TB
     <!-- 9. コマンドの使い方 -->
     <section class="slide">
       <h1>9. コマンド（.cursor/commands）の使い方</h1>
-      <p>コマンドは、<strong>具体的な手順を書いたプロンプト</strong>です。日能研・東海労金のコマンドは、いずれも <strong>3 ステップ</strong>で構成されています。</p>
+      <p>コマンドは、<strong>具体的な手順を書いたプロンプト</strong>です。会員制サイト・東海労金のコマンドは、いずれも <strong>3 ステップ</strong>で構成されています。</p>
       <table>
         <thead>
           <tr><th>ポイント</th><th>説明</th></tr>
@@ -301,7 +303,7 @@ flowchart TB
         <tbody>
           <tr>
             <td><strong>いきなりスクリプトを動かさない</strong></td>
-            <td>日能研では「知りたい内容」、東海労金では「認証」「振込内容」を先に確認してから実行するよう、コマンドに明記しています。</td>
+            <td>会員制サイトでは「知りたい内容」、東海労金では「認証」「振込内容」を先に確認してから実行するよう、コマンドに明記しています。</td>
           </tr>
           <tr>
             <td><strong>絶対パス・カレントの指定</strong></td>
@@ -309,7 +311,7 @@ flowchart TB
           </tr>
           <tr>
             <td><strong>出力の読み方</strong></td>
-            <td>日能研では「直近の取得結果ファイルを開き、ユーザーの質問に答える形で返す」と指定。AI がファイルを探して内容を解釈する手順が明確になります。</td>
+            <td>会員制サイトでは「直近の取得結果ファイルを開き、ユーザーの質問に答える形で返す」と指定。AI がファイルを探して内容を解釈する手順が明確になります。</td>
           </tr>
           <tr>
             <td><strong>セキュリティ・確認</strong></td>
@@ -335,7 +337,7 @@ flowchart TB
           <tr>
             <td><strong>コマンド</strong></td>
             <td>特定のタスクの手順（いつ何を聞くか、どう実行するか）</td>
-            <td>日能研の情報取得、東海労金の振込</td>
+            <td>会員制サイトの情報取得、東海労金の振込</td>
           </tr>
         </tbody>
       </table>
@@ -346,7 +348,7 @@ flowchart TB
     <section class="slide">
       <h1>11. まとめ</h1>
       <ul>
-        <li><strong>実施内容</strong>：日能研の情報取得と東海労金の振込を、Cursor のコマンドとして登録し、Python（Playwright）スクリプトと連携させました。</li>
+        <li><strong>実施内容</strong>：会員制サイトの情報取得と東海労金の振込を、Cursor のコマンドとして登録し、Python（Playwright）スクリプトと連携させました。</li>
         <li><strong>結びつき</strong>：コマンドが「いつ・何を聞くか」「どのスクリプトをどう実行するか」「結果をどう返すか」を AI に指示し、AI がその通りに <code>fetch_after_login.py</code> を呼び出して結果を返します。</li>
         <li><strong>ポイント</strong>：ルールで保存場所や方針を統一し、コマンドでタスクごとの手順を明確に書くことで、再現性の高い自動化が実現できます。</li>
       </ul>
@@ -357,7 +359,7 @@ flowchart TB
       <h1>参照</h1>
       <ul>
         <li><strong>Claude Agent Skills の説明</strong>：Notion「神大家 東海DX互助会」内の「いけともワークショップ_google AI studio」「いけともワークショップ_Excel自動化」の記事メモ（添付資料含む）</li>
-        <li>コマンドファイル：<code>500_Obsidian/.cursor/commands/nichinoken-fetch.md</code>、<code>東海労金-振込.md</code></li>
+        <li>コマンドファイル：<code>500_Obsidian/.cursor/commands/member-site-fetch.md</code>、<code>東海労金-振込.md</code></li>
         <li>Python スクリプト：<code>215_神・大家さん倶楽部/C1_cursor/browser_automation/fetch_after_login.py</code></li>
         <li>ルール（コマンド保存場所）：<code>215_神・大家さん倶楽部/.cursor/rules/command-location.mdc</code></li>
         <li>Markdown 版：同じフォルダの <code>DX互助会向け_ブラウジングオートメーションの取り組み紹介.md</code></li>
