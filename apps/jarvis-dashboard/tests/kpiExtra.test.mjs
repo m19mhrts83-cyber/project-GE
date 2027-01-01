@@ -186,3 +186,21 @@ test('デスクの確認待ち: 取込の経路が違う同じメールは1件�
   ];
   assert.deepEqual(deskWaitRows(rows).map((r) => r.id).sort(), ['gha-1', 'other']);
 });
+
+test('デスクの確認待ち: AIナビの承認依頼の自動通知は数えない（002 の持ち物）・人が返信した Re: は残す', async () => {
+  const { deskWaitRows } = await import('../lib/kpiExtra.ts');
+  const { deskWorthy } = await import('../lib/deskWorthy.ts');
+  const navi = (id, o = {}) => ({
+    id, lane: 'partner', kind: 'mail', subject: '【サンプルAIナビ】新規登録の承認をお願いします',
+    received_at: `2026/12/2${id.slice(-1)} 10:00`, original_body: 'サンプル', created_at: '2026-12-20T00:00:00Z',
+    payload: { slack_ma_posted_at: '2026-12-20T01:00:00Z' }, ...o,
+  });
+  const rows = [
+    navi('n1'),
+    navi('n2', { lane: 'general' }),
+    navi('n3', { subject: 'Re: 【サンプルAIナビ】新規登録の承認をお願いします' }),
+    navi('n4', { subject: '【サンプルAIナビ】ご質問' }),
+  ];
+  assert.equal(deskWorthy(rows[0]), false);
+  assert.deepEqual(deskWaitRows(rows).map((r) => r.id).sort(), ['n3', 'n4']);
+});

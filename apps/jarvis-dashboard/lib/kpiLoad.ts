@@ -1422,7 +1422,7 @@ export async function loadKpi() {
       stale: !cur,
       source: "metrics kpi_todoist_day の overdue（Mac の scripts/jarvis_kpi_todoist_daily.py・「Todoist の件数」と同じ元）と triage_items（status=pending・lib/deskWorthy）",
       definition:
-        "期日切れ＝Todoist の残タスクのうち期日が今日より前の物（期日が無い物は数えない・全プロジェクト）。2026-12-23 に元を「Todoist の件数」と同じ kpi_todoist_day にそろえた（それまでは共有プロジェクトだけの数で、推移はつながらない）。確認待ち＝デスクで松野さんの判断を待っているメール等。元が取れない時は 0 にせず「取得失敗」「記録なし」と出す。確認待ちの推移はまだ残していない。",
+        "期日切れ＝Todoist の残タスクのうち期日が今日より前の物（期日が無い物は数えない・全プロジェクト）。2026-12-23 に元を「Todoist の件数」と同じ kpi_todoist_day にそろえた（それまでは共有プロジェクトだけの数で、推移はつながらない）。確認待ち＝デスクで松野さんの判断を待っているメール等（2027-01-02 から、AIナビの「新規登録の承認をお願いします」自動通知は 002 の持ち物なので数えない・人が返信した Re: は数える）。元が取れない時は 0 にせず「取得失敗」「記録なし」と出す。確認待ちの推移はまだ残していない。",
       href: "/mail",
     });
   }
