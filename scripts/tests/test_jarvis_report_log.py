@@ -1,0 +1,155 @@
+"""報告ログの試作（scripts/jarvis_report_log.py）のテスト。Orca と Claude の記録は作り物で置き換える（中身は架空）。"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import jarvis_report_log as rl  # noqa: E402
+
+# 架空の時刻（UTC）: 着手 06:00:00、工兵の完了 06:04:00、提示 06:05:00
+START_MS = int(datetime(2027, 1, 1, 6, 0, 0, tzinfo=timezone.utc).timestamp() * 1000)
+WT = "wt-1::/tmp/ws/repo-9"
+
+WORKER_SHOW = {
+    "dispatch": {"dispatchedAt": "2027-01-01 06:00:00", "completedAt": "2027-01-01T06:04:00.000Z", "status": "completed"},
+    "worker": {"state": "succeeded", "worktreeId": WT,
+               "startOptions": {"agent": "claude", "runtime": {"model": "model-a", "effort": "high"}}},
+}
+ITEM_FIRST = {
+    "item": {"links": [{"kind": "dispatch", "ref": "ctx_x1", "startedAt": START_MS, "settledAt": START_MS + 240_000}]},
+    "events": [{"id": "e1", "kind": "status", "at": START_MS - 60_000, "data": {"to": "needs_you"}}],
+    "nextCursor": "e1",
+}
+ITEM_NEXT = {
+    "events": [
+        {"id": "e2", "kind": "linked", "at": START_MS, "data": {}},
+        {"id": "e3", "kind": "status", "at": START_MS + 300_000, "data": {"to": "needs_you"}},
+        {"id": "e4", "kind": "status", "at": START_MS + 400_000, "data": {"to": "needs_you"}},
+    ],
+    "nextCursor": None,
+}
+
+
+def fake_run(args):
+    if args[:2] == ["orchestration", "worker-show"]:
+        return WORKER_SHOW if "ctx_x1" in args else None
+    if args[:3] == ["bot", "item", "show"]:
+        return ITEM_NEXT if "--after" in args else ITEM_FIRST
+    if args[:2] == ["automations", "runs"]:
+        return {"runs": [{"id": "run-7", "startedAt": START_MS, "status": "completed"}]}
+    return None
+
+
+ENTRY = {
+    "id": "item-1/ctx_x1", "item": 1, "run": {"kind": "dispatch", "id": "ctx_x1"}, "agent_role": "工兵", "work_type": "資料の直し",
+    "requested_at": "2027-01-01T14:55:00+09:00",
+    "estimates": [
+        {"said_at": "2027-01-01T15:00:00+09:00", "due": "2027-01-01T23:59:59+09:00", "formal_only": True},
+        {"said_at": "2027-01-01T15:00:00+09:00", "due": "2027-01-01T15:10:00+09:00"},
+        {"said_at": "2027-01-01T15:02:00+09:00", "minutes": 2},
+    ],
+    "claimed": {"started_at": "2027-01-01T15:00:00+09:00", "worker_done_at": "2027-01-01T15:04:01+09:00",
+                "shown_at": "2027-01-01T15:05:30+09:00", "model": "model-a"},
+}
+
+
+class ActualTest(unittest.TestCase):
+    def test_actual_from_orca(self):
+        calls = []
+        a = rl.actual_for(ENTRY, run=fake_run, models_of=lambda *x: calls.append(x) or {"model-a": 3})
+        self.assertEqual(a["started_at"], "2027-01-01T15:00:00.000+09:00")
+        self.assertEqual(a["worker_done_at"], "2027-01-01T15:04:00.000+09:00")
+        # 着手より前の needs_you（e1）は数えず、着手の後の最初（e3）を提示とする
+        self.assertEqual(a["shown_at"], "2027-01-01T15:05:00.000+09:00")
+        self.assertEqual(a["shown_event"], "e3")
+        self.assertEqual((a["model"], a["effort"], a["agent"]), ("model-a", "high", "claude"))
+        self.assertEqual(a["worker_secs"], 240)
+        self.assertEqual(a["start_to_shown_secs"], 300)
+        self.assertEqual(a["request_to_shown_secs"], 600)
+        self.assertIs(a["model_switched"], False)
+        self.assertEqual(calls[0][3], Path(rl.CLAUDE_DIR) / "-tmp-ws-repo-9")
+
+    def test_missing_is_not_zero(self):
+        e = {**ENTRY, "run": {"kind": "dispatch", "id": "ctx_none"}, "item": None}
+        a = rl.actual_for(e, run=fake_run, models_of=lambda *x: None)
+        for k in ("started_at", "worker_done_at", "shown_at", "model", "models_seen", "model_switched"):
+            self.assertEqual(a[k], rl.MISSING, k)
+        self.assertIsNone(a["worker_secs"])
+
+    def test_automation_run_has_no_end(self):
+        e = {"id": "auto", "run": {"kind": "automation_run", "id": "run-7", "automation_id": "a1"}}
+        a = rl.actual_for(e, run=fake_run, models_of=lambda *x: None)
+        self.assertEqual(a["started_at"], "2027-01-01T15:00:00.000+09:00")
+        self.assertEqual(a["worker_done_at"], rl.MISSING)
+        self.assertEqual(a["state"], "completed")
+
+
+class VarianceTest(unittest.TestCase):
+    def setUp(self):
+        self.a = rl.actual_for(ENTRY, run=fake_run, models_of=lambda *x: {"model-a": 1})
+
+    def test_due_and_minutes(self):
+        v = rl.variances(ENTRY, self.a)
+        self.assertTrue(v[0]["formal_only"])
+        # 期限 15:10 に対して 15:05 提示: -5分、見立ての窓 10分 → -50%
+        self.assertEqual((v[1]["diff_secs"], v[1]["diff_pct"]), (-300, -50))
+        # 2分の見立てに対して 着手→提示 5分: +3分、+150%
+        self.assertEqual((v[2]["diff_secs"], v[2]["diff_pct"]), (180, 150))
+
+    def test_summary_uses_first_real_estimate(self):
+        s = rl.summary([(ENTRY, self.a)])
+        self.assertEqual(s, [{"agent": "工兵", "model": "model-a", "work_type": "資料の直し", "n": 1, "median_pct": -50, "mean_abs_pct": 50}])
+
+    def test_check(self):
+        rows = {k: ok for k, _, _, ok in rl.check(ENTRY, self.a)}
+        self.assertEqual(rows, {"started_at": True, "worker_done_at": True, "shown_at": False, "model": True})
+
+
+class SessionModelsTest(unittest.TestCase):
+    def _write(self, d: Path, name: str, first_user: str, replies: list[tuple[str, str, str]]):
+        lines = [json.dumps({"type": "user", "message": {"role": "user", "content": first_user}})]
+        for mid, model, ts in replies:
+            lines.append(json.dumps({"type": "assistant", "timestamp": ts, "message": {"id": mid, "role": "assistant", "model": model}}))
+            lines.append(json.dumps({"type": "assistant", "timestamp": ts, "message": {"id": mid, "role": "assistant", "model": model}}))
+        (d / name).write_text("\n".join(lines), encoding="utf-8")
+
+    def test_only_worker_session_and_window(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            self._write(d, "w.jsonl", "Dispatch ctx_x1 task", [("m1", "model-a", "2027-01-01T06:01:00Z"), ("m2", "model-b", "2027-01-01T06:03:00Z"),
+                                                              ("m3", "model-c", "2027-01-01T07:00:00Z")])
+            # 別のセッションが途中で同じ ID に触れても数えない
+            self._write(d, "other.jsonl", "別の話", [("o1", "model-z", "2027-01-01T06:02:00Z")])
+            (d / "other.jsonl").write_text((d / "other.jsonl").read_text() + "\nctx_x1", encoding="utf-8")
+            s, u = rl.parse_ts("2027-01-01T06:00:00Z"), rl.parse_ts("2027-01-01T06:04:00Z")
+            self.assertEqual(rl.session_models("ctx_x1", None, u, d), {"model-a": 1, "model-b": 1})
+            self.assertIsNone(rl.session_models("ctx_nothing", s, u, d))
+            self.assertIsNone(rl.session_models("ctx_x1", s, u, d / "missing"))
+
+
+class EntriesTest(unittest.TestCase):
+    def test_unknown_cause_is_rejected(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / "entries.jsonl"
+            p.write_text(json.dumps({"id": "x", "cause": ["laziness"]}) + "\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                rl.load_entries(p)
+            p.write_text(json.dumps({"id": "x", "cause": ["wait", "retry"]}) + "\n\n", encoding="utf-8")
+            self.assertEqual(len(rl.load_entries(p)), 1)
+
+    def test_parse_ts_forms(self):
+        a = rl.parse_ts(START_MS)
+        self.assertEqual(a, rl.parse_ts("2027-01-01 06:00:00"))
+        self.assertEqual(a, rl.parse_ts("2027-01-01T15:00:00+09:00"))
+        self.assertIsNone(rl.parse_ts("not a time"))
+        self.assertEqual(rl.mmss(-272), "-4分32秒")
+        self.assertEqual(rl.mmss(None), rl.MISSING)
+
+
+if __name__ == "__main__":
+    unittest.main()
