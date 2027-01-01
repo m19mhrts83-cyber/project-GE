@@ -20,6 +20,7 @@ on:
       - "launchd/bucho_inbox_poll_runner.sh"
       - "launchd/cursor_revise_worker_runner.sh"
       - "launchd/dashboard_push_runner.sh"
+      - "launchd/demand_persona_513_runner.sh"
       - "launchd/install_dashboard_push_launchd.sh"
       - "launchd/card_benefit_monthly_runner.sh"
       - "launchd/westudy_gdrive_archive_runner.sh"
