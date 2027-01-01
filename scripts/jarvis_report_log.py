@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """報告ログ（見込みと実績の記録・アイテム854・ミッション003）の試作。非本番・読むだけ・AI なし。
 
-人か AI が書くのは「見立て」と「差異の原因・改善策・根拠」だけ。着手・完了・提示の時刻とモデルは Orca の記録から取り直す。
+人か AI が書くのは「見立て」「待ち」と「差異の原因・改善策・根拠」だけ。着手・完了・提示の時刻とモデルは Orca の記録から取り直す。
   書く行:   ~/.jarvis_state/report_log/entries.jsonl   （1仕事＝1行。中身は公開リポに入れない）
   取った行: ~/.jarvis_state/report_log/actuals.jsonl   （毎回作り直す。手で直さない）
 
@@ -13,6 +13,13 @@
             orca bot item show → 同じ dispatch の links[].startedAt/settledAt（照合用）、着手の後に最初に needs_you になった時刻（本人へ提示）
             ~/.claude/projects/**/*.jsonl のうち dispatch の ID を含むセッション → 応答ごとのモデル（途中の切替を数える）
   automation run: orca automations runs --id → 着手（startedAt）と状態。完了の時刻は Orca に無いので「未取得」
+
+比べる物は2つで、混ぜない（論点表 v2 の①）:
+  提示 … 提示予定（due）の当初と更新を、本人が見られるようになった時刻と比べる。提示が分からなければ「未計測」（工兵の完了で代用しない）
+  処理 … 分の見立て（minutes）の当初と更新を、処理の分（着手〜完了から waits を引いた分）と比べる。waits が書かれていなければ「未計測」
+         （待ちが無ければ "waits": [] と書く。分の幅 [60, 90] は、幅の中なら差0、外なら近い端との差）
+作業の単位は「アイテム＋最初の依頼の ts（request_ts。無ければ requested_at）」。同じスレッドでも依頼の ts が違えば別の作業。
+集計は、未計測を含む全件数・計測率・絶対誤差の中央値・測れた件数を出す。
 
 使い方:
   python3 scripts/jarvis_report_log.py            # 取り直して表で見せる（actuals.jsonl も書く）
@@ -38,6 +45,7 @@ DEFAULT_DIR = Path(os.environ.get("REPORT_LOG_DIR") or Path.home() / ".jarvis_st
 CLAUDE_DIR = Path.home() / ".claude" / "projects"
 ORCA_BIN = next((str(p) for p in [Path("/Applications/Orca.app/Contents/Resources/bin/orca")] if p.exists()), "orca")
 MISSING = "未取得"
+UNMEASURED = "未計測"
 TOLERANCE_S = 2  # 照合で一致とみなす秒（Slack・画面の時刻は秒まで）
 # 差異の原因（固定の種類。自由記述は cause_note へ）
 CAUSES = {
@@ -159,8 +167,49 @@ def session_models(dispatch_id: str, since: datetime | None, until: datetime | N
     return found if hit else None
 
 
-def actual_for(entry: dict, run: Runner = orca_json, models_of: Callable[..., dict | None] = session_models) -> dict:
-    """entries の1行から、Orca の記録で実績を作る。取れない値は MISSING。"""
+def request_time(entry: dict) -> datetime | None:
+    v = entry.get("request_ts")
+    try:
+        return parse_ts(float(v)) if v is not None else parse_ts(entry.get("requested_at"))
+    except (TypeError, ValueError):
+        return parse_ts(entry.get("requested_at"))
+
+
+def work_key(entry: dict) -> str:
+    """作業の単位。依頼の ts が分からない行は、ほかの行とまとめない。"""
+    req = entry.get("request_ts") or entry.get("requested_at")
+    return f"item-{entry.get('item')}@{req}" if req else str(entry.get("id"))
+
+
+def next_request(entry: dict, entries: list[dict]) -> datetime | None:
+    """同じアイテムの次の依頼の時刻。提示をそこから先の needs_you から拾わないための区切り。"""
+    mine = request_time(entry)
+    later = [t for e in entries if e.get("item") == entry.get("item") and work_key(e) != work_key(entry)
+             for t in [request_time(e)] if t and mine and t > mine]
+    return min(later, default=None)
+
+
+def processing_secs(entry: dict, started: datetime | None, done: datetime | None) -> float | None:
+    """着手〜完了から、書かれた待ち（waits）の重なりを引く。waits の欄が無い・読めない時は None。"""
+    if "waits" not in entry or not (started and done):
+        return None
+    spans = []
+    for w in entry.get("waits") or []:
+        a, b = parse_ts(w.get("from")), parse_ts(w.get("to"))
+        if not (a and b):
+            return None
+        spans.append((max(a, started), min(b, done)))
+    total, cur = (done - started).total_seconds(), started
+    for a, b in sorted(spans):
+        a = max(a, cur)
+        if b > a:
+            total, cur = total - (b - a).total_seconds(), b
+    return total
+
+
+def actual_for(entry: dict, run: Runner = orca_json, models_of: Callable[..., dict | None] = session_models,
+               until: datetime | None = None) -> dict:
+    """entries の1行から、Orca の記録で実績を作る。取れない値は MISSING。until は同じアイテムの次の依頼の時刻。"""
     kind = (entry.get("run") or {}).get("kind")
     rid = (entry.get("run") or {}).get("id")
     item = entry.get("item")
@@ -198,7 +247,7 @@ def actual_for(entry: dict, run: Runner = orca_json, models_of: Callable[..., di
             base = started or link_started
             for e in sorted(events, key=lambda e: e.get("at") or 0):
                 at = parse_ts(e.get("at"))
-                if base and at and at >= base and e.get("kind") == "status" and (e.get("data") or {}).get("to") == "needs_you":
+                if base and at and at >= base and not (until and at >= until) and e.get("kind") == "status" and (e.get("data") or {}).get("to") == "needs_you":
                     shown = at
                     out["shown_event"] = e.get("id")
                     break
@@ -219,6 +268,7 @@ def actual_for(entry: dict, run: Runner = orca_json, models_of: Callable[..., di
         "models_seen": models if models is not None else MISSING,
         "model_switched": (len(models) > 1) if models else MISSING,
         "worker_secs": secs(started, done),
+        "processing_secs": processing_secs(entry, started, done),
         "start_to_shown_secs": secs(started, shown),
     })
     req = parse_ts(entry.get("requested_at"))
@@ -228,21 +278,50 @@ def actual_for(entry: dict, run: Runner = orca_json, models_of: Callable[..., di
 
 # ------------------------------------------------------------------ 差異
 def variances(entry: dict, actual: dict) -> list[dict]:
-    """見立てごとの差。期限の見立ては「実の終わり − 期限」、割合は 差 ÷（見立てを出した時刻→期限）。
-    分の見立ては「実の所要 − 見立ての分」、割合は 差 ÷ 見立ての分。負＝早かった。終わり＝本人へ提示（無ければ工兵の完了）。"""
-    end = parse_ts(actual.get("shown_at")) or parse_ts(actual.get("worker_done_at"))
-    start = parse_ts(actual.get("started_at"))
+    """見立てごとの差。負＝早かった・短かった。
+    提示（due）: 提示の時刻 − 期限。割合は 差 ÷（見立てを出した時刻→期限）。
+    処理（minutes）: 処理の分 − 見立ての分。割合は 差 ÷ 見立ての分。
+    実績が無ければ差は None（ほかの時刻で代用しない）。"""
+    shown, work = parse_ts(actual.get("shown_at")), actual.get("processing_secs")
     out = []
     for i, est in enumerate(entry.get("estimates") or [], 1):
         said, due, minutes = parse_ts(est.get("said_at")), parse_ts(est.get("due")), est.get("minutes")
-        diff = base = None
-        if due:
-            diff, base = secs(due, end), secs(said, due)
-        elif minutes is not None and start and end:
-            diff, base = secs(start, end) - minutes * 60, minutes * 60.0
-        pct = round(diff / base * 100) if diff is not None and base else None
-        out.append({"n": i, "said_at": est.get("said_at"), "due": est.get("due"), "minutes": minutes,
-                    "formal_only": bool(est.get("formal_only")), "diff_secs": diff, "diff_pct": pct})
+        for kind in ("shown",) if due else ("proc",) if minutes is not None else ():
+            diff = base = None
+            if kind == "shown":
+                diff, base = secs(due, shown), secs(said, due)
+            elif work is not None:
+                lo, hi = (min(minutes), max(minutes)) if isinstance(minutes, list) else (minutes, minutes)
+                base = lo * 60.0 if work < lo * 60 else hi * 60.0
+                diff = 0.0 if lo * 60 <= work <= hi * 60 else work - base
+            pct = round(diff / base * 100) if diff is not None and base else None
+            out.append({"n": i, "kind": kind, "said_at": est.get("said_at"), "due": est.get("due"), "minutes": minutes,
+                        "formal_only": bool(est.get("formal_only")), "diff_secs": diff, "diff_pct": pct})
+    return out
+
+
+def works(pairs: Iterable[tuple[dict, dict]]) -> list[dict]:
+    """行を作業の単位にまとめる。当初＝形だけでない最初の見立て、更新＝最後の見立て。
+    提示は最後の回の提示、処理は全部の回の合計（1回でも分からなければ未計測）。"""
+    g: dict[str, list] = defaultdict(list)
+    for e, a in pairs:
+        g[work_key(e)].append((e, a))
+    out = []
+    far = datetime.max.replace(tzinfo=timezone.utc)
+    for key, rows in g.items():
+        rows.sort(key=lambda r: parse_ts(r[1].get("started_at")) or far)
+        ests = sorted((x for e, _ in rows for x in e.get("estimates") or []), key=lambda x: parse_ts(x.get("said_at")) or far)
+        procs = [a.get("processing_secs") for _, a in rows]
+        actual = {"shown_at": rows[-1][1].get("shown_at"),
+                  "processing_secs": sum(procs) if all(p is not None for p in procs) else None}
+        vs = [v for v in variances({"estimates": ests}, actual) if not v["formal_only"]]
+        row = {"work": key, "agent": rows[0][0].get("agent_role") or rows[0][1].get("agent"),
+               "model": "+".join(dict.fromkeys(str(a.get("model")) for _, a in rows)),
+               "work_type": rows[0][0].get("work_type") or MISSING, "processing_secs": actual["processing_secs"]}
+        for kind in ("shown", "proc"):
+            mine = [v for v in vs if v["kind"] == kind]
+            row[kind] = {"initial": mine[0] if mine else None, "latest": mine[-1] if len(mine) > 1 else None}
+        out.append(row)
     return out
 
 
@@ -261,16 +340,22 @@ def check(entry: dict, actual: dict, tol: float = TOLERANCE_S) -> list[tuple[str
 
 
 def summary(pairs: Iterable[tuple[dict, dict]]) -> list[dict]:
-    """担当・モデル・作業種別ごと。形だけの期限（formal_only）は数えない。比べるのは当初の見立て（形だけでない最初の物）。"""
+    """担当・モデル・作業種別ごと。比べるのは当初の見立て。提示と処理は別々に数える。
+    total は未計測を含む全件数、n は当初の見立てと実績がそろった件数。"""
     g: dict[tuple, list] = defaultdict(list)
-    for e, a in pairs:
-        vs = [v for v in variances(e, a) if v["diff_pct"] is not None and not v["formal_only"]]
-        if not vs:
-            continue
-        g[(e.get("agent_role") or a.get("agent"), a.get("model"), e.get("work_type") or MISSING)].append(vs[0]["diff_pct"])
-    return [{"agent": k[0], "model": k[1], "work_type": k[2], "n": len(v),
-             "median_pct": statistics.median(v), "mean_abs_pct": round(sum(abs(x) for x in v) / len(v))}
-            for k, v in sorted(g.items(), key=lambda kv: str(kv[0]))]
+    for w in works(pairs):
+        g[(w["agent"], w["model"], w["work_type"])].append(w)
+    out = []
+    for k, rows in sorted(g.items(), key=lambda kv: str(kv[0])):
+        row = {"agent": k[0], "model": k[1], "work_type": k[2], "total": len(rows)}
+        for kind in ("shown", "proc"):
+            done = [w[kind]["initial"] for w in rows if w[kind]["initial"] and w[kind]["initial"]["diff_secs"] is not None]
+            pcts = [abs(v["diff_pct"]) for v in done if v["diff_pct"] is not None]
+            row[kind] = {"n": len(done), "rate_pct": round(len(done) / len(rows) * 100),
+                         "median_abs_secs": statistics.median(abs(v["diff_secs"]) for v in done) if done else None,
+                         "median_abs_pct": statistics.median(pcts) if pcts else None}
+        out.append(row)
+    return out
 
 
 # ------------------------------------------------------------------ 入出力
@@ -303,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
     if not entries:
         print(f"{a.dir / 'entries.jsonl'} に行が無い", file=sys.stderr)
         return 2
-    pairs = [(e, actual_for(e)) for e in entries]
+    pairs = [(e, actual_for(e, until=next_request(e, entries))) for e in entries]
     (a.dir / "actuals.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for _, x in pairs), encoding="utf-8")
     bad = 0
     report = []
@@ -318,15 +403,22 @@ def main(argv: list[str] | None = None) -> int:
             x = r["actual"]
             print(f"■ {r['id']}  モデル {x['model']}（切替 {x['model_switched']}）  状態 {x['state']}")
             print(f"  着手 {x['started_at']} → 工兵の完了 {x['worker_done_at']}（{mmss(x['worker_secs'])}）→ 提示 {x['shown_at']}（着手から {mmss(x['start_to_shown_secs'])}）")
+            print(f"  処理の分 {mmss(x['processing_secs']) if x['processing_secs'] is not None else UNMEASURED}")
             for v in r["variances"]:
                 tag = "（形だけの期限・数えない）" if v["formal_only"] else ""
-                print(f"  見立て{v['n']} {v['due'] or str(v['minutes']) + '分'}: 差 {mmss(v['diff_secs'])}（{v['diff_pct'] if v['diff_pct'] is not None else MISSING}%）{tag}")
+                label = f"提示予定 {v['due']}" if v["kind"] == "shown" else f"処理の見込み {v['minutes']}分"
+                diff = f"差 {mmss(v['diff_secs'])}（{v['diff_pct']}%）" if v["diff_secs"] is not None else UNMEASURED
+                print(f"  見立て{v['n']} {label}: {diff}{tag}")
             if a.check:
                 for k, w, g, ok in r["check"]:
                     print(f"  照合 {k}: 書いた {w} ／ Orca {g} → {'一致' if ok else 'ずれ'}")
         if a.summary:
             for s in summary(pairs):
-                print(f"□ {s['agent']}｜{s['model']}｜{s['work_type']}: {s['n']}件 差の中央値 {s['median_pct']}% 平均の幅 {s['mean_abs_pct']}%")
+                print(f"□ {s['agent']}｜{s['model']}｜{s['work_type']}: 全{s['total']}件")
+                for kind, label in (("shown", "提示"), ("proc", "処理")):
+                    m = s[kind]
+                    err = f"絶対誤差の中央値 {mmss(m['median_abs_secs'])}（{m['median_abs_pct']}%）" if m["n"] else UNMEASURED
+                    print(f"    {label}: {m['n']}件・計測率 {m['rate_pct']}%・{err}")
     return 1 if (a.check and bad) else 0
 
 

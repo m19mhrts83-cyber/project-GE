@@ -47,7 +47,7 @@ def fake_run(args):
 
 ENTRY = {
     "id": "item-1/ctx_x1", "item": 1, "run": {"kind": "dispatch", "id": "ctx_x1"}, "agent_role": "工兵", "work_type": "資料の直し",
-    "requested_at": "2027-01-01T14:55:00+09:00",
+    "requested_at": "2027-01-01T14:55:00+09:00", "waits": [],
     "estimates": [
         {"said_at": "2027-01-01T15:00:00+09:00", "due": "2027-01-01T23:59:59+09:00", "formal_only": True},
         {"said_at": "2027-01-01T15:00:00+09:00", "due": "2027-01-01T15:10:00+09:00"},
@@ -98,16 +98,84 @@ class VarianceTest(unittest.TestCase):
         self.assertTrue(v[0]["formal_only"])
         # 期限 15:10 に対して 15:05 提示: -5分、見立ての窓 10分 → -50%
         self.assertEqual((v[1]["diff_secs"], v[1]["diff_pct"]), (-300, -50))
-        # 2分の見立てに対して 着手→提示 5分: +3分、+150%
-        self.assertEqual((v[2]["diff_secs"], v[2]["diff_pct"]), (180, 150))
+        # 2分の見立てに対して 処理 4分: +2分、+100%
+        self.assertEqual((v[2]["kind"], v[2]["diff_secs"], v[2]["diff_pct"]), ("proc", 120, 100))
 
-    def test_summary_uses_first_real_estimate(self):
-        s = rl.summary([(ENTRY, self.a)])
-        self.assertEqual(s, [{"agent": "工兵", "model": "model-a", "work_type": "資料の直し", "n": 1, "median_pct": -50, "mean_abs_pct": 50}])
+    def test_unknown_shown_is_not_replaced_by_worker_done(self):
+        a = {**self.a, "shown_at": rl.MISSING}
+        due = [v for v in rl.variances(ENTRY, a) if v["kind"] == "shown"]
+        self.assertTrue(due)
+        self.assertTrue(all(v["diff_secs"] is None and v["diff_pct"] is None for v in due))
+
+    def test_minutes_range(self):
+        e = {"estimates": [{"minutes": [3, 5]}, {"minutes": [6, 9]}]}
+        v = rl.variances(e, self.a)
+        self.assertEqual([(x["diff_secs"], x["diff_pct"]) for x in v], [(0, 0), (-120, -33)])
 
     def test_check(self):
         rows = {k: ok for k, _, _, ok in rl.check(ENTRY, self.a)}
         self.assertEqual(rows, {"started_at": True, "worker_done_at": True, "shown_at": False, "model": True})
+
+
+def t(hm: str) -> str:
+    return f"2027-01-01T{hm}+09:00"
+
+
+def work(name, start, done, shown, estimates, **kw):
+    e = {"id": name, "item": 727, "agent_role": "工兵", "work_type": "資料の直し", "request_ts": name, "estimates": estimates, **kw}
+    a = {"model": "model-a", "started_at": t(start), "worker_done_at": t(done), "shown_at": t(shown) if shown else rl.MISSING}
+    a["processing_secs"] = rl.processing_secs(e, rl.parse_ts(a["started_at"]), rl.parse_ts(a["worker_done_at"]))
+    return e, a
+
+
+class HandCalculationTest(unittest.TestCase):
+    """アイテム727の形＋待ち・見込みの更新を含む架空の例。期待値はすべて手計算。"""
+
+    def pairs(self):
+        # A（727の形）: 当初 15:37（15:29:44 に提示）→ 更新 15:45。提示 15:32:28 → 当初比 -272秒、更新比 -752秒
+        a = work("A", "15:27:27", "15:31:41", "15:32:28", [
+            {"said_at": t("15:27:42"), "due": t("23:59:59"), "formal_only": True},
+            {"said_at": t("15:29:44"), "due": t("15:37:00")},
+            {"said_at": t("15:30:12"), "due": t("15:45:00")}], waits=[])
+        # B: 着手〜完了 40分のうち待ち 20分 → 処理 1200秒。分の当初 15分 → +300秒（+33%）。提示 10:45 は当初 10:30 比 +900秒
+        b = work("B", "10:00:00", "10:40:00", "10:45:00", [
+            {"said_at": t("10:00:00"), "minutes": 15}, {"said_at": t("10:00:00"), "due": t("10:30:00")},
+            {"said_at": t("10:20:00"), "minutes": 30}, {"said_at": t("10:20:00"), "due": t("10:50:00")}],
+            waits=[{"from": t("10:10:00"), "to": t("10:30:00")}])
+        # C: 提示が不明、waits の欄も無い → 提示も処理も未計測
+        c = work("C", "11:00:00", "11:05:00", None, [
+            {"said_at": t("11:00:00"), "minutes": 10}, {"said_at": t("11:00:00"), "due": t("11:10:00")}])
+        return [a, b, c]
+
+    def test_summary_matches_hand_calculation(self):
+        [s] = rl.summary(self.pairs())
+        self.assertEqual(s["total"], 3)
+        # 提示: A 272秒（62%）と B 900秒（+900 / 1800秒 = 50%）→ 中央値 586秒・56%、計測率 2/3
+        self.assertEqual(s["shown"], {"n": 2, "rate_pct": 67, "median_abs_secs": 586, "median_abs_pct": 56})
+        # 処理: B だけ → 300秒・33%、計測率 1/3
+        self.assertEqual(s["proc"], {"n": 1, "rate_pct": 33, "median_abs_secs": 300, "median_abs_pct": 33})
+
+    def test_initial_and_latest_are_separate(self):
+        a, b, c = rl.works(self.pairs())
+        self.assertEqual((a["shown"]["initial"]["diff_secs"], a["shown"]["latest"]["diff_secs"]), (-272, -752))
+        self.assertIsNone(a["proc"]["initial"])
+        self.assertEqual((b["processing_secs"], b["proc"]["initial"]["diff_secs"], b["proc"]["latest"]["diff_secs"]), (1200, 300, -600))
+        self.assertIsNone(c["processing_secs"])
+
+    def test_same_thread_is_split_by_first_request_ts(self):
+        a, b, _ = self.pairs()
+        merged = rl.works([({**a[0], "request_ts": "1.0"}, a[1]), ({**b[0], "request_ts": "1.0"}, b[1])])
+        split = rl.works([({**a[0], "request_ts": "1.0", "thread_ts": "0.5"}, a[1]),
+                          ({**b[0], "request_ts": "2.0", "thread_ts": "0.5"}, b[1])])
+        self.assertEqual((len(merged), len(split)), (1, 2))
+
+    def test_shown_stops_at_next_request(self):
+        first = {**ENTRY, "request_ts": None, "requested_at": t("14:55:00")}
+        second = {**ENTRY, "id": "x2", "requested_at": t("15:02:00")}
+        until = rl.next_request(first, [first, second])
+        self.assertEqual(until, rl.parse_ts(t("15:02:00")))
+        a = rl.actual_for(first, run=fake_run, models_of=lambda *x: None, until=until)
+        self.assertEqual(a["shown_at"], rl.MISSING)
 
 
 class SessionModelsTest(unittest.TestCase):
