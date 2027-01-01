@@ -144,7 +144,7 @@ export default function DealReviewActions({
           className="btn"
           disabled={busy !== null || pending !== null}
           onClick={() => pick("pursue_remove")}
-          style={{ fontSize: 12, padding: "4px 8px" }}
+          style={{ fontSize: "var(--deals-sub, 12px)", padding: "4px 8px" }}
         >
           {busy === "pursue_remove" ? "…" : "外す"}
         </button>
@@ -185,7 +185,7 @@ export default function DealReviewActions({
             className="btn"
             disabled={busy !== null || pending !== null}
             onClick={() => pick("confirm")}
-            style={{ fontSize: 12, padding: "4px 8px" }}
+            style={{ fontSize: "var(--deals-sub, 12px)", padding: "4px 8px" }}
             title="候補に残す。次は図面・マイソクの問合せ（内見ではない）"
           >
             {busy === "confirm" ? "…" : "確認した（問合せへ）"}
@@ -195,7 +195,7 @@ export default function DealReviewActions({
             className="btn"
             disabled={busy !== null || pending !== null || status === "passed"}
             onClick={() => pick("pass")}
-            style={{ fontSize: 12, padding: "4px 8px" }}
+            style={{ fontSize: "var(--deals-sub, 12px)", padding: "4px 8px" }}
             title="候補から外す（見送り）"
           >
             {busy === "pass" ? "…" : "見送り"}
@@ -206,7 +206,7 @@ export default function DealReviewActions({
               className="btn"
               disabled={busy !== null || pending !== null}
               onClick={() => pick("pursue_add")}
-              style={{ fontSize: 12, padding: "4px 8px" }}
+              style={{ fontSize: "var(--deals-sub, 12px)", padding: "4px 8px" }}
               title="進行中（詳細〜内見）ブロックに入れる"
             >
               {busy === "pursue_add" ? "…" : "進行中に入れる"}
@@ -218,7 +218,7 @@ export default function DealReviewActions({
               className="btn"
               disabled={busy !== null || pending !== null}
               onClick={() => pick("pursue_remove")}
-              style={{ fontSize: 12, padding: "4px 8px" }}
+              style={{ fontSize: "var(--deals-sub, 12px)", padding: "4px 8px" }}
             >
               {busy === "pursue_remove" ? "…" : "進行中から外す"}
             </button>
@@ -229,7 +229,7 @@ export default function DealReviewActions({
               className="btn"
               disabled={busy !== null || pending !== null}
               onClick={() => pick("set_viewing")}
-              style={{ fontSize: 12, padding: "4px 8px" }}
+              style={{ fontSize: "var(--deals-sub, 12px)", padding: "4px 8px" }}
               title="需給・融資を見ながら内見へ"
             >
               {busy === "set_viewing" ? "…" : "内見にする"}
@@ -241,7 +241,7 @@ export default function DealReviewActions({
               className="btn"
               disabled={busy !== null || pending !== null}
               onClick={() => pick("set_offer")}
-              style={{ fontSize: 12, padding: "4px 8px" }}
+              style={{ fontSize: "var(--deals-sub, 12px)", padding: "4px 8px" }}
               title="買付証明〜融資の買い進めフェーズへ"
             >
               {busy === "set_offer" ? "…" : "買付へ"}

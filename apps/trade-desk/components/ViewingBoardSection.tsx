@@ -56,7 +56,7 @@ export default function ViewingBoardSection({ deals }: { deals: BoardDeal[] }) {
       </p>
       <div
         style={{
-          fontSize: 12,
+          fontSize: "var(--deals-sub)",
           fontWeight: 600,
           marginBottom: 8,
           color: pace.candidatesShort || pace.monthShort ? "var(--med)" : "var(--ok)",
@@ -93,7 +93,7 @@ export default function ViewingBoardSection({ deals }: { deals: BoardDeal[] }) {
               }}
             >
               <div style={{ minWidth: 0, flex: "1 1 240px" }}>
-                <div style={{ fontSize: 12 }}>
+                <div style={{ fontSize: "var(--deals-sub)" }}>
                   <strong>{VIEWING_STEP_LABEL[v.step || "candidate"]}</strong>
                   {v.date ? (
                     <span style={{ marginLeft: 6 }}>
@@ -127,7 +127,7 @@ export default function ViewingBoardSection({ deals }: { deals: BoardDeal[] }) {
                 </div>
                 <div
                   style={{
-                    fontSize: 12,
+                    fontSize: "var(--deals-sub)",
                     marginTop: 2,
                     color: next.urgent ? "var(--med)" : "var(--info)",
                     fontWeight: 600,

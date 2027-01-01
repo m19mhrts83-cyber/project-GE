@@ -59,7 +59,7 @@ function inquiryChipStyle(status: string): Record<string, string | number> {
     display: "inline-block",
     padding: "2px 8px",
     borderRadius: 4,
-    fontSize: 12,
+    fontSize: "var(--deals-sub)",
     fontWeight: 600,
     border: "1px solid var(--border)",
   };
@@ -100,17 +100,17 @@ function ScoreCell({
         ) : null}
       </div>
       {row.hitsPreview ? (
-        <div className="meta" style={{ fontSize: 11 }}>
+        <div className="meta" style={{ fontSize: "var(--deals-sub)" }}>
           {row.hitsPreview}
         </div>
       ) : null}
       {showPursue && row.buyPush ? (
-        <div className="meta" style={{ color: "var(--ok)", fontSize: 11 }}>
+        <div className="meta" style={{ color: "var(--ok)", fontSize: "var(--deals-sub)" }}>
           買い進め中
         </div>
       ) : null}
       {showPursue && row.inProgress && !row.buyPush ? (
-        <div className="meta" style={{ color: "var(--info)", fontSize: 11 }}>
+        <div className="meta" style={{ color: "var(--info)", fontSize: "var(--deals-sub)" }}>
           進行中
         </div>
       ) : null}
@@ -134,7 +134,7 @@ function TitleCell({ row, showBadges }: { row: DealsListRow; showBadges: boolean
                 marginRight: 4,
                 padding: "1px 6px",
                 borderRadius: 4,
-                fontSize: 11,
+                fontSize: "var(--deals-sub)",
                 background: b === "再検討" ? "var(--warn-soft)" : "var(--info-soft)",
               }}
             >
@@ -151,7 +151,7 @@ function TitleCell({ row, showBadges }: { row: DealsListRow; showBadges: boolean
               marginRight: 6,
               padding: "1px 6px",
               borderRadius: 4,
-              fontSize: 11,
+              fontSize: "var(--deals-sub)",
               background:
                 row.originChip === "Grok"
                   ? "var(--plum-soft)"
@@ -337,7 +337,7 @@ export default function DealsListTable({
                                 {d.buyPush ? (
                                   <div
                                     className="meta"
-                                    style={{ color: "var(--ok)", fontSize: 11 }}
+                                    style={{ color: "var(--ok)", fontSize: "var(--deals-sub)" }}
                                   >
                                     買い進め中
                                   </div>
@@ -345,7 +345,7 @@ export default function DealsListTable({
                                 {d.inProgress && !d.buyPush ? (
                                   <div
                                     className="meta"
-                                    style={{ color: "var(--info)", fontSize: 11 }}
+                                    style={{ color: "var(--info)", fontSize: "var(--deals-sub)" }}
                                   >
                                     進行中
                                   </div>

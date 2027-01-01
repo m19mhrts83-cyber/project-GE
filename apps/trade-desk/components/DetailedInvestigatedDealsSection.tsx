@@ -218,7 +218,7 @@ export default function DetailedInvestigatedDealsSection({
               display: "inline-block",
               background: "var(--accent)",
               color: "#fff",
-              fontSize: 11,
+              fontSize: "var(--deals-sub)",
               fontWeight: 700,
               padding: "2px 8px",
               borderRadius: 4,
@@ -249,7 +249,7 @@ export default function DetailedInvestigatedDealsSection({
           {copyFeedback ? (
             <span
               style={{
-                fontSize: 12,
+                fontSize: "var(--deals-sub)",
                 color: "var(--ok)",
                 background: "var(--ok-soft)",
                 padding: "2px 8px",
@@ -265,7 +265,7 @@ export default function DetailedInvestigatedDealsSection({
               borderRadius: 6,
               border: "1px solid var(--line)",
               overflow: "hidden",
-              fontSize: 12,
+              fontSize: "var(--deals-sub)",
             }}
           >
             <button
@@ -300,18 +300,25 @@ export default function DetailedInvestigatedDealsSection({
         </div>
       </header>
 
-      <p className="meta" style={{ marginTop: 2, marginBottom: 12, color: "var(--muted)", fontSize: 13 }}>
-        問合せ返信を受け、Grok bot（S3需給三次・S5ペルソナ）で精査し、Obsidianに詳細レポートが蓄積された物件です。
-        <strong>「内見に行くか」「神大家さん運営へ相談するか」</strong>の判断材料として、調査結果と<strong>マイソクPDF・利回り</strong>を横並びで比較・確認できます。
-        運営相談の段階は行の<strong>「運営相談」バッジ</strong>で区分します（まだ／下書き／転記済／相談済・回答待ち／回答あり）。
-        送信後はドロワーの<strong>「運営相談を送信した」</strong>で記録してください。
-        運営相談は各行の<strong>「運営フォームへ転記」</strong>で os7 に自動入力できます（送信は手元確認後のみ。下書き再生成はドロワーから）。
+      <div className="meta" style={{ marginTop: 2, marginBottom: 12 }}>
+        <p style={{ margin: 0 }}>
+          <strong>「内見に行くか」「神大家さん運営へ相談するか」</strong>の判断材料として、調査結果と<strong>マイソクPDF・利回り</strong>を横並びで比較・確認できます。
+        </p>
+        <p style={{ margin: "4px 0 0" }}>
+          運営相談は各行の<strong>「運営フォームへ転記」</strong>で os7 に自動入力できます（送信は手元確認後のみ。下書き再生成はドロワーから）。
+        </p>
+        <details style={{ marginTop: 4 }}>
+          <summary style={{ cursor: "pointer" }}>この一覧の詳しい説明</summary>
+          <p style={{ margin: "4px 0 0" }}>
+            問合せ返信を受け、Grok bot（S3需給三次・S5ペルソナ）で精査し、Obsidianに詳細レポートが蓄積された物件です。
+            運営相談の段階は行の<strong>「運営相談」バッジ</strong>で区分します（まだ／下書き／転記済／相談済・回答待ち／回答あり）。
+            送信後はドロワーの<strong>「運営相談を送信した」</strong>で記録してください。
+          </p>
+        </details>
         {formDraftMsg ? (
-          <span style={{ display: "block", marginTop: 6, color: "var(--info)", fontSize: 12 }}>
-            {formDraftMsg}
-          </span>
+          <p style={{ margin: "6px 0 0", color: "var(--info)" }}>{formDraftMsg}</p>
         ) : null}
-      </p>
+      </div>
 
       {viewMode === "table" ? (
         <div
@@ -328,7 +335,7 @@ export default function DetailedInvestigatedDealsSection({
               width: "100%",
               minWidth: 1280,
               borderCollapse: "collapse",
-              fontSize: 13,
+              fontSize: 14,
             }}
           >
             <thead>
@@ -387,7 +394,7 @@ export default function DetailedInvestigatedDealsSection({
                           display: "inline-block",
                           padding: "2px 6px",
                           borderRadius: 4,
-                          fontSize: 12,
+                          fontSize: "var(--deals-sub)",
                           fontWeight: 800,
                           background: "var(--accent-deep)",
                           color: "#fff",
@@ -405,7 +412,7 @@ export default function DetailedInvestigatedDealsSection({
                           display: "inline-block",
                           padding: "3px 8px",
                           borderRadius: 4,
-                          fontSize: 12,
+                          fontSize: "var(--deals-sub)",
                           fontWeight: 700,
                           background: vStyle.bg,
                           color: vStyle.color,
@@ -418,7 +425,7 @@ export default function DetailedInvestigatedDealsSection({
                       {s3.verdict_reason ? (
                         <div
                           style={{
-                            fontSize: 11,
+                            fontSize: "var(--deals-sub)",
                             color: "var(--muted)",
                             lineHeight: 1.35,
                             marginTop: 4,
@@ -442,7 +449,7 @@ export default function DetailedInvestigatedDealsSection({
                               display: "inline-block",
                               padding: "3px 8px",
                               borderRadius: 4,
-                              fontSize: 11,
+                              fontSize: "var(--deals-sub)",
                               fontWeight: 700,
                               background: ops.bg,
                               color: ops.color,
@@ -474,18 +481,18 @@ export default function DetailedInvestigatedDealsSection({
                         </Link>
                       </div>
                       {s3.address ? (
-                        <div style={{ fontSize: 11, color: "var(--muted)", marginBottom: 4 }}>
+                        <div style={{ fontSize: "var(--deals-sub)", color: "var(--muted)", marginBottom: 4 }}>
                           📍 {s3.address}
                         </div>
                       ) : null}
-                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", whiteSpace: "nowrap" }}>
                         {s3.portal_url ? (
                           <a
                             href={s3.portal_url}
                             target="_blank"
                             rel="noopener noreferrer"
                             style={{
-                              fontSize: 11,
+                              fontSize: "var(--deals-sub)",
                               color: "var(--accent)",
                               textDecoration: "underline",
                             }}
@@ -498,7 +505,7 @@ export default function DetailedInvestigatedDealsSection({
                             href={obsidianUri}
                             title="Obsidianアプリでノートを開く"
                             style={{
-                              fontSize: 11,
+                              fontSize: "var(--deals-sub)",
                               color: "var(--plum)",
                               background: "var(--plum-soft)",
                               padding: "1px 6px",
@@ -524,7 +531,7 @@ export default function DetailedInvestigatedDealsSection({
                             display: "inline-block",
                             padding: "2px 6px",
                             borderRadius: 4,
-                            fontSize: 11,
+                            fontSize: "var(--deals-sub)",
                             fontWeight: 700,
                             background: yieldInfo.badgeBg,
                             color: yieldInfo.badgeColor,
@@ -535,12 +542,12 @@ export default function DetailedInvestigatedDealsSection({
                         </span>
                       </div>
                       {yieldInfo.monthlyRentStr ? (
-                        <div style={{ fontSize: 11, color: "var(--ok)", marginTop: 2, fontWeight: 500 }}>
+                        <div style={{ fontSize: "var(--deals-sub)", color: "var(--ok)", marginTop: 2, fontWeight: 500 }}>
                           {yieldInfo.monthlyRentStr}
                         </div>
                       ) : null}
                       {yieldInfo.notes ? (
-                        <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 1 }}>
+                        <div style={{ fontSize: "var(--deals-sub)", color: "var(--muted)", marginTop: 1 }}>
                           {yieldInfo.notes}
                         </div>
                       ) : null}
@@ -560,7 +567,7 @@ export default function DetailedInvestigatedDealsSection({
                                 display: "inline-block",
                                 padding: "1px 6px",
                                 borderRadius: 4,
-                                fontSize: 11,
+                                fontSize: "var(--deals-sub)",
                                 fontWeight: 800,
                                 background: landInfo.badgeBg,
                                 color: landInfo.badgeColor,
@@ -576,7 +583,7 @@ export default function DetailedInvestigatedDealsSection({
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 style={{
-                                  fontSize: 10,
+                                  fontSize: "var(--deals-sub)",
                                   color: "var(--accent)",
                                   textDecoration: "underline",
                                 }}
@@ -587,23 +594,23 @@ export default function DetailedInvestigatedDealsSection({
                             ) : null}
                           </div>
                           {landInfo.appraisalManStr ? (
-                            <div style={{ fontSize: 11, color: "var(--ink)", marginTop: 2, fontWeight: 700 }}>
+                            <div style={{ fontSize: "var(--deals-sub)", color: "var(--ink)", marginTop: 2, fontWeight: 700 }}>
                               積算: {landInfo.appraisalManStr}
                             </div>
                           ) : null}
                           {landInfo.tsuboPriceStr ? (
-                            <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 1 }}>
+                            <div style={{ fontSize: "var(--deals-sub)", color: "var(--muted)", marginTop: 1 }}>
                               {landInfo.tsuboPriceStr}
                             </div>
                           ) : null}
                           {landInfo.landAreaStr ? (
-                            <div style={{ fontSize: 10, color: "var(--muted)" }} title={landInfo.landAreaStr}>
+                            <div style={{ fontSize: "var(--deals-sub)", color: "var(--muted)" }} title={landInfo.landAreaStr}>
                               地積: {landInfo.landAreaStr.split("（")[0]}
                             </div>
                           ) : null}
                         </div>
                       ) : (
-                        <div style={{ marginTop: 4, fontSize: 10, color: "var(--muted)" }}>
+                        <div style={{ marginTop: 4, fontSize: "var(--deals-sub)", color: "var(--muted)" }}>
                           土地値: 未算定
                         </div>
                       )}
@@ -618,7 +625,7 @@ export default function DetailedInvestigatedDealsSection({
                               display: "inline-block",
                               padding: "2px 6px",
                               borderRadius: 4,
-                              fontSize: 11,
+                              fontSize: "var(--deals-sub)",
                               fontWeight: 700,
                               background: "var(--ok-soft)",
                               color: "var(--ok)",
@@ -633,7 +640,7 @@ export default function DetailedInvestigatedDealsSection({
                               display: "inline-block",
                               padding: "2px 6px",
                               borderRadius: 4,
-                              fontSize: 11,
+                              fontSize: "var(--deals-sub)",
                               background: "var(--info-soft)",
                               color: "var(--info)",
                               border: "1px solid var(--info-line)",
@@ -667,7 +674,7 @@ export default function DetailedInvestigatedDealsSection({
                                   title={`${a.filename} をGoogle Driveで開く`}
                                   style={{
                                     display: "inline-block",
-                                    fontSize: 11,
+                                    fontSize: "var(--deals-sub)",
                                     padding: "2px 6px",
                                     borderRadius: 4,
                                     textDecoration: "none",
@@ -685,7 +692,7 @@ export default function DetailedInvestigatedDealsSection({
                               <span
                                 key={`att-${idx}`}
                                 style={{
-                                  fontSize: 11,
+                                  fontSize: "var(--deals-sub)",
                                   color: "var(--muted)",
                                   padding: "1px 4px",
                                 }}
@@ -696,7 +703,7 @@ export default function DetailedInvestigatedDealsSection({
                           })}
                         </div>
                       ) : (
-                        <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 4 }}>
+                        <div style={{ fontSize: "var(--deals-sub)", color: "var(--muted)", marginTop: 4 }}>
                           受領PDF未着
                         </div>
                       )}
@@ -713,7 +720,7 @@ export default function DetailedInvestigatedDealsSection({
                           <span style={{ color: "var(--muted)" }}>—</span>
                         )}
                       </div>
-                      <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
+                      <div style={{ fontSize: "var(--deals-sub)", color: "var(--muted)", marginTop: 2 }}>
                         需給三次判断済
                       </div>
                     </td>
@@ -721,22 +728,22 @@ export default function DetailedInvestigatedDealsSection({
                     {/* 6. ペルソナ (S5) */}
                     <td style={{ padding: "10px 8px", verticalAlign: "top" }}>
                       {s3.persona?.target_class ? (
-                        <div style={{ fontWeight: 600, color: "var(--ink)", fontSize: 12 }}>
+                        <div style={{ fontWeight: 600, color: "var(--ink)", fontSize: "var(--deals-sub)" }}>
                           {s3.persona.target_class}
                           {s3.persona.age ? ` (${s3.persona.age})` : ""}
                         </div>
                       ) : null}
                       {s3.persona?.layout || s3.persona?.parking ? (
-                        <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
+                        <div style={{ fontSize: "var(--deals-sub)", color: "var(--muted)", marginTop: 2 }}>
                           {s3.persona.layout ? `間取: ${s3.persona.layout} ` : ""}
                           {s3.persona.parking ? `駐車: ${s3.persona.parking}` : ""}
                         </div>
                       ) : s3.s5_persona_line ? (
-                        <div style={{ fontSize: 11, color: "var(--muted)" }}>
+                        <div style={{ fontSize: "var(--deals-sub)", color: "var(--muted)" }}>
                           {s3.s5_persona_line.slice(0, 40)}…
                         </div>
                       ) : (
-                        <span style={{ color: "var(--muted)", fontSize: 11 }}>—</span>
+                        <span style={{ color: "var(--muted)", fontSize: "var(--deals-sub)" }}>—</span>
                       )}
                     </td>
 
@@ -744,7 +751,7 @@ export default function DetailedInvestigatedDealsSection({
                     <td style={{ padding: "10px 8px", verticalAlign: "top" }}>
                       <div
                         style={{
-                          fontSize: 12,
+                          fontSize: "var(--deals-sub)",
                           color: s3.key_risk ? "var(--med)" : "var(--muted)",
                           background: s3.key_risk ? "var(--warn-soft)" : "transparent",
                           padding: s3.key_risk ? "4px 6px" : 0,
@@ -766,7 +773,7 @@ export default function DetailedInvestigatedDealsSection({
                     <td style={{ padding: "10px 8px", verticalAlign: "top" }}>
                       {s3.hearing_questions && s3.hearing_questions.length > 0 ? (
                         <div>
-                          <div style={{ fontSize: 12, color: "var(--info)", fontWeight: 600 }}>
+                          <div style={{ fontSize: "var(--deals-sub)", color: "var(--info)", fontWeight: 600 }}>
                             {s3.hearing_questions.length}項目の確認事項
                           </div>
                           <button
@@ -778,7 +785,7 @@ export default function DetailedInvestigatedDealsSection({
                             }
                             style={{
                               marginTop: 4,
-                              fontSize: 11,
+                              fontSize: "var(--deals-sub)",
                               background: isQuestionsExpanded ? "var(--accent)" : "var(--info-soft)",
                               color: isQuestionsExpanded ? "#fff" : "var(--info)",
                               border: "none",
@@ -791,7 +798,7 @@ export default function DetailedInvestigatedDealsSection({
                           </button>
                         </div>
                       ) : (
-                        <span style={{ color: "var(--muted)", fontSize: 11 }}>なし</span>
+                        <span style={{ color: "var(--muted)", fontSize: "var(--deals-sub)" }}>なし</span>
                       )}
                     </td>
 
@@ -805,7 +812,7 @@ export default function DetailedInvestigatedDealsSection({
                             onOpsFormFill(d.id, String(d.title || "物件"))
                           }
                           style={{
-                            fontSize: 11,
+                            fontSize: "var(--deals-sub)",
                             padding: "3px 8px",
                             background: formDraftBusyId === d.id ? "var(--accent)" : "var(--accent)",
                             color: "#fff",
@@ -824,7 +831,7 @@ export default function DetailedInvestigatedDealsSection({
                             onOpsFormDraft(d.id, String(d.title || "物件"))
                           }
                           style={{
-                            fontSize: 10,
+                            fontSize: "var(--deals-sub)",
                             padding: "2px 6px",
                             background: "var(--card)",
                             color: "var(--info)",
@@ -840,7 +847,7 @@ export default function DetailedInvestigatedDealsSection({
                           href={getDealHref(d.id)}
                           className="btn"
                           style={{
-                            fontSize: 12,
+                            fontSize: "var(--deals-sub)",
                             padding: "3px 10px",
                             display: "inline-block",
                             whiteSpace: "nowrap",
@@ -861,7 +868,7 @@ export default function DetailedInvestigatedDealsSection({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(340px, 100%), 1fr))",
             gap: 16,
           }}
         >
@@ -901,15 +908,17 @@ export default function DetailedInvestigatedDealsSection({
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "flex-start",
+                      flexWrap: "wrap",
+                      gap: 6,
                       marginBottom: 8,
                     }}
                   >
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
                       <span
                         style={{
                           background: "var(--accent-deep)",
                           color: "#fff",
-                          fontSize: 12,
+                          fontSize: "var(--deals-sub)",
                           fontWeight: 800,
                           padding: "2px 7px",
                           borderRadius: 4,
@@ -921,7 +930,7 @@ export default function DetailedInvestigatedDealsSection({
                         style={{
                           padding: "2px 8px",
                           borderRadius: 4,
-                          fontSize: 11,
+                          fontSize: "var(--deals-sub)",
                           fontWeight: 700,
                           background: vStyle.bg,
                           color: vStyle.color,
@@ -937,7 +946,7 @@ export default function DetailedInvestigatedDealsSection({
                             style={{
                               padding: "2px 8px",
                               borderRadius: 4,
-                              fontSize: 11,
+                              fontSize: "var(--deals-sub)",
                               fontWeight: 700,
                               background: ops.bg,
                               color: ops.color,
@@ -949,7 +958,7 @@ export default function DetailedInvestigatedDealsSection({
                         );
                       })()}
                     </div>
-                    <div style={{ textAlign: "right" }}>
+                    <div style={{ textAlign: "right", marginLeft: "auto" }}>
                       <span style={{ fontWeight: 700, fontSize: 16, color: "var(--ink)" }}>
                         {d.price_man != null ? `${d.price_man}万円` : "—"}
                       </span>
@@ -958,7 +967,7 @@ export default function DetailedInvestigatedDealsSection({
                           style={{
                             padding: "1px 6px",
                             borderRadius: 4,
-                            fontSize: 11,
+                            fontSize: "var(--deals-sub)",
                             fontWeight: 700,
                             background: yieldInfo.badgeBg,
                             color: yieldInfo.badgeColor,
@@ -972,7 +981,7 @@ export default function DetailedInvestigatedDealsSection({
                             style={{
                               padding: "1px 6px",
                               borderRadius: 4,
-                              fontSize: 11,
+                              fontSize: "var(--deals-sub)",
                               fontWeight: 800,
                               background: landInfo.badgeBg,
                               color: landInfo.badgeColor,
@@ -985,7 +994,7 @@ export default function DetailedInvestigatedDealsSection({
                         ) : null}
                       </div>
                       {landInfo.appraisalManStr ? (
-                        <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 1, fontWeight: 600 }}>
+                        <div style={{ fontSize: "var(--deals-sub)", color: "var(--muted)", marginTop: 1, fontWeight: 600 }}>
                           積算: {landInfo.appraisalManStr}
                           {landInfo.tsuboPriceStr ? ` (${landInfo.tsuboPriceStr.split(" ")[0]})` : ""}
                         </div>
@@ -1000,7 +1009,7 @@ export default function DetailedInvestigatedDealsSection({
                   </strong>
 
                   {s3.address ? (
-                    <div style={{ fontSize: 11, color: "var(--muted)", marginBottom: 8 }}>
+                    <div style={{ fontSize: "var(--deals-sub)", color: "var(--muted)", marginBottom: 8 }}>
                       📍 {s3.address}
                     </div>
                   ) : null}
@@ -1016,11 +1025,11 @@ export default function DetailedInvestigatedDealsSection({
                     }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                      <span style={{ fontSize: 11, fontWeight: 700, color: hasReply ? "var(--ok)" : "var(--muted)" }}>
+                      <span style={{ fontSize: "var(--deals-sub)", fontWeight: 700, color: hasReply ? "var(--ok)" : "var(--muted)" }}>
                         {hasReply ? "✅ 仲介会社返信・マイソク受領済" : "📨 問合せ返信待ち（資料未着）"}
                       </span>
                       {yieldInfo.monthlyRentStr ? (
-                        <span style={{ fontSize: 11, color: "var(--ok)", fontWeight: 600 }}>
+                        <span style={{ fontSize: "var(--deals-sub)", color: "var(--ok)", fontWeight: 600 }}>
                           {yieldInfo.monthlyRentStr}
                         </span>
                       ) : null}
@@ -1038,7 +1047,7 @@ export default function DetailedInvestigatedDealsSection({
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 style={{
-                                  fontSize: 11,
+                                  fontSize: "var(--deals-sub)",
                                   padding: "2px 8px",
                                   borderRadius: 4,
                                   textDecoration: "none",
@@ -1061,7 +1070,7 @@ export default function DetailedInvestigatedDealsSection({
                   {s3.verdict_reason ? (
                     <div
                       style={{
-                        fontSize: 12,
+                        fontSize: "var(--deals-sub)",
                         color: "var(--ink)",
                         background: "var(--card-soft)",
                         padding: "6px 8px",
@@ -1078,7 +1087,7 @@ export default function DetailedInvestigatedDealsSection({
                   {landInfo.hasData ? (
                     <div
                       style={{
-                        fontSize: 12,
+                        fontSize: "var(--deals-sub)",
                         marginBottom: 8,
                         background: "var(--card-soft)",
                         padding: "6px 8px",
@@ -1099,13 +1108,13 @@ export default function DetailedInvestigatedDealsSection({
                             href={landInfo.basisUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            style={{ fontSize: 11, color: "var(--accent)", textDecoration: "underline" }}
+                            style={{ fontSize: "var(--deals-sub)", color: "var(--accent)", textDecoration: "underline" }}
                           >
                             路線価図 ↗
                           </a>
                         ) : null}
                       </div>
-                      <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
+                      <div style={{ fontSize: "var(--deals-sub)", color: "var(--muted)", marginTop: 2 }}>
                         {landInfo.tsuboPriceStr ? <span>{landInfo.tsuboPriceStr}</span> : null}
                         {landInfo.landAreaStr ? <span style={{ marginLeft: 6 }}>/ 地積: {landInfo.landAreaStr}</span> : null}
                       </div>
@@ -1113,14 +1122,14 @@ export default function DetailedInvestigatedDealsSection({
                   ) : null}
 
                   {/* 需給・想定家賃 */}
-                  <div style={{ fontSize: 12, marginBottom: 8 }}>
+                  <div style={{ fontSize: "var(--deals-sub)", marginBottom: 8 }}>
                     <span style={{ color: "var(--muted)" }}>想定家賃: </span>
                     <strong style={{ color: "var(--ink)" }}>{s3.expected_rent || "—"}</strong>
                   </div>
 
                   {/* ペルソナ */}
                   {s3.persona?.target_class || s3.s5_persona_line ? (
-                    <div style={{ fontSize: 12, marginBottom: 8, color: "var(--muted)" }}>
+                    <div style={{ fontSize: "var(--deals-sub)", marginBottom: 8, color: "var(--muted)" }}>
                       <span style={{ color: "var(--muted)" }}>ターゲット: </span>
                       <strong>{s3.persona?.target_class || "ファミリー"}</strong>
                       {s3.persona?.age ? ` (${s3.persona.age})` : ""}
@@ -1133,7 +1142,7 @@ export default function DetailedInvestigatedDealsSection({
                   {s3.key_risk ? (
                     <div
                       style={{
-                        fontSize: 12,
+                        fontSize: "var(--deals-sub)",
                         color: "var(--med)",
                         background: "var(--warn-soft)",
                         padding: "6px 8px",
@@ -1151,7 +1160,7 @@ export default function DetailedInvestigatedDealsSection({
                     <div style={{ marginTop: 8, borderTop: "1px dashed var(--line)", paddingTop: 8 }}>
                       <div
                         style={{
-                          fontSize: 11,
+                          fontSize: "var(--deals-sub)",
                           fontWeight: 700,
                           color: "var(--info)",
                           marginBottom: 4,
@@ -1165,7 +1174,7 @@ export default function DetailedInvestigatedDealsSection({
                           type="button"
                           onClick={() => copyText(s3.hearing_questions!.join("\n"), `${d.title}の質問`)}
                           style={{
-                            fontSize: 10,
+                            fontSize: "var(--deals-sub)",
                             padding: "1px 6px",
                             background: "var(--plum-soft)",
                             color: "var(--plum)",
@@ -1177,7 +1186,7 @@ export default function DetailedInvestigatedDealsSection({
                           コピー
                         </button>
                       </div>
-                      <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11, color: "var(--muted)" }}>
+                      <ul style={{ margin: 0, paddingLeft: 16, fontSize: "var(--deals-sub)", color: "var(--muted)" }}>
                         {s3.hearing_questions.slice(0, 3).map((q, qIdx) => (
                           <li key={qIdx} style={{ marginBottom: 2 }}>
                             {q}
@@ -1198,18 +1207,20 @@ export default function DetailedInvestigatedDealsSection({
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 8,
                     marginTop: 12,
                     paddingTop: 8,
                     borderTop: "1px solid var(--line)",
                   }}
                 >
-                  <div style={{ display: "flex", gap: 8 }}>
+                  <div style={{ display: "flex", gap: 8, whiteSpace: "nowrap" }}>
                     {s3.portal_url ? (
                       <a
                         href={s3.portal_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        style={{ fontSize: 11, color: "var(--accent)", textDecoration: "underline" }}
+                        style={{ fontSize: "var(--deals-sub)", color: "var(--accent)", textDecoration: "underline" }}
                       >
                         ポータル ↗
                       </a>
@@ -1218,7 +1229,7 @@ export default function DetailedInvestigatedDealsSection({
                       <a
                         href={obsidianUri}
                         style={{
-                          fontSize: 11,
+                          fontSize: "var(--deals-sub)",
                           color: "var(--plum)",
                           background: "var(--plum-soft)",
                           padding: "1px 6px",
@@ -1239,7 +1250,7 @@ export default function DetailedInvestigatedDealsSection({
                         onOpsFormFill(d.id, String(d.title || "物件"))
                       }
                       style={{
-                        fontSize: 11,
+                        fontSize: "var(--deals-sub)",
                         padding: "3px 10px",
                         background: formDraftBusyId === d.id ? "var(--accent)" : "var(--accent)",
                         color: "#fff",
@@ -1257,7 +1268,7 @@ export default function DetailedInvestigatedDealsSection({
                         onOpsFormDraft(d.id, String(d.title || "物件"))
                       }
                       style={{
-                        fontSize: 10,
+                        fontSize: "var(--deals-sub)",
                         padding: "2px 8px",
                         background: "var(--card)",
                         color: "var(--info)",
@@ -1268,7 +1279,7 @@ export default function DetailedInvestigatedDealsSection({
                     >
                       下書き再生成
                     </button>
-                    <Link href={getDealHref(d.id)} className="btn" style={{ fontSize: 12, padding: "3px 12px" }}>
+                    <Link href={getDealHref(d.id)} className="btn" style={{ fontSize: "var(--deals-sub)", padding: "3px 12px" }}>
                       詳細開く
                     </Link>
                   </div>
@@ -1320,7 +1331,7 @@ export default function DetailedInvestigatedDealsSection({
                       type="button"
                       onClick={() => copyText(questions.join("\n"), `${currentDeal.title}の質問`)}
                       style={{
-                        fontSize: 11,
+                        fontSize: "var(--deals-sub)",
                         background: "var(--ok-soft)",
                         color: "var(--ok)",
                         border: "1px solid var(--ok-line)",
@@ -1336,7 +1347,7 @@ export default function DetailedInvestigatedDealsSection({
                       type="button"
                       onClick={() => setExpandedQuestionsDealId(null)}
                       style={{
-                        fontSize: 11,
+                        fontSize: "var(--deals-sub)",
                         background: "var(--card-soft)",
                         color: "var(--muted)",
                         border: "1px solid var(--line)",
@@ -1349,7 +1360,7 @@ export default function DetailedInvestigatedDealsSection({
                     </button>
                   </div>
                 </div>
-                <ol style={{ margin: 0, paddingLeft: 20, fontSize: 12, color: "var(--ink)", lineHeight: 1.6 }}>
+                <ol style={{ margin: 0, paddingLeft: 20, fontSize: "var(--deals-sub)", color: "var(--ink)", lineHeight: 1.6 }}>
                   {questions.map((q, idx) => (
                     <li key={idx} style={{ marginBottom: 4 }}>
                       {q}
