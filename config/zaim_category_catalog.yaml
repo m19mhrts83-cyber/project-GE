@@ -98,6 +98,10 @@ categories:
     label: "21F. AIリスキリング"
     group: "β 生活"
     genres: []
+  - value: "β.21F.AIコンサル"
+    label: "21F. AIコンサル"
+    group: "β 生活"
+    genres: []
 
   # --- 投資・法人 ---
   - value: "B.C.投資"

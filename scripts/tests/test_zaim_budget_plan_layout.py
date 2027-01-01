@@ -107,5 +107,41 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(sum(r["amount_yen"] for r in records), 120 + 78)
 
 
+class AiConsultRowTest(unittest.TestCase):
+    def test_row_is_taken_with_actual_column_added_at_ah(self):
+        """AH に実績の列を足して月別が1つ右へずれた並びで、実物の対応表を通す。"""
+        head = headers(range(2017, 2027))
+        head = head[:head.index("統制")]
+        head += [""] * (33 - len(head))  # AH = 34列目
+        head += ["実績金額C26（作り物）", "統制", "区分", "", *(f"@M{m}" for m in range(1, 13)), "年間合計"]
+        layout = pl.detect_layout(head)
+        self.assertEqual(nb.num_to_col(layout.month_cols[0] + 1), "AL")
+
+        plans = {"21. AIリスキリング": 100, "AIコンサル(支出)": 200, "A. 会社費用": 300}
+        grid = {}
+        for label, base in plans.items():
+            cells = ["999999"] * len(head)  # 拾ってはいけない列
+            cells[layout.annual_cols[2026]] = str(base * 12 + 66)
+            for m, col in enumerate(layout.month_cols):
+                cells[col] = str(base + m)
+            grid[label] = cells
+        index = {nb.num_to_col(i + 1): i for i in range(len(head))}
+
+        def raw(_path, _sheet, _table, cols):
+            return [(n, label, [cells[index[c]] for c in cols]) for n, (label, cells) in enumerate(grid.items(), 2)]
+
+        exact, skip = nb.load_mapping(nb.DEFAULT_MAP_PATH)
+        with mock.patch.object(nb, "extract_headers", return_value=head), \
+                mock.patch.object(nb, "extract_raw_table", side_effect=raw):
+            out = nb.extract_plan(Path("unused.numbers"), "s", "t", [2026], exact, skip)
+
+        got = {}
+        for r in out.records:
+            got.setdefault((r["numbers_category"], r["category_key"]), []).append(r["amount_yen"])
+        want = {"21. AIリスキリング": "21F.AIリスキリング", "AIコンサル(支出)": "21F.AIコンサル", "A. 会社費用": "A.C.会社費用"}
+        self.assertEqual(got, {(label, want[label]): list(range(base, base + 12)) for label, base in plans.items()})
+        self.assertEqual(out.mismatched, [])
+
+
 if __name__ == "__main__":
     unittest.main()

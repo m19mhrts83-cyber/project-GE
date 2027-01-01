@@ -48,6 +48,8 @@ mappings:
     zaim: "20.2S.ご褒美"
   - numbers: "21. AIリスキリング"
     zaim: "21F.AIリスキリング"
+  - numbers: "AIコンサル(支出)"
+    zaim: "21F.AIコンサル"
   - numbers: "A. 会社費用"
     zaim: "A.C.会社費用"
   - numbers: "B. インデックス投資"
