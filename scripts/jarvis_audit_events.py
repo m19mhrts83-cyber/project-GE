@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """監査の道具 段1（ミッション011・アイテム855）: イベントの JSONL をルールで判定する。
 
-段1は架空の JSONL だけを読む。本番の記録・Orca・Slack・DB は読まない。送信・通知・遮断はしない。
+このファイルは JSONL を判定するだけ。Orca・Slack の読み取りは jarvis_audit_collect.py（段2）。本番 DB は読まない。送信・通知・遮断はしない。
 持つのは ID とハッシュだけ。決めていない欄（本文・宛先・件名などの原文）がある行は読み込みで止める。
 
   python3 scripts/jarvis_audit_events.py FILE.jsonl [--json]
@@ -43,10 +43,10 @@ FIELDS = {
     "permission": {"permission_id", "route", "valid_from", "valid_to", "recipients", "event_key"},
     "event": {"event_key", "id", "source", "action", "occurred_at", "fetched_at", "source_hash", "case_key",
               "route", "send_id", "version", "hashes", "result", "actor_role", "actor_confirmed",
-              "on_behalf_of", "permission_id", "slot_id", "parent_key"},
+              "on_behalf_of", "permission_id", "slot_id", "parent_key", "link_basis"},
     "previous": {"event_key", "source_hash"},
 }
-ID_RE = re.compile(r"^item-\d+/[A-Za-z0-9_-]+$")
+ID_RE = re.compile(r"^item-\d+/[A-Za-z0-9_.:-]+$")  # 実行ID（dispatch・automation run・thread_ts）
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_.:@/+-]{1,200}$")  # ID・時刻・区分の値。空白や日本語の文は入らない
 HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 
