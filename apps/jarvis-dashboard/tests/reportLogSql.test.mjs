@@ -17,7 +17,7 @@ const as = async (role, uid, sql) => {
 const REQ = '1798700000.000001';
 const insert = (kind = 'estimate', run = 'ctx_a', extra = '15', req = REQ, item = 1) =>
   `insert into public.report_log (kind, item, run_kind, run_id, request_ts, work_type, agent, est_minutes_low) values ('${kind}', ${item}, 'dispatch', '${run}', ${req === null ? 'null' : `'${req}'`}, '調査', '工兵', ${extra})`;
-const write = (...a) => as('report_log_writer', BOT, insert(...a));
+const write = (...a) => as('authenticated', BOT, insert(...a));
 const denied = /permission denied/;
 
 before(async () => {
@@ -34,12 +34,13 @@ before(async () => {
   await db.exec(file('review/report_log.sql'));
 });
 
-test('書き手のロールは挿入だけ。読めず、直せず、消せない', async () => {
+test('ボット用ログインは挿入だけ。読み返せず、直せず、消せない', async () => {
   await write();
-  for (const sql of ['select * from public.report_log', 'update public.report_log set model = \'x\'', 'delete from public.report_log', 'truncate public.report_log']) {
-    await assert.rejects(as('report_log_writer', BOT, sql), denied, sql);
+  assert.equal((await as('authenticated', BOT, 'select * from public.report_log')).length, 0);
+  await assert.rejects(as('authenticated', BOT, `${insert('result')} returning *`), /row-level security/);
+  for (const sql of ['update public.report_log set model = \'x\'', 'delete from public.report_log', 'truncate public.report_log']) {
+    await assert.rejects(as('authenticated', BOT, sql), denied, sql);
   }
-  await assert.rejects(as('report_log_writer', BOT, `${insert('result')} returning *`), denied);
 });
 
 test('定時の管理鍵（service_role・RLS を越える）は読めず書けない', async () => {
@@ -50,14 +51,14 @@ test('定時の管理鍵（service_role・RLS を越える）は読めず書け�
   }
 });
 
-test('読めるのは本人の役だけ。ボット用ログイン・名簿に無い人は0件で書けず、匿名は読めない', async () => {
+test('読めるのは本人の役だけで、書けるのはボット用ログインだけ。名簿に無い人と匿名は読めず書けない', async () => {
   const [r] = await as('authenticated', OWNER, 'select recorded_by from public.report_log');
   assert.equal(r.recorded_by, BOT);
-  for (const uid of [BOT, STRANGER]) {
-    assert.equal((await as('authenticated', uid, 'select * from public.report_log')).length, 0);
-    await assert.rejects(as('authenticated', uid, insert('result')), denied);
-  }
+  await assert.rejects(as('authenticated', OWNER, insert('result')), /row-level security/);
+  assert.equal((await as('authenticated', STRANGER, 'select * from public.report_log')).length, 0);
+  await assert.rejects(as('authenticated', STRANGER, insert('result')), /row-level security/);
   await assert.rejects(as('anon', '', 'select * from public.report_log'), denied);
+  await assert.rejects(as('anon', '', insert('result')), denied);
 });
 
 test('同じ依頼を別の実行IDでやり直しても当初は変わらない。更新は行を足す', async () => {
@@ -83,8 +84,18 @@ test('依頼の値が無い・形が違う行と、見込みの値が無い行�
 });
 
 test('手元の記録にある実行の種類 self と原因 no_estimate の行が入る', async () => {
-  await as('report_log_writer', BOT, `insert into public.report_log (kind, item, run_kind, run_id, request_ts, work_type, agent, cause)
+  await as('authenticated', BOT, `insert into public.report_log (kind, item, run_kind, run_id, request_ts, work_type, agent, cause)
     values ('result', 3, 'self', 'self-v4', '${REQ}', '資料の直し', '大佐', 'no_estimate')`);
   const rows = await as('authenticated', OWNER, 'select run_kind, cause from public.report_log where item = 3');
   assert.deepEqual(rows, [{ run_kind: 'self', cause: 'no_estimate' }]);
+});
+
+test('実績・止め・失敗の行がある依頼には当初を書けない。見込みの更新は書ける', async () => {
+  for (const [i, kind] of ['result', 'stopped', 'failed'].entries()) {
+    const req = `1798700100.00000${i}`;
+    await write(kind, 'ctx_late', 'null', req);
+    await assert.rejects(write('estimate', 'ctx_late', '15', req), /report_log_estimate_after_outcome/, kind);
+    await write('estimate_update', 'ctx_late', '15', req);
+    await write('estimate', 'ctx_other', '15', `1798700200.00000${i}`);
+  }
 });
