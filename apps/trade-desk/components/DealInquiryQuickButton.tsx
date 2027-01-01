@@ -156,7 +156,7 @@ export default function DealInquiryQuickButton({
         disabled={busy}
         onClick={() => setOpen(true)}
         style={{
-          fontSize: 12,
+          fontSize: "var(--deals-sub, 12px)",
           padding: compact ? "4px 8px" : undefined,
           background: isHandoff ? "var(--info-soft)" : "var(--warn-soft)",
           borderColor: isHandoff ? "var(--info-line)" : "var(--warn-line)",
@@ -240,7 +240,7 @@ export default function DealInquiryQuickButton({
               className="meta"
               style={{
                 whiteSpace: "pre-wrap",
-                fontSize: 11,
+                fontSize: "var(--deals-sub, 11px)",
                 maxHeight: 200,
                 overflow: "auto",
                 marginTop: 8,

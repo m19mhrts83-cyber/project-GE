@@ -2495,3 +2495,20 @@ main:has(.hs-page) { max-width: 1400px; }
 .mv-red { color: var(--high); font-weight: 700; }
 .mv-wait { display: inline-block; padding: 1px 8px; border-radius: 4px; background: var(--warn-soft); color: var(--med); font-weight: 700; }
 .mv-line { margin: 4px 0 0; font-size: 0.85rem; }
+
+/* 千三つの候補一覧（/realestate/deals）だけ: 文字は13px以上。補足は --deals-sub にそろえ、本文は14px */
+.deals-read { --deals-sub: 13px; }
+.deals-read .meta,
+.deals-read .lvl,
+.deals-read .page-kicker,
+.deals-read th { font-size: var(--deals-sub); }
+.deals-read table,
+.deals-read .btn,
+.deals-read .deals-list-search input { font-size: 14px; }
+.deals-read button,
+.deals-read a.btn,
+.deals-read .lvl { white-space: nowrap; }
+.deals-read .card header > .lvl { flex: none; }
+.deals-read .deals-col-open .btn { padding-inline: 10px; }
+/* 判断メモは body 直下に出るので、この画面を開いている間だけ効かせる */
+body:has(.deals-read) :is(.dn-kicker, .dn-hint, .dn-caution, .dn-label, .dn-label span, .dn-last-body, .dn-last-label::after, .dn-chip, .dn-chip-count, .dn-scope-q, .dn-foot) { font-size: 13px; }

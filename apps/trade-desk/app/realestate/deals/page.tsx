@@ -73,7 +73,7 @@ function inquiryChipStyle(status: string): Record<string, string | number> {
     display: "inline-block",
     padding: "2px 8px",
     borderRadius: 4,
-    fontSize: 12,
+    fontSize: "var(--deals-sub)",
     fontWeight: 600,
     border: "1px solid var(--border)",
   };
@@ -467,6 +467,7 @@ export default async function RealEstateDealsPage({
   return (
     <Shell active="/realestate" email={user?.email ?? null}>
       <RealEstateLaneNav active="b-funnel" />
+      <div className="deals-read">
       <p className="page-kicker">③-B · 実行</p>
       <h1>千三つファネル</h1>
       <p className="sub">
@@ -531,10 +532,11 @@ export default async function RealEstateDealsPage({
                 style={{
                   background: "var(--accent)",
                   color: "#fff",
-                  fontSize: 11,
+                  fontSize: "var(--deals-sub)",
                   fontWeight: 700,
                   padding: "2px 8px",
                   borderRadius: 4,
+                  whiteSpace: "nowrap",
                 }}
               >
                 CLOUD TIER3
@@ -565,13 +567,16 @@ export default async function RealEstateDealsPage({
                 textDecoration: "none",
               }}
             >
-              <span>⚡️ 送信待ち一覧（Tier2）を確認・一括送信</span>
+              <span>
+                <span style={{ display: "inline-block" }}>⚡️ 送信待ち一覧（Tier2）を</span>
+                <span style={{ display: "inline-block" }}>確認・一括送信</span>
+              </span>
               <span
                 style={{
                   background: "var(--accent)",
                   padding: "1px 7px",
                   borderRadius: 10,
-                  fontSize: 12,
+                  fontSize: "var(--deals-sub)",
                 }}
               >
                 {tier2Count}件
@@ -591,7 +596,7 @@ export default async function RealEstateDealsPage({
           }}
         >
           <div style={{ background: "var(--card)", padding: "10px 14px", borderRadius: 6, border: "1px solid var(--info-line)" }}>
-            <div className="meta" style={{ fontSize: 12 }}>本日送信実績</div>
+            <div className="meta" style={{ fontSize: "var(--deals-sub)" }}>本日送信実績</div>
             <div style={{ fontSize: 20, fontWeight: 700, color: "var(--info)" }}>
               {tier2Summary.sent_today}{" "}
               <span style={{ fontSize: 13, fontWeight: 400, color: "var(--muted)" }}>
@@ -601,7 +606,7 @@ export default async function RealEstateDealsPage({
           </div>
 
           <div style={{ background: "var(--card)", padding: "10px 14px", borderRadius: 6, border: "1px solid var(--info-line)" }}>
-            <div className="meta" style={{ fontSize: 12 }}>本日送信待ち（Tier2）</div>
+            <div className="meta" style={{ fontSize: "var(--deals-sub)" }}>本日送信待ち（Tier2）</div>
             <div style={{ fontSize: 20, fontWeight: 700, color: tier2Count > 0 ? "var(--med)" : "var(--info)" }}>
               {tier2Count}{" "}
               <span style={{ fontSize: 13, fontWeight: 400, color: "var(--muted)" }}>件</span>
@@ -609,8 +614,8 @@ export default async function RealEstateDealsPage({
           </div>
 
           <div style={{ background: "var(--card)", padding: "10px 14px", borderRadius: 6, border: "1px solid var(--info-line)" }}>
-            <div className="meta" style={{ fontSize: 12 }}>安全ガード装備</div>
-            <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ok)", marginTop: 4 }}>
+            <div className="meta" style={{ fontSize: "var(--deals-sub)" }}>安全ガード装備</div>
+            <div style={{ fontSize: "var(--deals-sub)", fontWeight: 600, color: "var(--ok)", marginTop: 4 }}>
               ✅ 1社1通最高スコア選定<br />
               ✅ 即死KW除外（再建築不可等）<br />
               ✅ スパム防止ジッター (60-120秒)
@@ -618,8 +623,8 @@ export default async function RealEstateDealsPage({
           </div>
 
           <div style={{ background: "var(--card)", padding: "10px 14px", borderRadius: 6, border: "1px solid var(--info-line)" }}>
-            <div className="meta" style={{ fontSize: 12 }}>自動化設定</div>
-            <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink)", marginTop: 4 }}>
+            <div className="meta" style={{ fontSize: "var(--deals-sub)" }}>自動化設定</div>
+            <div style={{ fontSize: "var(--deals-sub)", fontWeight: 600, color: "var(--ink)", marginTop: 4 }}>
               稼働状態: <span style={{ color: "var(--ok)" }}>完全クラウド自走 (有効)</span><br />
               実行定刻: 毎朝 07:30 JST<br />
               レポート: 専用LINE ＆ Jarvis Box
@@ -692,7 +697,7 @@ export default async function RealEstateDealsPage({
                           const dates = getAcquisition(d).dates || {};
                           const last = Object.values(dates).filter(Boolean).sort().pop();
                           return (
-                            <div className="meta" style={{ fontSize: 11 }}>
+                            <div className="meta" style={{ fontSize: "var(--deals-sub)" }}>
                               {nx.stageLabel}
                               {last ? ` · ${last}` : ""}
                               <br />▶ {nx.label}
@@ -715,7 +720,7 @@ export default async function RealEstateDealsPage({
                           ) : null}
                         </div>
                         {hits ? (
-                          <div className="meta" style={{ fontSize: 11 }}>
+                          <div className="meta" style={{ fontSize: "var(--deals-sub)" }}>
                             {hits}
                           </div>
                         ) : null}
@@ -772,7 +777,7 @@ export default async function RealEstateDealsPage({
               <span className="lvl">In progress</span>
               <strong>進行中・詳細問合せ中（{inProgressDeals.length}）</strong>
             </div>
-            <a href="#deals-list" className="meta" style={{ fontSize: 12 }}>
+            <a href="#deals-list" className="meta" style={{ fontSize: "var(--deals-sub)" }}>
               候補一覧へ ↓
             </a>
           </header>
@@ -935,7 +940,7 @@ export default async function RealEstateDealsPage({
                           ) : null}
                         </div>
                         {hits ? (
-                          <div className="meta" style={{ fontSize: 11 }}>
+                          <div className="meta" style={{ fontSize: "var(--deals-sub)" }}>
                             {hits}
                           </div>
                         ) : null}
@@ -1076,7 +1081,7 @@ export default async function RealEstateDealsPage({
                   background: "var(--card-soft)",
                 }}
               >
-                <div className="meta" style={{ fontSize: 11 }}>
+                <div className="meta" style={{ fontSize: "var(--deals-sub)" }}>
                   {c.label}
                 </div>
                 <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.2 }}>
@@ -1088,7 +1093,7 @@ export default async function RealEstateDealsPage({
                     c.value
                   )}
                 </div>
-                <div className="meta" style={{ fontSize: 10, marginTop: 2 }}>
+                <div className="meta" style={{ fontSize: "var(--deals-sub)", marginTop: 2 }}>
                   {c.hint}
                 </div>
               </div>
@@ -1213,6 +1218,8 @@ export default async function RealEstateDealsPage({
         rows={listRows}
         dedupeHiddenCount={dedupeHiddenCount}
       />
+
+      </div>
 
       <Suspense fallback={null}>
         <DealsDrawerHost dealId={highlightDeal || null} hoshitori={hoshitoriRow} />
