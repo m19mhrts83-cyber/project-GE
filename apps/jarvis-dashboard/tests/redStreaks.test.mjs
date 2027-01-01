@@ -113,3 +113,37 @@ test("viewSignal: 最後の赤より後の日に隊長が「解消」と書い�
   // 「解消」以外の段階は閉じない
   assert.equal(viewSignal(row, { ...resolved, stage: "owner" }, "2026-12-23", 6).is_open, true);
 });
+
+test("viewSignal: #consult のボスへの相談は既定が松野さんの判断待ち・人が書いた段階と解消は効く（アイテム589）", () => {
+  const consult = {
+    ...base,
+    id: "c1",
+    signal_key: "リソース経営部長｜ボスへの相談",
+    agent_no: null,
+    role_name: null,
+    room: null,
+    captain: "Grok・ホーク",
+    first_red_on: "2027-01-01",
+    last_red_on: "2027-01-01",
+    run_days: 1,
+    red_days: 1,
+    red_posts: 1,
+    over_line: false,
+    latest_line: "種別: 要ボス判断",
+  };
+  const v = viewSignal(consult, undefined, "2027-01-02", 6);
+  assert.equal(v.stage, "owner");
+  assert.equal(v.stageByHand, false);
+  assert.equal(v.days, 2);
+  assert.equal(v.nextLook, "2027-01-06");
+  // 見出しに「相談」が入っていても、分けた信号（｜ボスへの相談）でなければ既定はラス隊長のまま
+  assert.equal(viewSignal({ ...consult, signal_key: "リソース経営部長" }, undefined, "2027-01-02", 6).stage, "rasu");
+  // 人が書いた段階はそのまま効く
+  const hand = { signal_id: "c1", stage: "rasu", next_look_on: "2027-01-03", updated_by: "大佐", note: null, updated_at: "2027-01-02T00:00:00Z" };
+  assert.equal(viewSignal(consult, hand, "2027-01-02", 6).stage, "rasu");
+  // 最後の赤より後の日に「解消」と書けば閉じる
+  const done = { ...hand, stage: "resolved", updated_at: "2027-01-02T00:00:00Z" };
+  assert.equal(viewSignal(consult, done, "2027-01-02", 6).stage, "resolved");
+  // 閉じた続きは解消
+  assert.equal(viewSignal({ ...consult, is_open: false, closed_on: "2027-01-09", closed_why: "quiet" }, undefined, "2027-01-10", 6).stage, "resolved");
+});

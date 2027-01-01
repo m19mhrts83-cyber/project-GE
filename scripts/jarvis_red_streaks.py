@@ -292,7 +292,7 @@ AUTO_LABELS = ("要対応", "遅れ気味", "回っています")  # jarvis_slac
 # #consult の分は「｜ボスへの相談」を付けた別の信号にし、🟢 の報告では閉じない（8日赤が来ないか、人の「解消」で閉じる）。
 GROK_HEAD = re.compile(r"^\s*【Grok定型報告】")
 GROK_TO_CONSULT = re.compile(r"^\s*[・•]\s*ch\s*[:：]\s*#consult\b", re.M)
-CONSULT_SUFFIX = "｜ボスへの相談"
+CONSULT_SUFFIX = "｜ボスへの相談"  # 画面 lib/redStreaks.ts の CONSULT_SUFFIX と同じ（既定の段階を「松野さんの判断待ち」にする）
 GROK_KIND = re.compile(r"^種別\s*[:：]")
 
 

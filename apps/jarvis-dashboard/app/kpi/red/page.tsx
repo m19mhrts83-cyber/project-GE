@@ -79,7 +79,7 @@ function Row({ v }: { v: RedView }) {
       </td>
       <td role="cell" className="kr-stage">
         {STAGE_MARK[v.stage]} {STAGE_LABEL[v.stage]}
-        {!v.stageByHand && v.stage === "rasu" ? <span className="meta">（既定）</span> : null}
+        {!v.stageByHand && v.is_open ? <span className="meta">（既定）</span> : null}
       </td>
       <td role="cell" className={v.nextLook ? "kr-next" : "kr-next is-empty"}>
         <Label>次に見る日</Label>

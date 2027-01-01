@@ -17,6 +17,17 @@ export const STAGE_MARK: Record<Stage, string> = { rasu: "🔴", owner: "🙏", 
 /** 2026-12-19 4者協議: ラス隊長が手を打ってから3日＝赤が出てから6日目で松野さんへ上げる */
 export const DEFAULT_LINE_DAYS = 6;
 
+/**
+ * Grok 定型報告の #consult の相談（scripts/jarvis_red_streaks.py の CONSULT_SUFFIX）。
+ * 要ボス判断・判断依頼はボス本人にしか閉じられないので、既定の段階を「松野さんの判断待ち」にする。
+ * 「ラス隊長が対応中」のままだと、KPI ボードの松野さんの番に出ず、余り枠の直しの候補に回っていた（2027-01-02 アイテム589）。
+ */
+export const CONSULT_SUFFIX = "｜ボスへの相談";
+
+export function defaultStage(signalKey: string): Stage {
+  return signalKey.endsWith(CONSULT_SUFFIX) ? "owner" : "rasu";
+}
+
 export type RedSignalRow = {
   id: string;
   signal_key: string;
@@ -54,7 +65,7 @@ export type RedView = RedSignalRow & {
   /** 信号名（番号だけにしない: 「516 業者開拓フォロー｜S2地場紹介（業者開拓フォロー係）」） */
   title: string;
   stage: Stage;
-  /** 人が書いた段階か（false は既定の「ラス隊長が対応中」か、自動の「解消」） */
+  /** 人が書いた段階か（false は既定の段階（defaultStage）か、自動の「解消」） */
   stageByHand: boolean;
   nextLook: string | null;
   /** 次に見る日を人が書いたか（false は「線を越える日」を出している） */
@@ -101,7 +112,7 @@ export function signalTitle(r: Pick<RedSignalRow, "signal_key" | "role_name" | "
  * - 続きが閉じた（🟢が来た・赤が来なくなった）→ 解消
  * - 人が書いた段階は、今の続きが始まった後に書かれた物だけ効かせる（前の続きの「解消」を新しい赤に持ち越さない）
  * - 人が書いた「解消」が最後の赤より後の日なら、続きを閉じる（今赤・線越え・余り枠の候補から外れる）
- * - それ以外は既定の「ラス隊長が対応中」
+ * - それ以外は既定の「ラス隊長が対応中」（#consult のボスへの相談だけ既定が「松野さんの判断待ち」）
  */
 export function viewSignal(r: RedSignalRow, st: StageRow | undefined, today: string, lineDays: number): RedView {
   const first = r.first_red_on || today;
@@ -112,7 +123,7 @@ export function viewSignal(r: RedSignalRow, st: StageRow | undefined, today: str
   const handDay = handValid && st?.updated_at ? jstToday(Date.parse(st.updated_at)) : null;
   const handClosed = r.is_open && st?.stage === "resolved" && !!handDay && !!r.last_red_on && handDay > r.last_red_on;
   if (handClosed) r = { ...r, is_open: false, closed_on: handDay, closed_why: "hand", over_line: false };
-  let stage: Stage = "rasu";
+  let stage: Stage = defaultStage(r.signal_key);
   let stageByHand = handClosed;
   if (!r.is_open) stage = "resolved";
   else if (handValid && st?.stage) {
