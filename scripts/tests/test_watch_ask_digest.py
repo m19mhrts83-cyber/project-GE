@@ -175,6 +175,31 @@ class SendTest(Base):
         self.assertEqual(dg.precheck(self.ledger, self.queue, DAY, out.append), 0)
         self.assertEqual(dg.precheck(self.ledger, self.queue, NIGHT, out.append), 1)
 
+    def test_precheck_waits_when_letters_exhausted_and_wakes_after_reply(self):
+        """返事で文字が空いた次の回に exit 0 になる（アイテム882・架空の待ち行列）。"""
+        out = []
+        for i in range(26):  # A〜Z を使い切る（5 問ずつ 6 通）
+            self.add(str(1000 + i))
+        for _ in range(6):
+            self.send()
+        self.assertEqual(len(dg.open_digested(self.ledger)), 26)
+        self.add("2000")  # 27 件目が待ち行列に残る
+        self.assertEqual(dg.precheck(self.ledger, self.queue, DAY, out.append), 1)  # 文字が無い→起こさない
+        self.assertTrue(any("空きが無い" in o for o in out))
+        dg.reply("A1", self.ledger, FakePicks(), Runner(), out=lambda s: None)  # 1 問答える→A が空く
+        self.assertEqual(dg.precheck(self.ledger, self.queue, DAY, out.append), 0)
+        self.assertEqual(dg.precheck(self.ledger, self.queue, NIGHT, out.append), 1)
+
+    def test_precheck_ignores_superseded_and_does_not_write(self):
+        self.add("5", "古い")
+        self.add("5", "新しい")  # 同じアイテムは新しい方だけ数える
+        before = self.queue.path.read_text(encoding="utf-8") if hasattr(self.queue, "path") else None
+        out = []
+        self.assertEqual(dg.precheck(self.ledger, self.queue, DAY, out.append), 0)
+        self.assertIn("まとめ待ち 1 件", out[0])
+        if before is not None:
+            self.assertEqual(self.queue.path.read_text(encoding="utf-8"), before)
+
 
 class ParseTest(unittest.TestCase):
     ASKS = {"A": {"options": ["見つかった", "まだ"]}, "B": {"options": ["送る", "待つ", "保留"]}}
