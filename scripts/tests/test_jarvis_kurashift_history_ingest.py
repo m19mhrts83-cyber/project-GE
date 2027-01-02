@@ -315,11 +315,44 @@ class FilesTest(unittest.TestCase):
             annual_only_years=[2025], missing_years=[2027])
         client, saved = self.capture_client()
         version = {"id": "v1", "source_path": "x.numbers"}
-        reader = SimpleNamespace(extract_plan=lambda *_a: plan)
+        reader = SimpleNamespace(extract_plan=lambda *_a: plan, list_sheets=lambda _p: [])
         out = hi.extract_structured_budget(client, version, [2025, 2026, 2027], reader)
         self.assertEqual((out["monthly_year"], out["annual_only_years"], out["years_without_plan"], out["errors"]),
                          (2026, [2025], [2027], []))
         self.assertEqual(saved["kurashift_lifeplan_budget_rows"][0]["plan_year"], 2026)
+
+    def test_structured_budget_keeps_expense_rows_when_income_is_rejected(self):
+        """series の制約が古い DB では収入が入らない。支出の行は残し、理由を返す"""
+        plan = hi.extract_plan.__globals__["PlanExtract"](
+            monthly_year=2027,
+            records=[{"year": 2027, "month": 1, "numbers_category": "x", "category_key": "y", "amount_yen": 3}])
+        cash = [{"year": 2027, "month": 1, "numbers_category": n, "category_key": n, "amount_yen": 1, "series": s}
+                for n, s in (("不動産", "plan"), ("収入", "plan_income"))]
+        written = []
+
+        class Table:
+            def delete(self):
+                return self
+
+            def eq(self, *_a):
+                return self
+
+            def insert(self, rows):
+                if any(r["series"] == "plan_income" for r in rows):
+                    raise RuntimeError("series_check")
+                written.extend(rows)
+                return self
+
+            def execute(self):
+                return SimpleNamespace(data=[])
+
+        client = SimpleNamespace(table=lambda _n: Table())
+        reader = SimpleNamespace(extract_plan=lambda *_a: plan)
+        with patch.object(hi, "extract_cashflow", return_value=cash):
+            out = hi.extract_structured_budget(client, {"id": "v1", "source_path": "x.numbers"}, [2027], reader)
+        self.assertEqual([r["numbers_category"] for r in written], ["x", "不動産"])
+        self.assertEqual(out["budget_rows"], 2)
+        self.assertIn("plan_income", out["errors"][0])
 
     def test_structured_budget_keeps_old_rows_when_unreadable(self):
         with patch.object(hi, "extract_plan", side_effect=ValueError("列が無い")), self.assertRaises(ValueError):

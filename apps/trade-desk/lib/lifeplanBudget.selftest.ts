@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { aggregateAbgFromCategoryYear, classifyAbg, guessAbg } from "./abgClassify";
 import { AI_CONSULT_INCOME_LABEL, isAiConsultIncome } from "./aiConsultIncome";
-import { composeBudgetLines, yearTotals, type ActualYearCat, type BudgetRow } from "./budgetCompose";
+import { composeBudgetLines, planYearSummary, yearTotals, type ActualYearCat, type BudgetRow } from "./budgetCompose";
 import { fetchAllPages, PAGE_SIZE } from "./fetchAllPages";
 import { financeAsOf, periodLabel } from "./financeAsOf";
 import { composeLifeplanBoard } from "./lifeplanBoard";
@@ -139,6 +139,48 @@ for (const [ai, insurance] of [["19.5 事業収入(AIコンサル)", "19.6_保�
   );
   assert.equal(lines.find((l) => l.category === "21F.AIコンサル")!.section, "household");
   assert.equal(yearTotals(lines, [2026])[0].actual, 41);
+}
+
+// 10. 不動産と収入の計画を足しても、ホームの家計の計画と、支出の合計は膨らまない
+{
+  const row = (numbers_category: string, category_key: string | null, amount_yen: number): BudgetRow => ({ plan_year: 2027, month: 1, numbers_category, category_key, amount_yen });
+  const household = [row("2 食費", "2C.食費", 100), row("10 学費", "10.2F.こども学費", 10)];
+  const added = [
+    row("19 マンションローン・管理費(個人事業分)", "19F.賃貸経営(個人事業)", 7000),
+    row("19 マンションローン・管理費(法人分)", "19F.賃貸経営(法人)", 3000),
+    row("収入 個人(経常)", "0.収入(個人・経常)", 20000),
+    row("収入 個人(臨時)", "0.収入(個人・臨時)", 5000),
+    row("収入 法人(家賃)", "0.収入(法人・家賃)", 6000),
+  ];
+  const txn = (category: string, expense_jpy: number) => ({ category, txn_date: "2027-01-10", expense_jpy });
+  const txns = [txn("β.2C.食費", 40), txn("19F.賃貸経営(法人)", 999), txn("0.収入(個人・経常)", 888)];
+  const board = composeLifeplanBoard([...household, ...added], txns, 2027, 1);
+  assert.deepEqual([board.planAnnual, board.planYtd, board.actualYtd, board.gapYtd], [110, 110, 40, -70]);
+  assert.deepEqual(board, composeLifeplanBoard(household, txns, 2027, 1));
+  // 費目キーの無い行も、名前が不動産なら足さない
+  assert.equal(composeLifeplanBoard([row("19 マンションローン・管理費", null, 9), row("その他の支出", null, 4)], [], 2027, 1).planAnnual, 4);
+
+  const actuals: ActualYearCat[] = [
+    { fiscal_year: 2026, category: "0.1給与所得", income_jpy: 300, expense_jpy: 0 },
+    { fiscal_year: 2026, category: "19F.賃貸経営(法人)", income_jpy: 0, expense_jpy: 70 },
+  ];
+  const lines = composeBudgetLines([...household, ...added], actuals, 2027, [2023, 2024, 2025, 2026]);
+  const of = (section: string) => lines.filter((l) => l.section === section).map((l) => l.category);
+  assert.deepEqual(of("realestate"), ["19 マンションローン・管理費(個人事業分)", "19 マンションローン・管理費(法人分)"]);
+  assert.equal(lines.find((l) => l.categoryKey === "19F.賃貸経営(法人)")!.actualAnnual[2026], 70);
+  assert.deepEqual(of("income").slice(0, 3).sort(), ["収入 個人(経常)", "収入 個人(臨時)", "収入 法人(家賃)"]);
+  assert.deepEqual(of("income").slice(3), ["0.1給与所得"]);
+  assert.equal(yearTotals(lines, [2027])[0].plan, 110);
+  const summary = planYearSummary(lines, 2027)!;
+  assert.deepEqual(summary.expense.map((r) => [r.label, r.amount]), [
+    ["家計＋教育", 110],
+    ["19 マンションローン・管理費(個人事業分)", 7000],
+    ["19 マンションローン・管理費(法人分)", 3000],
+    ["支出の合計", 10110],
+  ]);
+  assert.equal(summary.income.at(-1)!.amount, 31000);
+  // 不動産も収入も計画に無い年は、一覧を出さない
+  assert.equal(planYearSummary(composeBudgetLines(household, actuals, 2027, [2026]), 2027), null);
 }
 
 main().then(() => console.log("lifeplanBudget selftest: ok"), (e) => { console.error(e); process.exit(1); });

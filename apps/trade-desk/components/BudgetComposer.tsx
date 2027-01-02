@@ -3,8 +3,10 @@
 import { fmtYen } from "@/lib/format";
 import {
   groupBySection,
+  planYearSummary,
   type BudgetLine,
   type BudgetSection,
+  type PlanYearSummaryRow,
 } from "@/lib/budgetCompose";
 import { AI_CONSULT_INCOME_LABEL } from "@/lib/aiConsultIncome";
 
@@ -47,6 +49,31 @@ function BarChart({
   );
 }
 
+function SummaryTable({ caption, rows }: { caption: string; rows: PlanYearSummaryRow[] }) {
+  return (
+    <table className="century-table" style={{ width: "100%", marginTop: 8 }}>
+      <thead>
+        <tr>
+          <th style={{ textAlign: "left" }}>{caption}</th>
+          <th className="num">年額</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.label}>
+            <td style={{ whiteSpace: "normal" }}>
+              {r.total ? <strong>{r.label}</strong> : r.label}
+            </td>
+            <td className="num">
+              {r.total ? <strong>{fmtYen(r.amount)}</strong> : fmtYen(r.amount)}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function SectionHint({
   section,
   planYear,
@@ -64,15 +91,17 @@ function SectionHint({
   if (section === "realestate") {
     return (
       <p className="meta" style={{ margin: "0 0 8px" }}>
-        家賃収入と賃貸経費（19系）。家計予算表には無いので、ここで内訳を見ます。
-        収入行は実績の収入額、支出行は経費額です。
+        家賃収入と賃貸経費（19系）。家計・教育とは分けて見ます。{planYear}
+        年の計画はローン・管理費などの支出で、個人事業分と法人分の2行です。
+        実績は、収入行が収入額、支出行が経費額です。
       </p>
     );
   }
   if (section === "income") {
     return (
       <p className="meta" style={{ margin: "0 0 8px" }}>
-        給与・賞与・{AI_CONSULT_INCOME_LABEL}・外国債の受取・車の売却・借換の入金など（参考）。予算月別の対象外です。
+        給与・賞与・{AI_CONSULT_INCOME_LABEL}・外国債の受取・車の売却・借換の入金など（参考）。支出の合計には入れません。
+        {planYear}年の収入の計画がある時は、個人（経常・臨時）と法人（家賃）の行を上に出します。
       </p>
     );
   }
@@ -173,6 +202,7 @@ export default function BudgetComposer({
   totals: { year: number; plan: number; actual: number | null }[];
 }) {
   const groups = groupBySection(lines);
+  const summary = planYearSummary(lines, planYear);
 
   return (
     <>
@@ -186,6 +216,19 @@ export default function BudgetComposer({
         </header>
         <BarChart rows={totals.filter((t) => lookbackYears.includes(t.year))} />
       </article>
+
+      {summary ? (
+        <article className="card" style={{ marginBottom: 16 }}>
+          <header>
+            <span className="lvl">計画</span>
+            <strong>{planYear}年の支出と収入（年額）</strong>
+          </header>
+          <SummaryTable caption="支出" rows={summary.expense} />
+          {summary.income.length ? (
+            <SummaryTable caption="収入（支出には足しません）" rows={summary.income} />
+          ) : null}
+        </article>
+      ) : null}
 
       <p className="meta" style={{ marginBottom: 12 }}>
         {planYear}
@@ -216,7 +259,7 @@ export default function BudgetComposer({
       ))}
 
       <p className="meta" style={{ marginTop: 4 }}>
-        計画の数字は Numbers「表1.月別予算設定」の最新版です。実績は Zaim
+        計画の数字は Numbers「表1.月別予算設定」の最新版です（法人の不動産の分け方と収入は、同じファイルの資金繰りのシート）。実績は Zaim
         財務（サマリーまたは取引ロールアップ）です。
       </p>
     </>
