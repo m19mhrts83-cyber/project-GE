@@ -102,22 +102,42 @@ class HintTest(unittest.TestCase):
         self.assertEqual(hints["ordered_options"], ["3日前から", "前日だけでいい"])
         self.assertLessEqual(len(hints["ordered_options"]), 4)
 
-    def test_older_answer_to_another_question_is_not_reused(self):
+    def hints_of(self, rows, **kw):
+        return h.build_hints(h.find_similar(rows, Q, [], now=NOW), **kw)
+
+    def test_older_standing_answer_is_not_followed_without_asking(self):
         old = item_row(1, "2026-12-01T00:00:00+00:00", Q, OPTS, "3日前から", scope="standing")
         later = item_row(2, "2026-12-02T00:00:00+00:00", "色は？", ["赤", "青"], "青")
-        units = h.find_similar([later, old], Q, [], now=NOW)
-        self.assertTrue(next(u for u in units if u.row_id == 1).confirm_first)
-        hints = h.build_hints(units)
+        hints = self.hints_of([later, old])
         self.assertIsNone(hints["standing"])
-        self.assertIsNone(hints["recommended"])
-        self.assertNotIn("3日前から", hints["ordered_options"] or [])
         self.assertEqual(hints["confirm_first"]["row_id"], 1)
         self.assertIn("今も有効か確かめる", hints["advice"][0])
+        self.assertFalse(any("事後報告" in a for a in hints["advice"]))
+        self.assertIn("同じ件で後から別の答えあり", hints["comment"])
         # 後の行が無い・操作の答えだけ・同じ問いなら、今までどおり
         merge = item_row(3, "2026-12-02T00:00:00+00:00", "入れますか", ["マージしてよい"], "マージしてよい")
         same = item_row(4, "2026-12-02T00:00:00+00:00", Q, OPTS, "3日前から", scope="standing")
         for rows in ([old], [merge, old], [same, old]):
-            self.assertIsNotNone(h.build_hints(h.find_similar(rows, Q, [], now=NOW))["standing"])
+            hints = self.hints_of(rows)
+            self.assertIsNotNone(hints["standing"])
+            self.assertIsNone(hints["confirm_first"])
+        # 同じ日・同じ答えのチャットの「次回も」がそのまま使えるなら、進めてよい
+        chat = chat_row(5, "2026-12-01T01:00:00+00:00", Q, "3日前から", scope="standing")
+        self.assertIsNotNone(self.hints_of([later, chat, dict(old, payload={"kind": "button"})])["standing"])
+
+    def test_older_answers_still_count_for_recommendation(self):
+        rows = [item_row(1, "2026-12-01T00:00:00+00:00", Q, OPTS, "3日前から"), item_row(2, "2026-12-03T00:00:00+00:00", Q, OPTS, "3日前から")]
+        later = item_row(3, "2026-12-04T00:00:00+00:00", "色は？", ["赤", "青"], "青")
+        before, after = (self.hints_of(r, options=["5日前から", "3日前から", "7日前から"]) for r in (rows, rows + [later]))
+        for k in ("recommended", "ordered_options", "demote_options", "add_options", "recommended_label"):
+            self.assertEqual(before[k], after[k], k)
+        self.assertEqual(after["recommended"]["times"], 2)
+        self.assertEqual(before["option_notes"], {})
+        self.assertEqual(after["option_notes"], {"3日前から": "同じ件で後から別の答えあり"})
+        self.assertIn("3日前から（おすすめ・同じ件で後から別の答えあり）", h.render_text(h.find_similar(rows + [later], Q, [], now=NOW), after, 3))
+        # おすすめの元が、後の答えの無い別のアイテムだけなら添えない
+        other = [dict(r, target_id="2") for r in rows]
+        self.assertEqual(self.hints_of(other + [later])["option_notes"], {})
 
     def test_no_reason_invented(self):
         units = h.find_similar(self.rows()[:2], "締切の線を何日前からにするか", [], now=NOW)

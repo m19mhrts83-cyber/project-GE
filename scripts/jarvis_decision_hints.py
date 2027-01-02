@@ -16,7 +16,8 @@
      - --comment に「前回の判断」1行（理由は本人が述べた時だけ。AI で補作しない）
      - 選択肢は多くても4つ（iPhone で1画面）。おすすめは1つ、ほかは自由記述で受ける。
        --options が無ければ、過去に選ばれた答え（多い順）とボタン外の答えから最大4つを出す
-  3. 同じアイテムに後から別の問いの答えがある判断は「確かめてから使う」。2 の案には使わず、確かめる1行だけを出す。
+  3. 同じアイテムに後から別の問いの答えがある判断は「確かめてから使う」。「聞かずに進める」には使わない。
+     おすすめ・並べ替え・回数には使い、おすすめになった時は option_notes で「同じ件で後から別の答えあり」を添える。
   4. 読めなかった時は status=read_error（0件＝no_match と区別する）。基準なしとして扱わない。
 
 終了コード: 0 = 読めた（0件を含む）・2 = 判断ログを読めなかった。
@@ -130,7 +131,7 @@ class Unit:
     scope: str | None       # standing / once / None
     reason: str | None      # 本人が述べた理由（note）。アイテムの自由記述は答えと同じなので持たない
     target: str | None
-    confirm_first: bool = False  # 同じアイテムに、後から別の問いの答えがある。自動では使わない
+    confirm_first: bool = False  # 同じアイテムに、後から別の問いの答えがある。「聞かずに進める」には使わない
     score: float = 0.0
     topic: float = 0.0      # 問い・事項との重なり（選択肢の分析に使うのはここが高い物だけ）
     why: list[str] = field(default_factory=list)
@@ -314,7 +315,9 @@ def find_similar(rows: list[dict[str, Any]], subject: str, keywords: list[str], 
             best[key] = u
             continue
         keep, drop = (u, cur) if (bool(u.options), u.score) > (bool(cur.options), cur.score) else (cur, u)
-        if keep.confirm_first == drop.confirm_first:
+        if drop.scope == "standing" and not drop.confirm_first:
+            keep.scope, keep.confirm_first = "standing", False  # そのまま使える「次回も」の行がある
+        elif drop.scope != "standing" or keep.confirm_first:
             keep.scope = keep.scope or drop.scope
         keep.reason = keep.reason or drop.reason
         best[key] = keep
@@ -358,12 +361,15 @@ def comment_line(u: Unit) -> str:
         line = f"前回の判断: {_md(u.decided_at)}『{_clip(u.answer, 60)}』"
     if u.scope == "standing":
         line += "（次回も）"
+    if u.confirm_first:
+        line += f"。{LATER_NOTE}"
     if u.reason:
         line += f"。理由（本人）:『{_clip(u.reason, 50)}』"
     return line
 
 
 STRONG_SCORE = 0.55
+LATER_NOTE = "同じ件で後から別の答えあり"
 MAX_OPTIONS = 4  # 選択肢は2〜3個が基本、多くても4個（2026-12-08 松野さん）
 
 
@@ -371,18 +377,17 @@ def build_hints(units: list[Unit], *, options: list[str] | None = None,
                 strong_score: float = STRONG_SCORE) -> dict[str, Any]:
     out: dict[str, Any] = {"standing": None, "recommended": None, "add_options": [],
                            "demote_options": [], "ordered_options": None, "dropped_options": [],
-                           "recommended_label": None, "comment": None, "confirm_first": None, "advice": []}
-    unsure = [u for u in units if u.confirm_first]
-    units = [u for u in units if not u.confirm_first]
-    if unsure and unsure[0].score >= strong_score:
-        u = unsure[0]
-        out["confirm_first"] = u.as_dict()
-        out["advice"].append(f"前にこう決めている（{_md(u.decided_at)}『{_clip(u.answer, 50)}』）。同じ件で後から別の答えもあるので、今も有効か確かめる。自動では使わない。")
+                           "recommended_label": None, "comment": None, "confirm_first": None, "option_notes": {}, "advice": []}
     if not units:
         return out
     # 「聞かずに進める」「おすすめ」「外す」は、同じ種類と言えるほど重なる物だけで決める
     strong = [u for u in units if u.score >= strong_score]
-    standing = [u for u in strong if u.scope == "standing"]
+    standing = [u for u in strong if u.scope == "standing" and not u.confirm_first]
+    unsure = [u for u in strong if u.scope == "standing" and u.confirm_first]
+    if unsure and not standing:
+        u = unsure[0]
+        out["confirm_first"] = u.as_dict()
+        out["advice"].append(f"前に「次回も」と決めている（{_md(u.decided_at)}『{_clip(u.answer, 50)}』）が、{LATER_NOTE}。聞かずに進めず、今も有効か確かめる。")
     if standing:
         s = standing[0]
         out["standing"] = s.as_dict()
@@ -446,6 +451,11 @@ def build_hints(units: list[Unit], *, options: list[str] | None = None,
         out["ordered_options"] = seen[:MAX_OPTIONS] or None
     if out["ordered_options"]:
         out["recommended_label"] = rec or out["ordered_options"][0]
+        top = norm_label(out["recommended_label"])
+        # おすすめの元になった答えに「確かめてから使う」が混ざる時は、選択肢の説明に添える
+        if any(u.confirm_first and norm_label(u.answer) == top for u in strong):
+            out["option_notes"][out["recommended_label"]] = LATER_NOTE
+            out["advice"].append(f"おすすめ「{out['recommended_label']}」の説明に「{LATER_NOTE}」と添える。")
 
     out["comment"] = comment_line(strong[0] if strong else units[0])
     return out
@@ -501,11 +511,12 @@ def run(args: argparse.Namespace, fetch: Fetcher | None = None) -> tuple[dict[st
 def render_text(units: list[Unit], hints: dict[str, Any], n_rows: int) -> str:
     if not units:
         return f"似た過去の判断は0件（判断ログ {n_rows} 行を読んだ）。ふつうに選択肢を出して聞く。"
-    lines = [comment_line(u) + ("［確かめてから使う］" if u.confirm_first else "") for u in units[:3]]
+    lines = [comment_line(u) for u in units[:3]]
     lines += [f"案: {a}" for a in hints.get("advice") or []]
     if hints.get("ordered_options"):
         rec = hints.get("recommended_label")
-        opts = [f"{o}（おすすめ）" if norm_label(o) == rec else o for o in hints["ordered_options"]]
+        notes = hints.get("option_notes") or {}
+        opts = [f"{o}（おすすめ{'・' + notes[rec] if rec in notes else ''}）" if norm_label(o) == rec else o for o in hints["ordered_options"]]
         lines.append(f"選択肢（最大{MAX_OPTIONS}・おすすめは1つ・ほかは自由記述で受ける）: " + " / ".join(opts))
         if hints.get("dropped_options"):
             lines.append("4つを超えたので外す: " + " / ".join(hints["dropped_options"]))
