@@ -135,11 +135,21 @@ class RelayTest(unittest.TestCase):
     def test_on_goes_to_the_property_and_falls_back(self):
         import jarvis_mail_action_dio as dio
 
-        with ON, mock.patch.object(dio, "client"), mock.patch.object(pr, "post_note", return_value="1.2") as note:
-            self.assertEqual(self.send({"channel": "deal", "deal_id": "a"})["channel"], "purchase")
+        with ON, mock.patch.object(dio, "client"), mock.patch('jarvis_quiet_report.record', return_value=True), mock.patch.object(pr, "post_note", return_value="1.2") as note:
+            self.assertEqual(self.send({"channel": "deal", "deal_id": "a", "notification_kind": "approval"})["channel"], "purchase")
             self.assertEqual(note.call_args.args[1], "a")
             note.side_effect = pr.Refused("not_in_channel")
-            self.assertEqual(self.send({"channel": "purchase", "deal_id": "a"})["channel"], "consult")
+            self.assertEqual(self.send({"channel": "purchase", "deal_id": "a", "notification_kind": "approval"})["channel"], "consult")
+
+    def test_normal_property_progress_is_recorded_without_a_post(self):
+        import jarvis_mail_action_dio as dio
+        with ON, mock.patch.object(dio, 'client') as client, \
+             mock.patch('jarvis_notification_policy.preference', return_value=None), \
+             mock.patch('jarvis_notification_policy.log_event', return_value=True):
+            result = self.send({'channel': 'purchase', 'deal_id': 'a'})
+            self.assertTrue(result['ok'])
+            self.assertTrue(result['suppressed'])
+            client.assert_not_called()
 
 
 class Duplicate(Exception):
