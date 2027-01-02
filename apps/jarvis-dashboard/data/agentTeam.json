@@ -1,5 +1,5 @@
 {
-  "updated": "2027-01-02T15:59:51+09:00",
+  "updated": "2027-01-02T16:14:00+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -11,12 +11,12 @@
     "share_id": "uksxiDIzE1AEckKH"
   },
   "counts": {
-    "候補": 7,
+    "候補": 6,
     "設計中": 5,
     "製作中": 4,
     "運用確認": 10,
     "運用": 15,
-    "停止": 9
+    "停止": 10
   },
   "genres": [
     {
@@ -9391,16 +9391,16 @@
       "department_name": "俯瞰UI・投影更新室",
       "genre_id": "apps",
       "genre_name": "アプリ・俯瞰",
-      "status": "候補",
-      "status_detail": "",
-      "status_icon": "⚪",
+      "status": "停止",
+      "status_detail": "停止（各ボットの報告の型へ統合 2027-01-02）",
+      "status_icon": "⛔",
       "report": "ops",
       "trigger": "814/815後",
       "schedule": "報告後",
       "tool_assigned": "jarvis",
       "tool_fit": "A+B",
       "tool_notes": "Slack整形。将来アプリ窓口",
-      "note": "Slack報告整形。将来Slackアプリの窓口",
+      "note": "【停止】2027-01-02 松野さん決定。役は各ボットが62_の報告の型（番号＋短い役割語）で出すSlack報告へ統合。Slack報告整形。将来Slackアプリの窓口",
       "summary": "|",
       "flow_summary": "",
       "builder_tag": "",
@@ -13459,7 +13459,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "Slack報告整形。将来Slackアプリの窓口"
+        "role_split": "【停止】2027-01-02 松野さん決定。役は各ボットが62_の報告の型（番号＋短い役割語）で出すSlack報告へ統合。Slack報告整形。将来Slackアプリの窓口"
       },
       {
         "side": "ai_only",
@@ -14528,7 +14528,7 @@
             {
               "id": "816",
               "name": "Slack俯瞰連携係",
-              "status": "候補"
+              "status": "停止"
             }
           ],
           "leads": [

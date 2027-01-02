@@ -753,9 +753,9 @@ agents:
     path: 800_俯瞰UI・投影更新室/816_Slack俯瞰連携係
     flowforge_id: flow_YzSnhByHLBiMDfPvLPcY7NRM
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_YzSnhByHLBiMDfPvLPcY7NRM
-    status: 候補
+    status: 停止（各ボットの報告の型へ統合 2027-01-02）
     report: ops
-    note: Slack報告整形。将来Slackアプリの窓口
+    note: 【停止】2027-01-02 松野さん決定。役は各ボットが62_の報告の型（番号＋短い役割語）で出すSlack報告へ統合。Slack報告整形。将来Slackアプリの窓口
     trigger: 814/815後
     tool_assigned: jarvis
     tool_fit: A+B
