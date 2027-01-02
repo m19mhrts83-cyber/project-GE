@@ -28,6 +28,20 @@ DEFAULT_OUTPUT_DIR = Path(
 ZAIM_FILE_IO_URL = "https://content.zaim.net/home/money"
 DOWNLOAD_DIR = SCRIPT_DIR / "downloads"
 
+# 終了コード。runner（launchd/zaim_csv_weekly_runner.sh）がこれで「0件（正常）」と「失敗」を分ける
+EXIT_NO_DATA = 3  # 指定期間に明細が 0 件。Zaim が「データがありません」を返した（失敗ではない）
+DOWNLOAD_WAIT_SEC = 180
+NO_DATA_TEXT = "データがありません"
+NO_DATA_PATH = "/home/money/download"
+
+
+class ZaimNoData(Exception):
+    """指定期間に明細が 0 件（Zaim が「データがありません」を返した）。失敗ではない。"""
+
+
+class DownloadNotStarted(RuntimeError):
+    """ダウンロードが始まらず、「データがありません」も出なかった（0件以外の失敗）。"""
+
 
 def year_range(year: int, end_date: date | None) -> tuple[date, date]:
     start = date(year, 1, 1)
@@ -145,6 +159,48 @@ def _open_download_panel(page) -> None:
     page.wait_for_timeout(800)
 
 
+def is_no_data_page(url: str, body_text: str) -> bool:
+    """「この条件でダウンロード」後に Zaim が出す 0 件の画面か。
+
+    実機確認（2027-01-02）: 明細 0 件の期間では content.zaim.net/home/money/download に遷移し、
+    本文に「データがありません」と出る。ダウンロードは始まらない。
+    """
+    path = urlsplit(url or "").path.rstrip("/")
+    return path.endswith(NO_DATA_PATH) and NO_DATA_TEXT in (body_text or "")
+
+
+def _page_is_no_data(page) -> bool:
+    try:
+        url = page.url or ""
+        if not urlsplit(url).path.rstrip("/").endswith(NO_DATA_PATH):
+            return False
+        return is_no_data_page(url, page.locator("body").inner_text(timeout=2_000))
+    except Exception:  # 遷移中などで読めない時は「まだ分からない」
+        return False
+
+
+def await_download(get_download, is_no_data, sleep_ms, *, timeout_sec: float, poll_ms: int = 500):
+    """ダウンロード開始か「0件」画面のどちらかを待つ。
+
+    get_download() → Download か None / is_no_data() → bool / sleep_ms(ms)。
+    0件なら ZaimNoData、どちらも来なければ DownloadNotStarted（旧: 180秒待って TimeoutError）。
+    """
+    waited = 0.0
+    while True:
+        dl = get_download()
+        if dl is not None:
+            return dl
+        if is_no_data():
+            raise ZaimNoData("Zaim が「データがありません」を返した（指定期間は 0 件）")
+        if waited >= timeout_sec:
+            raise DownloadNotStarted(
+                f"ZAIM_DOWNLOAD_NOT_STARTED: {int(timeout_sec)}秒待ってもダウンロードが始まらず、"
+                "「データがありません」の画面も出ませんでした"
+            )
+        sleep_ms(poll_ms)
+        waited += poll_ms / 1000
+
+
 def _fail_screenshot(page, name: str) -> None:
     try:
         zaim.SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
@@ -211,10 +267,27 @@ def export_csv(page, start: date, end: date, encoding: str, *, login_method: str
     )
     submit.wait_for(state="visible", timeout=10_000)
 
-    with page.expect_download(timeout=180_000) as dl_info:
-        submit.click()
+    started: list = []
 
-    download = dl_info.value
+    def on_download(d) -> None:  # Playwright は組み込み関数（list.append）をハンドラにできない
+        started.append(d)
+
+    page.on("download", on_download)
+    try:
+        submit.click()
+        download = await_download(
+            lambda: started[0] if started else None,
+            lambda: _page_is_no_data(page),
+            page.wait_for_timeout,
+            timeout_sec=DOWNLOAD_WAIT_SEC,
+        )
+    except DownloadNotStarted:
+        url, title = _snapshot(page)
+        print(f"  ダウンロードが始まらない url={_safe_url(url)} title={title!r}")
+        _fail_screenshot(page, "csv_export_download_not_started.png")
+        raise
+    finally:
+        page.remove_listener("download", on_download)
     tmp = DOWNLOAD_DIR / (download.suggested_filename or "zaim_export.csv")
     download.save_as(str(tmp))
     return tmp
@@ -292,7 +365,15 @@ def main(argv: list[str] | None = None) -> int:
             login_method=args.login_method,
         )
         print(f"▶ CSV ダウンロード: {start} 〜 {end} ({args.encoding})")
-        tmp = export_csv(page, start, end, args.encoding, login_method=args.login_method)
+        try:
+            tmp = export_csv(page, start, end, args.encoding, login_method=args.login_method)
+        except ZaimNoData:
+            # 0 件は失敗ではない。CSV は作らず（他の読み手は「今年が無ければ前年」へ進む）、runner へ終了コード 3 を返す
+            print(f"# ZAIM_CSV_EMPTY year={args.year} range={start}..{end}: 明細 0 件（Zaim: {NO_DATA_TEXT}）。失敗ではありません")
+            zaim.save_storage_state(ctx)
+            if browser and not args.connect_cdp:
+                browser.close()
+            return EXIT_NO_DATA
         shutil.copy2(tmp, dest)
         zaim.save_storage_state(ctx)
         if browser and not args.connect_cdp:

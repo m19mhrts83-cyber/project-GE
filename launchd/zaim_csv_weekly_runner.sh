@@ -8,6 +8,10 @@
 # - OneDrive CSV 直後の読取は Resource deadlock になりやすい → ローカルコピー＋再試行
 # - export 成功後の push 失敗で last_ok=false にしない（失敗理由を分類して state に残す）
 # 教訓（2026-11）: launchd の PATH に /usr/local/bin は無い → MQ 月次の npx が見つからず停止
+# 教訓（2027-01・アイテム880）: 年明けは「今年 1/1〜今日」の明細が 0 件で、Zaim はダウンロードを始めず
+#   「データがありません」を返す。180 秒待って TimeoutError → network_transient と誤分類され 3 回連続失敗していた。
+#   → export が終了コード 3（0件・正常）を返す。失敗（download_not_started など）とは分ける。
+#   → 1 月は前年分（前年 1/1〜12/31）も毎回取り直す（12 月の明細が後から入るため）。止める: ZAIM_CSV_PREV_YEAR=0
 set -euo pipefail
 export PATH="/usr/local/bin:/opt/homebrew/bin:${PATH:-/usr/bin:/bin:/usr/sbin:/sbin}"
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -154,7 +158,10 @@ PY
 classify_export_error() {
   local log_snip
   log_snip="$(tail -n 40 "$LOG" 2>/dev/null || true)"
-  if print -r -- "$log_snip" | grep -qiE 'session_missing|STORAGE_STATE|先に.*login|ログイン完了を待ちましたが'; then
+  if print -r -- "$log_snip" | grep -q 'ZAIM_DOWNLOAD_NOT_STARTED'; then
+    # ダウンロードが始まらず、0件の画面も出なかった。ネットワークの一時障害ではない
+    print -r -- "download_not_started"
+  elif print -r -- "$log_snip" | grep -qiE 'session_missing|STORAGE_STATE|先に.*login|ログイン完了を待ちましたが'; then
     print -r -- "session_expired"
   elif print -r -- "$log_snip" | grep -qiE 'ERR_NETWORK_CHANGED|net::ERR_|TimeoutError|Timeout [0-9]+ms'; then
     print -r -- "network_transient"
@@ -189,6 +196,14 @@ LOCAL_CSV="${LOCAL_CSV_DIR}/Zaim.${YEAR}年度.local_copy.csv"
   EXP_RC=$?
   set -e
 
+  # 終了コード 3 = 指定期間（今年 1/1〜今日）が 0 件で、Zaim が「データがありません」を返した。失敗ではない。
+  EMPTY_YEAR=0
+  if [[ "$EXP_RC" -eq 3 ]]; then
+    EMPTY_YEAR=1
+    EXP_RC=0
+    echo "# export empty: ${YEAR} 年は 1/1〜${END_DATE} の明細が 0 件（正常）。CSV は作らず、後続の取込み・見張りは続ける"
+  fi
+
   if [[ "$EXP_RC" -ne 0 ]]; then
     KIND="$(classify_export_error)"
     echo "# ERROR: zaim_csv_export failed rc=${EXP_RC} kind=${KIND}"
@@ -197,6 +212,10 @@ LOCAL_CSV="${LOCAL_CSV_DIR}/Zaim.${YEAR}年度.local_copy.csv"
         echo "# セッション切れの可能性。再ログイン:"
         echo "#   cd ${ZAIM_DIR} && ${PY} zaim_budget_apply.py --login --login-method email"
         write_state "0" "export_failed rc=${EXP_RC} kind=session_expired（要ログイン）" "" "$KIND"
+        ;;
+      download_not_started)
+        echo "# ダウンロードが始まらず「データがありません」も出なかった（0件ではない）。画面の変化・ブロックを確認"
+        write_state "0" "export_failed rc=${EXP_RC} kind=download_not_started（0件以外）" "" "$KIND"
         ;;
       network_transient)
         echo "# ネットワーク一時障害。数分後に再実行可（再ログイン不要のことが多い）"
@@ -209,38 +228,77 @@ LOCAL_CSV="${LOCAL_CSV_DIR}/Zaim.${YEAR}年度.local_copy.csv"
     exit "$EXP_RC"
   fi
 
-  if [[ ! -f "$CSV_OUT" ]]; then
-    echo "# ERROR: CSV が見つかりません: ${CSV_OUT}"
-    write_state "0" "csv_missing after export" "" "csv_missing"
-    exit 1
+  # 前年分（前年 1/1〜12/31）: 1 月のうちは毎回取り直す（12 月の明細が後から入るため）。
+  # 今年分の結果（成功・0件）とは独立。失敗しても今年分の取込みは続け、最後に state の文言へ残す。
+  # ZAIM_CSV_PREV_YEAR: auto（既定・1 月だけ）/ 1（常に）/ 0（しない）
+  PREV_YEAR=$((YEAR - 1))
+  PREV_REFRESHED=0
+  PREV_FAIL_KIND=""
+  PREV_MODE="${ZAIM_CSV_PREV_YEAR:-auto}"
+  if [[ "$PREV_MODE" == "1" || ( "$PREV_MODE" == "auto" && "$(date +%m)" == "01" ) ]]; then
+    echo "# prev-year export: ${PREV_YEAR} 年 1/1〜12/31"
+    set +e
+    "$PY" "${ZAIM_DIR}/zaim_csv_export.py" \
+      --year "$PREV_YEAR" \
+      --headless \
+      --login-method email \
+      --retries 2
+    PREV_RC=$?
+    set -e
+    if [[ "$PREV_RC" -eq 0 || "$PREV_RC" -eq 3 ]]; then
+      PREV_REFRESHED=1
+      echo "# prev-year export ok (${PREV_YEAR})"
+    else
+      PREV_FAIL_KIND="$(classify_export_error)"
+      echo "# WARN: prev-year export failed rc=${PREV_RC} kind=${PREV_FAIL_KIND}（今年分の取込みは続ける）"
+    fi
+  else
+    echo "# skip prev-year export (1 月のみ。今月=$(date +%m))"
   fi
 
-  echo "# export ok → ${CSV_OUT}"
+  if [[ "$EMPTY_YEAR" -eq 0 ]]; then
+    if [[ ! -f "$CSV_OUT" ]]; then
+      echo "# ERROR: CSV が見つかりません: ${CSV_OUT}"
+      write_state "0" "csv_missing after export" "" "csv_missing"
+      exit 1
+    fi
+    echo "# export ok → ${CSV_OUT}"
+  else
+    echo "# export ok（${YEAR} 年は 0 件・CSV なし）"
+  fi
   # OneDrive 直読の deadlock 回避: ローカルへコピーしてから metrics
-  set +e
-  cp -f "$CSV_OUT" "$LOCAL_CSV"
-  CP_RC=$?
-  set -e
   METRICS_CSV="$CSV_OUT"
-  if [[ "$CP_RC" -eq 0 && -f "$LOCAL_CSV" ]]; then
-    METRICS_CSV="$LOCAL_CSV"
-    echo "# local copy for metrics → ${LOCAL_CSV}"
-    export ZAIM_CSV_OVERRIDE="$LOCAL_CSV"
+  if [[ "$EMPTY_YEAR" -eq 0 ]]; then
+    set +e
+    cp -f "$CSV_OUT" "$LOCAL_CSV"
+    CP_RC=$?
+    set -e
+    if [[ "$CP_RC" -eq 0 && -f "$LOCAL_CSV" ]]; then
+      METRICS_CSV="$LOCAL_CSV"
+      echo "# local copy for metrics → ${LOCAL_CSV}"
+      export ZAIM_CSV_OVERRIDE="$LOCAL_CSV"
+    fi
   fi
 
   PUSH_OK=1
   FM_RC=1
   EN_RC=1
   set +e
-  for attempt in 1 2 3; do
-    "$PY" "${REPO_DIR}/scripts/jarvis_finance_metrics.py" --year "$YEAR" --csv "$METRICS_CSV" --push
-    FM_RC=$?
-    if [[ "$FM_RC" -eq 0 ]]; then
-      break
-    fi
-    echo "# finance_metrics retry ${attempt} rc=${FM_RC}"
-    sleep 3
-  done
+  if [[ "$EMPTY_YEAR" -eq 1 ]]; then
+    # 0 件の年は集計する行がない（CSV もない）。後続（KPI 書込み・見張り等）は止めない
+    FM_RC=0
+    echo "# skip finance_metrics ${YEAR} (0 件)"
+  else
+    for attempt in 1 2 3; do
+      "$PY" "${REPO_DIR}/scripts/jarvis_finance_metrics.py" --year "$YEAR" --csv "$METRICS_CSV" --push
+      FM_RC=$?
+      if [[ "$FM_RC" -eq 0 ]]; then
+        break
+      fi
+      echo "# finance_metrics retry ${attempt} rc=${FM_RC}"
+      sleep 3
+    done
+  fi
   if [[ "$FM_RC" -ne 0 ]]; then
     PUSH_OK=0
     echo "# WARN: finance_metrics failed after retries rc=${FM_RC}"
@@ -251,10 +309,11 @@ LOCAL_CSV="${LOCAL_CSV_DIR}/Zaim.${YEAR}年度.local_copy.csv"
   DOW="$(date +%u)"  # 1=月 … 5=金
   HEAVY=0
   if [[ "${ZAIM_CSV_HEAVY:-0}" == "1" || "$DOW" == "5" ]]; then HEAVY=1; fi
-  if [[ "$HEAVY" -eq 1 ]]; then
-    "$PY" "${REPO_DIR}/scripts/jarvis_finance_metrics.py" --year "$((YEAR - 1))" --push
+  if [[ "$HEAVY" -eq 1 || "$PREV_REFRESHED" -eq 1 ]]; then
+    # 前年分: 金曜、または前年 CSV を取り直した日（1 月）
+    "$PY" "${REPO_DIR}/scripts/jarvis_finance_metrics.py" --year "$PREV_YEAR" --push
   else
-    echo "# skip prev-year finance_metrics (金曜のみ。今日 dow=${DOW})"
+    echo "# skip prev-year finance_metrics (金曜か 1 月のみ。今日 dow=${DOW})"
   fi
   for attempt in 1 2 3; do
     "$PY" "${REPO_DIR}/scripts/jarvis_energy_cf_collect.py" --push
@@ -288,11 +347,20 @@ LOCAL_CSV="${LOCAL_CSV_DIR}/Zaim.${YEAR}年度.local_copy.csv"
   "$PY" "${REPO_DIR}/scripts/jarvis_zaim_refresh_queue_poll.py" --ack-only || true
   set -e
 
+  STATE_CSV="$CSV_OUT"
+  STATE_NOTE=""
+  if [[ "$EMPTY_YEAR" -eq 1 ]]; then
+    STATE_CSV=""
+    STATE_NOTE=" · ${YEAR}年は0件（正常）"
+  fi
+  if [[ -n "$PREV_FAIL_KIND" ]]; then
+    STATE_NOTE="${STATE_NOTE} · 前年分CSVの取得に失敗 kind=${PREV_FAIL_KIND}"
+  fi
   if [[ "$PUSH_OK" -eq 1 ]]; then
-    write_state "1" "export+push ok" "$CSV_OUT" ""
+    write_state "1" "export+push ok${STATE_NOTE}" "$STATE_CSV" ""
   else
     # export 自体は成功。push 一部失敗でも last_ok=true（CSV 正本は新しい）
-    write_state "1" "export ok · push partial fail（ログ参照・再実行可）" "$CSV_OUT" "push_partial"
+    write_state "1" "export ok · push partial fail（ログ参照・再実行可）${STATE_NOTE}" "$STATE_CSV" "push_partial"
   fi
   # Zaim 重複外し（型Aのみ・1回5件まで）。2026-12-06 松野さん決定で CSV 取込みと同じ毎日。
   # CSV 取込み成功後だけ。失敗しても取込み全体は失敗にしない。型Bは候補数だけ出す。
