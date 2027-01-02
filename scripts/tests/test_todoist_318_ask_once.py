@@ -256,8 +256,20 @@ class SendTest(FlowBase):
     def test_done_adds_no_comment(self):
         self.sent_like_before()
         self.pick(1)
-        self.run_once(self.tasks(), now=NOW + timedelta(days=1))
-        self.assertEqual(self.comments, [])
+        self.run_once(self.tasks(), now=NOW + timedelta(days=1), slot_cfg_path=self.auto_close_on())
+        self.assertEqual(self.comments, [])  # 閉じる道（auto_close: true）では reflect が【完了】の1行を書く
+
+    def test_done_is_not_closed_and_leaves_done_wait_when_auto_close_is_off(self):
+        self.sent_like_before()
+        self.pick(1)
+        run = self.run_once(self.tasks(), now=NOW + timedelta(days=1))  # 本番の枠の決まり（auto_close: false）
+        self.assertEqual(run["watch_ask"]["answered"], 1, run["errors"])
+        row = next(r for r in self.sb.inserted if r["target_id"] == "a")
+        self.assertEqual(row["action"], "close")
+        self.assertNotIn("bulk", row["payload"])  # GHA reflect は bulk の行だけ閉じる → 閉じない
+        self.assertTrue(row["payload"]["close_pending"])
+        self.assertEqual(self.comments, [("a", "【本人回答】（済み）・2026-11-23 14:00 JST・参照 wa-0000000000000001 slack:T0:D0::1.2\n"
+                                               "【318】【完了確認待ち】\n閉じていません。確かめて閉じるのは寿限無です")])
 
     def test_failed_answer_comment_is_retried_without_duplicate(self):
         self.sent_like_before()

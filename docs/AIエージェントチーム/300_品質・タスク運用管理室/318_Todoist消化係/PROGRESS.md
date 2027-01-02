@@ -1,5 +1,18 @@
 # 318 PROGRESS
 
+## 答え待ちは週1回のまとめで聞く（2027-01-03・松野さん決定・アイテム380）— PR レビュー待ち
+
+- 毎日の DM をやめた。`config/todoist_318_watch_ask.yaml` の `cadence: weekly` と `weekly`（曜日 mon・8件まで・送り先 `#consult`）
+- 月曜 10:30 の 318 が、ラベル「同時3件」の答え待ちを古い順に最大8件選び、送る箱に1通分のまとめを置く。月曜以外は新しく聞かない。答えの取り込みと保留は毎日
+- 送るのはラス隊長の定時（`watch_send.py send`）で、`#consult` に1通送る。送る直前の確かめは1問ずつ（枠の外・ほかの担当の【質問予定】・台帳）。外した問いは詰めて番号を振り直す
+- 返事は1通へのスレッド返信「1-残す 2-済み」。`watch_send.py replies` が1通を1回だけ読み、1問ずつ watch_ask_picks に入れる。同じ番号は最初の答えだけ。問いが1件だけなら「残す」だけでもよい
+- 閉じない: 枠の決まり `auto_close: false` の間は、本人の「済み・やめる」にも bulk を付けない。GHA reflect は閉じず、Todoist には「【本人回答】（済み）」と【完了確認待ち】を書く。閉じるのは寿限無。`auto_close: true` にすると前の閉じる道に戻る
+- 重ねない: 一度まとめに入れた物には印（watch_ask）が残り、次のまとめにも /313/bulk にも出ない。答えた物も同じ。保留は 3日 → 7日に変え、weekly の時は日付で数える。答えの無い物は次の月曜の回で週次のリストへ回し、遅れた返事は後からも取り込む
+- 確認: テスト全体 OK（追加は `WeeklyDigestTest`、番号の読み取りとまとめの文面）。本番の送信・Todoist の書き込み・close はしていない
+- マージ後: Mac の `~/git-repos` の main を月曜 10:30 より前に追従する。ラス隊長が Orca の定時を作り直す（止めた「318 答え待ちDMの送信」9a8ef45a の代わり）:
+  - 送信は月曜 10:45（`45 10 * * 1`）。precheck は `python3 ~/git-repos/scripts/jarvis_todoist_318_watch_send.py check`、prompt で `replies` と `send` を順に実行
+  - 返事読みは毎日 9:00 と 18:00（`0 9,18 * * *`）。precheck は同じ `check`、prompt で `replies`（12時間あいていなければ AI を起こさない）
+
 ## 同じことを重ねて聞かない（2026-12-30・大佐決定）— PR レビュー待ち
 
 - 動きは CLAUDE.md の 2026-12-30 の枠。部品 `scripts/jarvis_todoist_318_ask_once.py`、設定 `config/todoist_318_slot.yaml` の `ask_once`

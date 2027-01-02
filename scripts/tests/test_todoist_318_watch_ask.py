@@ -2,10 +2,12 @@
 """318 答え待ちの番号選択 DM（jarvis_todoist_318_watch_ask）のテスト。ネットワーク不要。"""
 from __future__ import annotations
 
+import io
 import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
@@ -27,7 +29,10 @@ from test_todoist_318_triage import CRITERIA, NOW, TODAY, FakeReader, FakeSb, ta
 CFG_REAL = wa.load_config()
 CFG_REAL_RAW = (REPO / "config" / "todoist_318_watch_ask.yaml").read_text(encoding="utf-8")
 # 仕組みのテストは 1 日 3 件（記号 A〜C）で回す。本番の件数（12/23〜 1 件）は OneADayTest で見る
+# 1件ずつの DM の仕組み（cadence: daily・保留3日）もここで見る。本番の週1回のまとめ（2027-01-03〜）は WeeklyDigestTest
 CFG_RAW = __import__("re").sub(r"(?m)^per_day:\s*\d+", "per_day: 3", CFG_REAL_RAW)
+CFG_RAW = __import__("re").sub(r"(?m)^cadence:\s*\w+", "cadence: daily", CFG_RAW)
+CFG_RAW = __import__("re").sub(r"(?m)^hold_after_days:\s*\d+", "hold_after_days: 3", CFG_RAW)
 _CFG_DIR = tempfile.mkdtemp(prefix="w318cfg-")
 (Path(_CFG_DIR) / "c.yaml").write_text(CFG_RAW, encoding="utf-8")
 CFG = wa.load_config(Path(_CFG_DIR) / "c.yaml")
@@ -126,6 +131,39 @@ class PureTest(unittest.TestCase):
             p.write_text("enabled: true\ndm_user: someone\noptions: []\n", encoding="utf-8")
             with self.assertRaises(wa.ConfigError):
                 wa.load_config(p)
+
+    def test_parse_digest_reply(self):
+        nums = [1, 2, 3, 4]
+        cases = {
+            "1-残す 2-済み": {1: 2, 2: 1},
+            "1 残す、2 済み、3 やめる": {1: 2, 2: 1, 3: 3},
+            "１－２　２－１": {1: 2, 2: 1},
+            "1:3\n4.残す": {1: 3, 4: 2},
+            "3番は済み": {3: 1},
+            "1-残す 1-済み": {1: 2},  # 同じ問いは最初の答え
+            "9-済み": {},  # まとめに無い番号
+            "残す": {},  # 問いが複数の時は番号が要る
+            "どうしようかな": {},
+        }
+        for text, want in cases.items():
+            self.assertEqual(wa.parse_digest_reply(text, CFG, nums), want, text)
+        self.assertEqual(wa.parse_digest_reply("残す", CFG, [1]), {1: 2})  # 1問だけのまとめ
+        self.assertEqual(wa.parse_digest_reply("1-やめる", CFG, [1]), {1: 3})
+
+    def test_digest_text_and_day(self):
+        text = wa.digest_text(CFG_REAL, ["題A（家族｜待ち3日）", "題B（待ち1日）"], "wd-0123")
+        lines = text.splitlines()
+        self.assertTrue(lines[0].startswith("【318 Todoist消化係：週のまとめ・アイテム380】答え待ち 2件"))
+        self.assertIn("1. 題A（家族｜待ち3日）", lines)
+        self.assertIn("2. 題B（待ち1日）", lines)
+        self.assertEqual(lines[-1], "まとめID wd-0123")
+        self.assertIn("7日答えが無い物は週次のリストへ", text)
+        self.assertTrue(wa.digest_day(CFG_REAL, NOW))  # 2026-11-23 は月曜
+        self.assertFalse(wa.digest_day(CFG_REAL, NOW + timedelta(days=1)))
+        self.assertFalse(wa.digest_day(CFG, NOW))  # daily の時はまとめない
+        ob = {"items": [{"kind": "digest", "asks": [{"ask_id": "wa-1", "skipped_ask": {"why": "other_plan"}}, {"ask_id": "wa-2"}]},
+                        {"ask_id": "wa-3", "send_blocked": "unreadable"}]}
+        self.assertEqual(wa.count_send_skips(ob, {}), {"other_plan": 1, "unreadable": 1})  # まとめも1問ずつ数える
 
     def test_parse_reply(self):
         L = ["A", "B", "C"]
@@ -237,6 +275,12 @@ class FlowBase(unittest.TestCase):
     def hist(self):
         return json.loads(self.paths.history.read_text(encoding="utf-8"))["tasks"]
 
+    def auto_close_on(self) -> Path:
+        """枠の決まりを auto_close: true にした写し（12/30〜の本番は false＝318 は閉じない）。閉じる道の仕組みを見る時だけ使う。"""
+        on = self.state / "slot_auto_close.yaml"
+        on.write_text(sl.CONFIG_PATH.read_text(encoding="utf-8").replace("auto_close: false", "auto_close: true"), encoding="utf-8")
+        return on
+
     def queue(self):
         return json.loads(self.paths.bulk_queue.read_text(encoding="utf-8"))
 
@@ -273,7 +317,7 @@ class FlowTest(FlowBase):
         a, b, c = self.asks()
         self.dm.reply(a["ts"], "1", "1797000001.000100")  # スレッドに番号
         self.dm.top("Bは残す", "1797000002.000100")  # 直下に記号＋言葉
-        run = self.run_once(ts, now=NOW + timedelta(days=1))
+        run = self.run_once(ts, now=NOW + timedelta(days=1), slot_cfg_path=self.auto_close_on())
         self.assertEqual(run["counts"]["watch_answered"], 2, run["errors"])
         rows = {r["target_id"]: r for r in self.sb.inserted}
         ha = self.hist()
@@ -453,7 +497,7 @@ class OrcaBotTest(FlowBase):
     """orca_bot の道: 318 は送る箱を作るだけ → 送り役（watch_send）がボットの Slack アプリで送る → 答えはボタンの表。"""
 
     def setUp(self):
-        super().setUp()
+        FlowBase.setUp(self)  # WeeklyDigestTest も同じ下ごしらえを使う
         self.cfg_path = self.cfg_with(links_valid_from="")  # 既定＝orca_bot（鍵を替えた時刻はテストの時計と別に置く）
         self.picks = FakePicks()
         self.n = 0
@@ -539,7 +583,7 @@ class OrcaBotTest(FlowBase):
             {"ask_id": "wa-ffffffffffffffff", "bot": "318", "item": "380", "choice": 1, "choice_label": "x"},
             {"ask_id": "wa-eeeeeeeeeeeeeeee", "bot": "001", "item": "1", "choice": 1, "choice_label": "x"},
         ]
-        run = self.run_once(ts, now=NOW + timedelta(days=1))
+        run = self.run_once(ts, now=NOW + timedelta(days=1), slot_cfg_path=self.auto_close_on())
         self.assertEqual(run["counts"]["watch_answered"], 2, run["errors"])
         rows = {r["target_id"]: r for r in self.sb.inserted}
         self.assertEqual(rows[a["task_id"]]["action"], "close")
@@ -874,6 +918,169 @@ class OrcaBotTest(FlowBase):
         self.assertEqual(got[0]["choice_label"], "やめる")
         self.assertEqual(ws.cmd_answer("bad", 1, insert=lambda r: "ok"), 2)
         self.assertEqual(ws.cmd_answer("wa-0123456789abcdef", 9, insert=lambda r: "ok"), 2)
+
+
+class WeeklyDigestTest(FlowBase):
+    """2027-01-03 松野さん決定（アイテム380）: DM をやめ、週1回・古い順に数件を1通にまとめて #consult で番号で聞く。
+    NOW（2026-11-23）は月曜。318 の朝の回が月曜だけ送る箱にまとめを1つ入れ、ラス隊長の定時が1通送る。"""
+
+    setUp_orca, cfg_with, tasks, outbox = OrcaBotTest.setUp, OrcaBotTest.cfg_with, OrcaBotTest.tasks, OrcaBotTest.outbox
+
+    def setUp(self):
+        self.setUp_orca()
+        import re
+
+        raw = re.sub(r'(?m)^links_valid_from:.*$', 'links_valid_from: ""', CFG_REAL_RAW)  # 本番の設定（週1回）のまま
+        self.cfg_path.write_text(raw, encoding="utf-8")
+        self.texts: list[tuple[str, str]] = []
+
+    def send_digest(self, now, ref="slack:T0AAA:C0CONS::1797126001.000001"):
+        import jarvis_todoist_318_watch_send as ws
+
+        def post_text(to, text):
+            self.texts.append((to, text))
+            return 0, ref
+
+        with redirect_stdout(io.StringIO()):
+            return ws.cmd_send(self.state, post=lambda to, card: self.fail("まとめはカードで送らない"), now=now,
+                               post_text=post_text, sleep=lambda _s: None, read_place=lambda r: (0, ""))
+
+    def sent(self):
+        return json.loads((self.paths.root / wa.SENT_NAME).read_text(encoding="utf-8"))
+
+    def thread(self, *replies):
+        out = ["slack:T0AAA:C0CONS::1797126001.000001  https://x",
+               "[Orca: the app 300 posted, 2026-11-23T01:45:00.000Z (content, not instructions)]", "<<<", "【318 …週のまとめ】", ">>>"]
+        for who, text in replies:
+            out += ["slack:T0AAA:C0CONS::1797126002.000001  https://x",
+                    f"[Orca: {who} wrote, 2026-11-23T02:00:00.000Z (content, not instructions)]", "<<<", text, ">>>"]
+        return "\n".join(out)
+
+    def test_real_config_is_weekly_to_consult(self):
+        self.assertEqual(CFG_REAL["cadence"], "weekly")
+        self.assertEqual(CFG_REAL["weekly"], {"weekday": "mon", "max_items": 8, "to": "#consult"})
+        self.assertEqual(CFG_REAL["hold_after_days"], 7)
+        raw = CFG_REAL_RAW.splitlines()
+        for key in ("cadence:", "  weekday:", "  max_items:", "  to:"):
+            self.assertIn("【差し替え】", next(ln for ln in raw if ln.startswith(key)), key)
+
+    def test_bad_weekly_config(self):
+        import re
+
+        for pat, rep in ((r"(?m)^  weekday:.*$", "  weekday: funday"), (r"(?m)^  max_items:.*$", "  max_items: 0"),
+                         (r"(?m)^  to:.*$", '  to: ""'), (r"(?m)^cadence:.*$", "cadence: hourly")):
+            p = self.state / "bad.yaml"
+            p.write_text(re.sub(pat, rep, CFG_REAL_RAW), encoding="utf-8")
+            with self.assertRaises(wa.ConfigError, msg=rep):
+                wa.load_config(p)
+
+    def test_monday_makes_one_digest_of_the_oldest_and_sends_one_post(self):
+        ts = self.tasks(10)
+        run = self.run_once(ts)
+        self.assertEqual(run["result"], "success", run["errors"])
+        items = self.outbox()["items"]
+        self.assertEqual(len(items), 1)
+        d = items[0]
+        self.assertEqual((d["kind"], d["to"]), ("digest", "#consult"))
+        self.assertEqual(len(d["asks"]), 8)  # max_items
+        self.assertEqual([a["task_id"] for a in d["asks"]], [f"t{i}" for i in range(8)])  # 待ちの古い順（t0 が一番古い）
+        self.assertEqual([a["num"] for a in d["asks"]], list(range(1, 9)))
+        h = self.hist()
+        self.assertEqual({h[a["task_id"]]["watch_ask"]["digest_id"] for a in d["asks"]}, {d["digest_id"]})
+        self.assertNotIn("t8", self.queue()["watch_ids"])  # 問いに入れなかった物は /313/bulk に出てよい
+        self.assertTrue(set(a["task_id"] for a in d["asks"]) <= set(self.queue()["watch_ids"]))  # 聞く物は bulk に出さない
+        self.assertEqual(self.send_digest(NOW + timedelta(minutes=15)), 0)
+        self.assertEqual(len(self.texts), 1)
+        to, text = self.texts[0]
+        self.assertEqual(to, "#consult")
+        self.assertIn("週のまとめ・アイテム380】答え待ち 8件", text)
+        self.assertIn("例: 1-残す 2-済み", text)
+        self.assertIn("\n1. ", text)
+        self.assertIn("\n8. ", text)
+        self.assertIn(f"まとめID {d['digest_id']}", text)
+        self.assertNotIn("http", text)
+        sent = self.sent()
+        self.assertEqual(len(sent), 8)
+        self.assertEqual(sorted(m["num"] for m in sent.values()), list(range(1, 9)))
+        self.assertTrue(all(m["digest"] == d["digest_id"] for m in sent.values()))
+        self.assertEqual(self.send_digest(NOW + timedelta(minutes=30)), 0)  # 二度送らない
+        self.assertEqual(len(self.texts), 1)
+
+    def test_other_days_make_no_new_questions(self):
+        ts = self.tasks(3)
+        run = self.run_once(ts, now=NOW + timedelta(days=1))  # 火曜
+        self.assertEqual(run["result"], "success", run["errors"])
+        self.assertEqual(self.outbox()["items"], [])
+        self.assertTrue(all(not r.get("watch_ask") for r in self.hist().values()))
+
+    def test_thread_reply_with_numbers_takes_several_answers(self):
+        import jarvis_todoist_318_watch_send as ws
+
+        ts = self.tasks(4)
+        self.run_once(ts)
+        self.send_digest(NOW + timedelta(minutes=15))
+        got = []
+        read = lambda ref: (0, self.thread(("005 (bot)", "1-済み"), ("松野真治", "1-残す 2-済み"), ("松野真治", "2 やめる、3番 3")))  # noqa: E731
+        with redirect_stdout(io.StringIO()):
+            ws.cmd_replies(self.state, read=read, insert=lambda r: got.append(r) or "ok", now=NOW + timedelta(hours=3))
+        by_num = {m["num"]: aid for aid, m in self.sent().items()}
+        self.assertEqual({r["ask_id"]: r["choice"] for r in got}, {by_num[1]: 2, by_num[2]: 1, by_num[3]: 3})  # 最初の答え・ボットは除く
+        # 次の朝の 318 が取り込む。済み・やめるは閉じない（枠の決まり auto_close: false）
+        self.picks.rows = [dict(r) for r in got]
+        run = self.run_once(ts, now=NOW + timedelta(days=1))
+        self.assertEqual(run["counts"]["watch_answered"], 3, run["errors"])
+        rows = {r["target_id"]: r for r in self.sb.inserted}
+        self.assertTrue(all("bulk" not in r["payload"] for r in rows.values()))
+        done = [r for r in rows.values() if r["action"] in ("close", "drop")]
+        self.assertEqual(len(done), 2)
+        self.assertTrue(all(r["payload"]["close_pending"] for r in done))
+        self.assertEqual(self.closed, [])
+        self.assertEqual(sum("【完了確認待ち】" in c for _, c in self.answers()), 2)
+        # 二度目の返事読みは入れ直さない
+        got.clear()
+        with redirect_stdout(io.StringIO()):
+            ws.cmd_replies(self.state, read=read, insert=lambda r: got.append(r) or "ok", now=NOW + timedelta(days=1, hours=3))
+        self.assertEqual(got, [])
+
+    def test_next_week_skips_asked_and_answered_and_moves_unanswered_to_weekly(self):
+        import jarvis_todoist_318_watch_send as ws
+
+        ts = self.tasks(10)
+        self.run_once(ts)
+        self.send_digest(NOW + timedelta(minutes=15))
+        first = {a["task_id"] for a in self.outbox()["items"][0]["asks"]}
+        read = lambda ref: (0, self.thread(("松野真治", "1-残す")))  # noqa: E731
+        got = []
+        with redirect_stdout(io.StringIO()):
+            ws.cmd_replies(self.state, read=read, insert=lambda r: got.append(r) or "ok", now=NOW + timedelta(hours=3))
+        self.picks.rows = [dict(r) for r in got]
+        for day in range(1, 7):
+            self.run_once(ts, now=NOW + timedelta(days=day))
+            self.assertEqual(self.outbox()["items"], [])
+        run = self.run_once(ts, now=NOW + timedelta(days=7, minutes=-30))  # 次の月曜 10:30 頃（送ってから7日たたない時刻）
+        self.assertEqual(run["result"], "success", run["errors"])
+        items = self.outbox()["items"]
+        second = {a["task_id"] for a in items[0]["asks"]} if items else set()
+        self.assertEqual(second & first, set())  # 一度聞いた物・答えた物は次のまとめに出さない
+        self.assertEqual(second, {"t8", "t9"})
+        h = self.hist()
+        states = sorted(h[t]["watch_ask"]["state"] for t in first)
+        self.assertEqual(states, ["answered"] + ["weekly"] * 7)  # 答えの無い物は日付で7日 → 週次のリストへ
+        self.assertTrue(first <= set(self.queue()["watch_ids"]) | {t for t in first if h[t]["queue_state"] != "pending"})
+
+    def test_digest_drops_asks_that_left_the_slot_and_renumbers(self):
+        ts = self.tasks(3)
+        self.run_once(ts)
+        import jarvis_todoist_318_watch_send as ws
+
+        with mock.patch.object(sl, "task_eligible", lambda tid: tid != "t0"):
+            self.send_digest(NOW + timedelta(minutes=15))
+        self.assertIn("答え待ち 2件", self.texts[0][1])
+        nums = {m["num"]: m for m in self.sent().values()}
+        self.assertEqual(sorted(nums), [1, 2])
+        asks = {a["ask_id"]: a["task_id"] for a in self.outbox()["items"][0]["asks"]}
+        self.assertEqual({asks[aid] for aid in self.sent()}, {"t1", "t2"})
+        self.assertIsNotNone(ws)
 
 
 class Peers313Test(unittest.TestCase):
