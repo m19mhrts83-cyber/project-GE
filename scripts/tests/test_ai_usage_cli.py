@@ -221,5 +221,49 @@ class CursorFallbackTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "ログインなし"):
                 self._read(state, now)
 
+    def test_old_record_is_refreshed_by_web(self):
+        now = c.time.time()
+        def st(age_h, pct):
+            t = c.datetime.datetime.fromtimestamp(now - age_h * 3600, c.datetime.timezone.utc)
+            return {"total_pct_used": pct, "auto_fetched_at": t.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                    "billing_cycle_end": (t + c.datetime.timedelta(days=9)).date().isoformat()}
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, "s.json")
+            calls = []
+
+            def web():
+                calls.append(1)
+                p.write_text(json.dumps(st(0, 85.0)))
+            for before in (st(12, 84.0), {}):
+                p.write_text(json.dumps(before))
+                out = c.read_cursor_monthly(now, live=self._logged_out, path=str(p), web=web)
+                self.assertEqual((out["monthly"]["used_percent"], out["age_min"]), (85.0, 0))
+            c.read_cursor_monthly(now, live=self._logged_out, path=str(p), web=web)  # 新しい控えは使い回す
+            self.assertEqual(len(calls), 2)
+
+            def broken():
+                raise RuntimeError(c.CURSOR_WEB_LOGIN_HINT)
+            p.write_text(json.dumps(st(12, 84.0)))
+            text = c.render({"cursor": c.read_cursor_monthly(now, live=self._logged_out, path=str(p), web=broken)}, now)
+            for want in ("割り振りに使えない", "84%", "cursor-agent login", "jarvis_cursor_usage_fetch.py --login"):
+                self.assertIn(want, text)
+
+    def test_refresh_reports_failure_and_waits(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = Path(d, "f.py")
+
+            def run(status, **kw):
+                s.write_text(f"print('{{\"status\": {{\"summary\": {status}}}}}')")
+                c.refresh_cursor_web(script=str(s), python=sys.executable, state_dir=d, **kw)
+            run(200)
+            with self.assertRaisesRegex(RuntimeError, "--login"):
+                run(401)
+            with self.assertRaisesRegex(RuntimeError, "30分は待つ"):
+                run(200)
+            os.remove(Path(d, "cursor_web_failed"))
+            s.write_text("import time; time.sleep(30)")
+            with self.assertRaisesRegex(RuntimeError, "--login"):
+                c.refresh_cursor_web(script=str(s), python=sys.executable, state_dir=d, timeout=0.5)
+
 if __name__ == "__main__":
     unittest.main()
