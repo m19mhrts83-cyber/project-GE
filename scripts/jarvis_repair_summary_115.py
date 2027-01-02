@@ -15,7 +15,8 @@
 語の一致だけの物は「要確認」に分ける。返信待ちは「自分から送信」が最後で3日以上（直近30日）。
 
 反映するのは Slack と output/ だけ。台帳は作らず、本番の記録（OneDrive）には書かない。
-Slack: 毎回 #report。返信待ち（要確認でない相手）がある日だけ #consult にも。読めない日は #ops。
+Slack: 2026-12-11〜 正常（✅済）の #report は出さない（output/ と実行記録に残す。
+  🟡途中は #report、読めない日は #ops、返信待ちは #consult に今までどおり出す。戻し: JARVIS_REPORT_QUIET_100=0）。旧: 毎回 #report。返信待ち（要確認でない相手）がある日だけ #consult にも。読めない日は #ops。
 同じ日・同じチャンネルへは1回だけ。実行記録は ~/.jarvis_state/115/（件数と状態だけで、名前は書かない）。
 
 終了コード: success=0・partial=1・failed=2。
@@ -280,11 +281,28 @@ def write_summary(text: str, messages: list, today: date, out_dir: Path, dry_run
     return step("n06", "ok", "要約を output/ に残した（台帳・OneDrive には書かない）", chars=len(text))
 
 
+def split_quiet(messages: list) -> tuple[list, list]:
+    """(出す物, 記録だけにする物)。正常（green）の #report だけを記録に回す。判断・対応が要る物は落とさない。"""
+    import jarvis_report_quiet_100 as quiet
+
+    if quiet.should_post_115_normal():
+        return messages, []
+    keep = [m for m in messages if not (m[0] == "report" and m[1] == "green")]
+    return keep, [m for m in messages if m not in keep]
+
+
 def report(messages: list, today: date, state_dir: Path, dry_run: bool, post) -> dict:
-    """n09。同じ日・同じチャンネルへは1回だけ。"""
+    """n09。同じ日・同じチャンネルへは1回だけ。正常の #report は出さず記録に残す。"""
+    if any(SECRET_RE.search(body) for _, _, body in messages):  # 出さない物も含め、秘密らしい物は失敗にする
+        return step("n09", "failed", "本文に秘密らしい文字列 → 出さない", sent=0, channels=[])
+    messages, quiet_logged = split_quiet(messages)
+    if not messages:
+        return step("n09", "ok", "正常のため Slack には出さない（output/ と実行記録に残した）",
+                    sent=0, channels=[], quiet_logged=len(quiet_logged))
     names = "・".join("#" + ch for ch, _, _ in messages)
     if dry_run:
-        return step("n09", "ok", f"試し: {names} の下書きを作った（送らない）", sent=0, channels=[])
+        return step("n09", "ok", f"試し: {names} の下書きを作った（送らない）", sent=0, channels=[],
+                    quiet_logged=len(quiet_logged))
     if any(SECRET_RE.search(body) for _, _, body in messages):
         return step("n09", "failed", "本文に秘密らしい文字列 → 出さない", sent=0, channels=[])
     mark = state_dir / "posted.json"
@@ -307,9 +325,10 @@ def report(messages: list, today: date, state_dir: Path, dry_run: bool, post) ->
         else:
             failed.append(ch)
     if failed:
-        return step("n09", "failed", "Slack に出せなかった: " + "・".join("#" + c for c in failed), sent=len(sent), channels=sent)
+        return step("n09", "failed", "Slack に出せなかった: " + "・".join("#" + c for c in failed), sent=len(sent), channels=sent,
+                    quiet_logged=len(quiet_logged))
     note = "出した: " + "・".join("#" + c for c in sent) if sent else "今日は投稿済み（重ねて出さない）"
-    return step("n09", "ok", note, sent=len(sent), channels=sent)
+    return step("n09", "ok", note, sent=len(sent), channels=sent, quiet_logged=len(quiet_logged))
 
 
 # ---------------- 終わり方・実行 ----------------

@@ -27,6 +27,8 @@ REPORT_MAX_LINES = 5  # 差し替え: #report／スレッド返信の1投稿の�
 
 P111_POST_GREEN = False  # 差し替え: True で 111 の正常（🟢）も #report に出す（旧の出し方）
 P116_POST_ZERO_LINE = False  # 差し替え: True で 116 の「要対応0件」1行を #report に出す（旧の出し方）
+P115_POST_NORMAL = False  # 差し替え: True で 115 の正常（✅済）も #report に出す（旧の出し方）
+P114_POST_QUEUED = False  # 差し替え: True で 114 A の「送信キューに積んだ」済み報告も #report に出す（旧の出し方）
 P114_C_TO_HUB = True  # 差し替え: False で 114 Cレーンのサマリを #report に戻す（旧の出し方）
 P114_C_HUB_THREAD_TS = ""  # 差し替え: 固定スレッドの ts（例 "1797000000.123456"）。空ならその日の親1通を立てて返信
 # ---------------------------------------------------------------------------
@@ -50,6 +52,19 @@ def should_post_111(*, failed: bool) -> bool:
 def should_post_116_zero() -> bool:
     """116 の「要対応0件」1行。新ルールでは出さない（1件以上は #consult のカードのまま）。"""
     return P116_POST_ZERO_LINE or not quiet_on()
+
+
+def should_post_115_normal() -> bool:
+    """115 の正常（✅済）の #report。出さない（要約は output/ と実行記録に残る）。
+
+    🟡途中・🔴止まった（#ops）・🙏頼む（#consult）はこの関数の対象外で、今までどおり出る。
+    """
+    return P115_POST_NORMAL or not quiet_on()
+
+
+def should_post_114_queued() -> bool:
+    """114 A の「送信キューに積んだ」済み報告の #report。出さない（結果は 114 の実行ログに残る）。"""
+    return P114_POST_QUEUED or not quiet_on()
 
 
 def c_digest_to_hub() -> bool:

@@ -106,6 +106,13 @@ def hand_a_to_511(
 
     r = enqueue_inquiry_job(sb, deal, source=source, dry_run=dry_run, auto=True)
     if post_report and not dry_run and r.get("ok") and r.get("job_id") and not r.get("skipped"):
+        import jarvis_report_quiet_100 as quiet
+
+        if not quiet.should_post_114_queued():
+            # 済みの報告は #report に出さない。結果は 114 の実行ログ（r の enqueue 欄）に残る
+            r["report"] = {"ok": True, "skipped": "quiet_normal_logged_only"}
+            return r
+    if post_report and not dry_run and r.get("ok") and r.get("job_id") and not r.get("skipped"):
         from jarvis_inquiry_sieve import format_report_line, trial_status
 
         line = format_report_line(deal, trial_status().get("trial_id") or "", r.get("job_id"))
