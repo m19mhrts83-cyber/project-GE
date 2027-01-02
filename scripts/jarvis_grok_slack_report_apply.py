@@ -350,6 +350,7 @@ def post_slack(channel: str, text: str, *, dry_run: bool) -> dict[str, Any]:
         return {"ok": False, "error": str(e)[:200]}
     return {
         "ok": r.returncode == 0,
+        "suppressed": r.returncode == 0 and '"mode": "quiet"' in (r.stdout or '') or r.returncode == 0 and '"mode": "digest"' in (r.stdout or ''),
         "returncode": r.returncode,
         "stdout": (r.stdout or "")[-300:],
         "stderr": (r.stderr or "")[-300:],
@@ -368,6 +369,10 @@ def deliver(meta: dict[str, str], body: str, name: str, *, dry_run: bool) -> dic
         return {"ok": True, "dry_run": True, "channel": "purchase"}
     if not why:
         try:
+            from jarvis_notification_policy import gate
+            policy = gate(build_text(meta, body, name), 'purchase', 'hawk', meta.get('notification_kind'))
+            if not policy['send']:
+                return {'ok': policy['recorded'], 'suppressed': True, 'channel': 'purchase', 'policy': policy}
             import jarvis_purchase_route as purchase
             from jarvis_mail_action_dio import client
 

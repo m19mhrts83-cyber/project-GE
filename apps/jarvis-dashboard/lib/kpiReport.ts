@@ -72,7 +72,7 @@ export function accuracy(rows: ReportRow[]): AccuracyGroup[] {
 /** 表 report_log の1行（使う列だけ） */
 export type ReportLogRecord = {
   id: number;
-  kind: "estimate" | "estimate_update" | "result" | "stopped" | "failed";
+  kind: "estimate" | "estimate_update" | "result" | "stopped" | "failed" | "notification";
   item: number;
   request_ts: string;
   work_type: string;
@@ -90,6 +90,7 @@ export type ReportLogRecord = {
 export function toReportRows(records: ReportLogRecord[]): ReportRow[] {
   const g = new Map<string, ReportLogRecord[]>();
   for (const r of [...records].sort((a, b) => a.id - b.id)) {
+    if (r.kind === "notification") continue;
     const k = `item-${r.item}@${r.request_ts}`;
     g.set(k, [...(g.get(k) ?? []), r]);
   }

@@ -115,6 +115,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
   const updated = `${new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(now)} 時点`;
   return (
     <Shell active="/kpi">
+      <div className="px-4 py-2"><a className="underline" href="/kpi/notifications">止めた通知を見る・戻す</a></div>
       <BoardFrame
         board={board}
         counts={tabCounts(items)}

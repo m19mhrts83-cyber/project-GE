@@ -116,3 +116,20 @@ test('連番の権限を締める migration: 3役の権限が消え、ボット�
     await assert.rejects(as(role, BOT, "select nextval('public.report_log_id_seq')"), denied, role);
   }
 });
+
+test('通知のreview SQL: 既存履歴と権限を保ち、通知列が不正な行や二重挿入を拒否', async () => {
+  const before = await as('authenticated', OWNER, "select id,kind,processing_secs from public.report_log order by id");
+  await db.exec(file('review/20270102_notification_policy.sql'));
+  const notification = JSON.stringify({ source: '000', category: 'done', mode: 'quiet', event_ref: 'test-event-1' });
+  const insert = `insert into public.report_log (kind,item,run_kind,run_id,request_ts,work_type,agent,notification)
+    values ('notification',885,'self','notification-test','1798700400.000001','定型','000','${notification}'::jsonb)`;
+  await as('authenticated', BOT, insert);
+  await assert.rejects(as('authenticated', BOT, insert), /report_log_notification_event/);
+  await assert.rejects(as('authenticated', OWNER, insert), /permission denied|row-level security/);
+  assert.deepEqual(await as('authenticated', BOT, 'select notification from public.report_log'), []);
+  const after = await as('authenticated', OWNER, "select id,kind,processing_secs from public.report_log where kind <> 'notification' order by id");
+  assert.deepEqual(after, before);
+  for (const bad of [{}, { source: '000', category: 'done', mode: null, event_ref: 'bad' }]) {
+    await assert.rejects(as('authenticated', BOT, insert.replace(notification, JSON.stringify(bad))), /notification_shape/);
+  }
+});

@@ -328,6 +328,12 @@ def main() -> int:
     )
     ap.add_argument("--thread-ts", default="", help="既存投稿のスレッドへ返信する")
     ap.add_argument("--receipt-file", type=Path, help="送信結果と投稿 ts をローカルJSONに残す（本文・秘密は含まない）")
+    ap.add_argument("--notification-source", default=None, help="885 出どころ（社員番号か安定したスクリプト名）")
+    ap.add_argument("--notification-kind", choices=['deadline', 'approval', 'serious_fault', 'decision', 'answer', 'progress', 'done', 'coordination', 'normal'])
+    ap.add_argument("--notification-event-ref", default="", help="既存の質問・イベントの参照（秘密や本文を入れない）")
+    ap.add_argument("--notification-item", type=int, help="元の案件番号（無ければ未計測）")
+    ap.add_argument("--notification-request-ts", help="元の依頼時刻（共通のrequest_ts）")
+    ap.add_argument("--notification-digest-run", action="store_true", help="既存の朝夜まとめの実行だけで使う")
     args = ap.parse_args()
 
     def receipt(status: str, *, ts: str = "", channel: str = "") -> None:
@@ -335,6 +341,15 @@ def main() -> int:
             args.receipt_file.write_text(json.dumps({"status": status, "ts": ts, "channel": channel}), encoding="utf-8")
 
     requested = _normalize_channel(args.channel)
+    from jarvis_notification_policy import gate
+    policy = gate(args.text, requested, args.notification_source or args.agent or '000',
+                  args.notification_kind, digest_run=args.notification_digest_run,
+                  dry_run=args.dry_run, event_ref=args.notification_event_ref,
+                  item=args.notification_item, request_ts=args.notification_request_ts)
+    if not policy['send']:
+        receipt('suppressed' if policy['recorded'] else 'record_failed')
+        print('# notification_policy ' + json.dumps({k: v for k, v in policy.items() if k != 'send'}))
+        return 0 if policy['recorded'] else 1
     display = _display_name(requested)
     url, resolved, fallback = _webhook_for(args.channel)
     if not url and requested == "hub":
@@ -358,7 +373,7 @@ def main() -> int:
     text = args.text
     if args.signal != "off":
         text = ensure_signal(text, requested, args.signal)
-    if quiet_green(text, args.quiet_green_after):
+    if not policy['important'] and quiet_green(text, args.quiet_green_after):
         print(f"⏭ 🟢 安定稼働（{args.quiet_green_after} から7日超）のため投稿しない")
         return 0
     if fallback and requested != resolved:

@@ -321,6 +321,8 @@ def works(pairs: Iterable[tuple[dict, dict]]) -> list[dict]:
     提示は最後の回の提示、処理は全部の回の合計（1回でも分からなければ未計測）。"""
     g: dict[str, list] = defaultdict(list)
     for e, a in pairs:
+        if e.get("kind") == "notification" or a.get("kind") == "notification":
+            continue
         g[work_key(e)].append((e, a))
     out = []
     far = datetime.max.replace(tzinfo=timezone.utc)
