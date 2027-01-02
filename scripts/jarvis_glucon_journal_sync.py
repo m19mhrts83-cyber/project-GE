@@ -2,6 +2,22 @@
 """Glucon: Obsidian ★Journal → glucon_journal_days（神大家関連のみ）.
 
 Vercel はローカル Disk を見ないため、Mac で抜粋を jarvis-dashboard に投影する。
+
+何をする: Journal の YYYY-MM-DD.md（同じ日の2つ目は YYYY-MM-DD_2.md）から直近 --days 日分を読み、
+  神大家関連の行と周辺だけを抜き出して Supabase（jarvis-dashboard）の glucon_journal_days へ
+  recorded_at ごとに upsert する（同じ日が2本ある時は抜粋の長い方）。行を消すことはしない。
+画面: 使わない（ファイルを読んで HTTPS で Supabase に書くだけ。Selenium・ブラウザ・Keychain は不要）。
+入力:
+  Journal の場所  JARVIS_LANES_OBSIDIAN_JOURNAL → QUIET_EDGE_JOURNAL_DIR → config/dashboard_lanes.yaml の obsidian_journal
+  秘密・設定の .env  JARVIS_ENV_FILE → JARVIS_PRIVATE_ENV_FILE → <リポ>/.env.jarvis_private（既に環境にある値が先）
+  秘密  JARVIS_SUPABASE_URL と JARVIS_SUPABASE_SERVICE_ROLE_KEY（無ければ SUPABASE_SERVICE_ROLE_KEY）。値は出さない
+使い方:
+  python scripts/jarvis_glucon_journal_sync.py                 # 本番（90日分を upsert）
+  python scripts/jarvis_glucon_journal_sync.py --dry-run --days 60   # 抜粋を作って頭だけ表示（Supabase に触れない・鍵も不要）
+  python scripts/jarvis_glucon_journal_sync.py --check-config  # 設定の確かめだけ（Journal を数えるだけ・通信なし）
+終了コード: 0=済み（--check-config は揃っている）／1=supabase-py が無い・--check-config で足りない物がある／
+  2=Journal の場所が無い・Supabase の鍵が無い
+テスト: scripts/tests/test_glucon_journal_sync_runner.py（通信なし）
 """
 
 from __future__ import annotations
@@ -15,15 +31,10 @@ from pathlib import Path
 
 import yaml
 
-try:
-    from supabase import create_client
-except ImportError:
-    print("need supabase-py", file=sys.stderr)
-    sys.exit(1)
-
 ROOT = Path(__file__).resolve().parents[1]
 YAML_PATH = ROOT / "config" / "dashboard_lanes.yaml"
 ENV_PATH = ROOT / ".env.jarvis_private"
+DEFAULT_DAYS = 90
 DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:_[2-9])?\.md$")  # _2 = 同じ日の2つ目
 
 KEYWORD_RE = re.compile(
@@ -49,10 +60,17 @@ STRONG_KAMIOOYA_RE = re.compile(
 )
 
 
+def env_path() -> Path:
+    """秘密・設定の .env。ランナーと同じ順（JARVIS_ENV_FILE → JARVIS_PRIVATE_ENV_FILE → リポ直下）。"""
+    raw = (os.environ.get("JARVIS_ENV_FILE") or os.environ.get("JARVIS_PRIVATE_ENV_FILE") or "").strip()
+    return Path(raw).expanduser() if raw else ENV_PATH
+
+
 def load_env() -> None:
-    if not ENV_PATH.exists():
+    path = env_path()
+    if not path.is_file():
         return
-    for line in ENV_PATH.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -69,6 +87,67 @@ def journal_dir() -> Path:
         or ""
     )
     return Path(str(raw)).expanduser()
+
+
+def supabase_settings() -> tuple[str, str]:
+    url = (os.environ.get("JARVIS_SUPABASE_URL") or "").strip()
+    key = (
+        os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY")
+        or os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+        or ""
+    ).strip()
+    return url, key
+
+
+def iter_journal_notes(jdir: Path, cutoff: date):
+    """(日付, パス) を古い順に。日付の名前でない .md と cutoff より前は飛ばす。"""
+    for path in sorted(jdir.rglob("????-??-??*.md")):
+        m = DATE_RE.match(path.name)
+        if not m:
+            continue
+        try:
+            day = date.fromisoformat(m.group(1))
+        except ValueError:  # 2026-13-40.md など
+            continue
+        if day < cutoff:
+            continue
+        yield day, path
+
+
+def check_config(days: int) -> int:
+    """設定の確かめだけ。Journal を数え、鍵は有無だけ。通信・書き込みなし。"""
+    ng = 0
+
+    def report(ok: bool, text: str) -> None:
+        nonlocal ng
+        print(f"  {'OK' if ok else 'NG'}  {text}")
+        if not ok:
+            ng = 1
+
+    print("glucon_journal_sync: --check-config（通信・書き込みなし。秘密は有無だけ）")
+    path = env_path()
+    print(f"  --  .env: {path}（{'あり' if path.is_file() else '無し'}）")
+    try:
+        jdir = journal_dir()
+    except Exception as e:  # 設定 YAML が読めない
+        report(False, f"Journal の場所: 設定が読めない（{type(e).__name__}）")
+        jdir = None
+    if jdir is not None:
+        ok = jdir.is_dir()
+        report(ok, f"Journal の場所: {jdir}（{'あり' if ok else '無い'}）")
+        if ok:
+            cutoff = date.today() - timedelta(days=max(1, days))
+            n = sum(1 for _ in iter_journal_notes(jdir, cutoff))
+            print(f"  --  直近 {max(1, days)} 日の日付ノート: {n} 本")
+    url, key = supabase_settings()
+    report(bool(url), f"設定 JARVIS_SUPABASE_URL: {'あり' if url else '未設定'}")
+    report(bool(key), f"設定 JARVIS_SUPABASE_SERVICE_ROLE_KEY: {'あり' if key else '未設定'}")
+    try:
+        import supabase  # noqa: F401
+        report(True, "supabase-py が入っている")
+    except ImportError:
+        report(False, "supabase-py が入っていない（pip install supabase）")
+    return ng
 
 
 def clean_line(s: str) -> str:
@@ -147,37 +226,10 @@ def longest_per_day(rows: list[dict]) -> list[dict]:
     return [best[k] for k in sorted(best)]
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="Glucon Journal sync (神大家関連)")
-    ap.add_argument("--days", type=int, default=90)
-    ap.add_argument("--dry-run", action="store_true")
-    args = ap.parse_args()
-
-    load_env()
-    jdir = journal_dir()
-    if not jdir.is_dir():
-        print(f"journal dir missing: {jdir}", file=sys.stderr)
-        return 2
-
-    url = (os.environ.get("JARVIS_SUPABASE_URL") or "").strip()
-    key = (
-        os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY")
-        or os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
-        or ""
-    ).strip()
-    if not url or not key:
-        print("JARVIS_SUPABASE_URL / SERVICE_ROLE_KEY missing", file=sys.stderr)
-        return 2
-
-    cutoff = date.today() - timedelta(days=max(1, args.days))
+def build_rows(jdir: Path, days: int) -> list[dict]:
+    cutoff = date.today() - timedelta(days=max(1, days))
     rows: list[dict] = []
-    for path in sorted(jdir.rglob("????-??-??*.md")):
-        m = DATE_RE.match(path.name)
-        if not m:
-            continue
-        day = date.fromisoformat(m.group(1))
-        if day < cutoff:
-            continue
+    for day, path in iter_journal_notes(jdir, cutoff):
         text = path.read_text(encoding="utf-8", errors="replace")
         excerpt, keywords = extract_kamiooya_excerpt(text)
         if not excerpt:
@@ -191,14 +243,46 @@ def main() -> int:
                 "synced_at": datetime.now().astimezone().isoformat(),
             }
         )
+    return longest_per_day(rows)
 
-    rows = longest_per_day(rows)
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description="Glucon Journal sync (神大家関連)")
+    ap.add_argument("--days", type=int, default=DEFAULT_DAYS, help=f"直近何日分を読むか（既定 {DEFAULT_DAYS}・1 未満は 1）")
+    ap.add_argument("--dry-run", action="store_true", help="抜粋を作って頭だけ表示。Supabase に触れない")
+    ap.add_argument("--check-config", action="store_true", help="設定の確かめだけ（通信・書き込みなし）")
+    return ap.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+
+    load_env()
+    if args.check_config:
+        return check_config(args.days)
+
+    jdir = journal_dir()
+    if not jdir.is_dir():
+        print(f"journal dir missing: {jdir}", file=sys.stderr)
+        return 2
+
+    url, key = supabase_settings()
+    if not args.dry_run and (not url or not key):
+        print("JARVIS_SUPABASE_URL / SERVICE_ROLE_KEY missing", file=sys.stderr)
+        return 2
+
+    rows = build_rows(jdir, args.days)
     print(f"# glucon journal sync: dir={jdir} hits={len(rows)} days={args.days}")
     if args.dry_run:
         for r in rows[:8]:
             print(f"- {r['recorded_at']} kw={r['keywords'][:5]} chars={r['char_count']}")
         return 0
 
+    try:
+        from supabase import create_client
+    except ImportError:
+        print("need supabase-py", file=sys.stderr)
+        return 1
     sb = create_client(url, key)
     for r in rows:
         sb.table("glucon_journal_days").upsert(r, on_conflict="recorded_at").execute()
