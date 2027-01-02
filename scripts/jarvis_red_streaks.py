@@ -144,7 +144,10 @@ KEY_MAX = 200       # red_signal_events.signal_key の check（1〜200字）と�
 
 # 見出しの後ろに「: 失敗の詳細（rc1・件数・ok(1)…）」が付いても、鍵は見出しだけにする（長さに関係なく）。
 # 詳細が短い日（失敗が1つだけ）に別カードになっていた（2026-12-23 アイテム589・夜のOneDrive写し）
-HEAD_ONLY = ("夜のOneDrive写しが失敗",)
+# 「…が失敗から戻った」の 🟢 も同じ見出しで始まるので、同じ鍵になり赤を閉じる。
+# Supabase予備（private の supabase_mac_backup.py）は 🟢「…失敗から戻った: 全部 ok」が別の鍵になり、
+# 赤の無い鍵として collect で捨てられ、戻った後も赤が残っていた（2027-01-02 アイテム589）
+HEAD_ONLY = ("夜のOneDrive写しが失敗", "Supabase予備の取り込みが失敗")
 
 
 def cap_key(h: str) -> str:
