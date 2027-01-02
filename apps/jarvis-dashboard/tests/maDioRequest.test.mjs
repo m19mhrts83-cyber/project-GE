@@ -5,7 +5,13 @@ import {
   MA_DIO_REVISE_BLOCK,
   MA_DIO_REVISE_CALLBACK,
   MA_DIO_REVISE_INPUT,
+  DIO_UNTHREADED_NOTE,
+  dioActivityAfter,
+  dioActivityReason,
   dioProposalBlocker,
+  dioRecipientBlocker,
+  dioSendRowBlocker,
+  dioWatchDomain,
   dioProposalBlocks,
   dioRequestBlocker,
   dioRequestedCardBlocks,
@@ -130,4 +136,84 @@ test("案を出した場所を読む。送った後の1行は「送信済み 日
   const ext = state("proposed", { proposal: { ...proposal, channel: "C9", thread_ts: "5.5", external_thread: true } });
   assert.deepEqual([ext.proposal.channel, ext.proposal.thread_ts, ext.proposal.external_thread], ["C9", "5.5", true]);
   assert.match(dioSentLine("12/23 18:40", "me@example.invalid"), /^送信済み 12\/23 18:40・Gmail（me@example\.invalid）/);
+});
+
+// ---- ［送る］の直前の守り（2027-01-03）。文・アドレスはすべて架空
+
+test("閉じた要対応（見送り済み・対応済み）は送らない。未処理・後回しは通す", () => {
+  assert.match(dioSendRowBlocker("skipped"), /見送り済み/);
+  assert.match(dioSendRowBlocker("done"), /対応済み/);
+  assert.equal(dioSendRowBlocker("pending"), "");
+  assert.equal(dioSendRowBlocker("todoist"), "");
+  assert.equal(dioSendRowBlocker(""), "");
+});
+
+test("宛先は元の差出人と同じ時だけ通す（違う・複数・確かめられないは止める）", () => {
+  assert.equal(dioRecipientBlocker("架空 太郎 <Tanto@Example.invalid>", "tanto@example.invalid"), "");
+  assert.match(dioRecipientBlocker("tanto@example.invalid", "betsu@example.invalid"), /違います/);
+  assert.match(dioRecipientBlocker("tanto@example.invalid", "tanto@example.invalid, betsu@example.invalid"), /違います/);
+  assert.match(dioRecipientBlocker("", "tanto@example.invalid"), /確かめられません/);
+  assert.match(dioRecipientBlocker(null, "tanto@example.invalid"), /確かめられません/);
+  assert.match(dioRecipientBlocker("tanto@example.invalid", "宛先なし"), /読めません/);
+});
+
+// 共用メールの見本は組み立てて作る（実在のアドレスを書かない）
+const at = (name, domain) => `${name}@${domain}`;
+
+test("会社のドメインは見る。だれでも使うメールはアドレスだけで見る", () => {
+  assert.equal(dioWatchDomain("tanto@kaisha.example.invalid"), "kaisha.example.invalid");
+  assert.equal(dioWatchDomain(at("Dareka", "Gmail.com")), "");
+  assert.equal(dioWatchDomain(at("dareka", "yahoo.co.jp")), "");
+  assert.equal(dioWatchDomain("こわれた"), "");
+});
+
+const q = { since: 1000, addresses: ["tanto@kaisha.example.invalid"], domain: "kaisha.example.invalid", threadIds: ["t1"] };
+const mail = (over) => ({ id: "m", threadId: "tx", at: 2000, from: "", to: "", labels: [], box: "estate", ...over });
+
+test("案の後の動き: 同じ宛先・同じ会社へ送った物で止まる（別スレッドでも）", () => {
+  const same = dioActivityAfter([mail({ id: "a", labels: ["SENT"], to: "tanto@kaisha.example.invalid" })], q);
+  assert.deepEqual(same, { kind: "sent", at: 2000, box: "estate", id: "a" });
+  const dom = dioActivityAfter([mail({ id: "b", labels: ["SENT"], to: "別の人 <betsu@kaisha.example.invalid>", box: "admin" })], q);
+  assert.equal(dom.kind, "sent");
+  assert.equal(dom.box, "admin");
+  assert.match(dioActivityReason(dom, "1/3 10:00"), /同じ宛先へこちらからメールを送っています（admin の送信済み）/);
+});
+
+test("案の後の動き: 相手からの新着・元のスレッドに増えた物で止まる", () => {
+  const got = dioActivityAfter([mail({ id: "c", from: "担当 <tanto@kaisha.example.invalid>", labels: ["INBOX"] })], q);
+  assert.equal(got.kind, "received");
+  assert.match(dioActivityReason(got, "1/3 10:00"), /相手から新しいメールが届いています/);
+  const inThread = dioActivityAfter([mail({ id: "d", threadId: "t1", from: "dareka@hoka.example.invalid", labels: ["INBOX"] })], q);
+  assert.equal(inThread.kind, "received");
+  const mine = dioActivityAfter([mail({ id: "e", threadId: "t1", labels: ["SENT"], to: "dareka@hoka.example.invalid" })], q);
+  assert.equal(mine.kind, "sent");
+});
+
+test("案の後の動き: 案より前・下書き・関係ない相手は数えない。複数あればいちばん古い物", () => {
+  assert.equal(dioActivityAfter([mail({ at: 999, labels: ["SENT"], to: "tanto@kaisha.example.invalid" })], q), null);
+  assert.equal(dioActivityAfter([mail({ labels: ["DRAFT"], to: "tanto@kaisha.example.invalid", threadId: "t1" })], q), null);
+  assert.equal(dioActivityAfter([mail({ labels: ["SENT"], to: "dareka@hoka.example.invalid" })], q), null);
+  assert.equal(dioActivityAfter([mail({ from: "dareka@hoka.example.invalid", labels: ["INBOX"] })], q), null);
+  // 共用のメールはドメインでは見ない
+  const shared = { since: 1000, addresses: [at("dareka", "gmail.com")], domain: dioWatchDomain(at("dareka", "gmail.com")), threadIds: [] };
+  assert.equal(dioActivityAfter([mail({ labels: ["SENT"], to: at("betsu", "gmail.com") })], shared), null);
+  const first = dioActivityAfter(
+    [mail({ id: "late", at: 5000, labels: ["SENT"], to: "tanto@kaisha.example.invalid" }), mail({ id: "early", at: 3000, from: "tanto@kaisha.example.invalid" })],
+    q,
+  );
+  assert.equal(first.id, "early");
+});
+
+test("スレッドに付かない案は確認の窓に一言出る。止めた理由を出してもボタンは残る", () => {
+  const confirmOf = (blocks) => blocks.find((b) => b.type === "actions").elements[0].confirm.text.text;
+  const plain = dioProposalBlocks({ id: "gha-x", who: "架空", round: 1, proposal });
+  assert.ok(!confirmOf(plain).includes(DIO_UNTHREADED_NOTE));
+  const un = dioProposalBlocks({ id: "gha-x", who: "架空", round: 1, proposal: { ...proposal, unthreaded: true } });
+  assert.ok(confirmOf(un).includes(DIO_UNTHREADED_NOTE));
+  assert.ok(confirmOf(un).length <= 300);
+  assert.equal(dioStateOf({ dio: { status: "proposed", proposal: { ...proposal, unthreaded: true } } }).proposal.unthreaded, true);
+  assert.equal(dioStateOf({ dio: { status: "proposed", proposal } }).proposal.unthreaded, false);
+  const stopped = dioProposalBlocks({ id: "gha-x", who: "架空", round: 1, proposal, notice: "⛔ 送信を止めました" });
+  assert.ok(stopped.some((b) => b.type === "section" && b.text.text.includes("送信を止めました")));
+  assert.ok(stopped.some((b) => b.type === "actions"));
 });

@@ -146,6 +146,7 @@ $PY scripts/jarvis_mail_action_dio.py sent-check --triage-id <id>               
 - 古い案のメッセージのボタンでは送れない（いちばん新しい案だけ）。松野さんが押していないメールには `propose` できない
 - Gmail で下書きを直した分は Slack の［送る］では送られない（Slack の文が了承の対象）。Gmail で直した時は Gmail から本人が送り、カードは「回答不要・回答済み」
 - 係は launchd から動くので、Orca には差出人の名前を `--from` で渡す（yaml の `handoff.sender_handle`。空にすると launchd からは渡せない）。渡せなかった時の理由は `~/Library/Logs/jarvis_mail_action_dio/worker.err.log` と `payload.dio.error` に1行残る
+- **［送る］の直前の守り（1/3〜）**: 見送り済み・対応済みの要対応は送らない／宛先は元メールの差出人だけ／案を作った後に同じ宛先（アドレス・会社のドメイン。gmail.com などの共用メールはアドレスだけ）への送信・相手からの新着・元スレッドの増えがあれば止めて理由を残す／estate・admin のどちらかが読めなければ「確かめられない」で止める。案より前に別スレッドで送った物は見ない（案を作る側が見る）。スレッドに付かない案は確認の窓に一言出るだけで止めない
 - 渡して6時間たっても案が無い時は、スレッドに1回だけ知らせる。ディオが作れない時は `decline` で理由がスレッドに出る
 - 状態: `queued`（押した）→ `handed`（渡した）→ `proposed`（案が出た）→ `sent`／`dismissed`／`revise_queued`（→ `handed` へ）／`failed`
 - 停止: `JARVIS_MAIL_ACTION_DIO=0`（Mac の `.env.jarvis_private` と GHA。ボタンが出ない・係も動かない）か yaml の `enabled: false`。係だけ止めるなら `launchctl bootout "gui/$(id -u)/com.matsunoma.jarvis.mail-action-dio"`
@@ -165,6 +166,7 @@ $PY scripts/jarvis_mail_action_dio.py decline --triage-id <id> --reason '作れ�
 ## 7. 改善ログ
 
 | 日付 | 変更 |
+| 2027-01-03 | ［ディオに依頼］の［送る］の直前に守りを足した（松野さん決定・アイテム593）。(1) 要対応が見送り済み・対応済みなら送らない (2) 案の宛先が元メールの差出人と違えば送らない（差出人が記録に無い時も送らない） (3) 案を作った後に、同じ宛先（アドレス・会社のドメイン）へこちらから送った物、相手からの新着、元のスレッドに増えた物があれば止め、理由を案のメッセージと `payload.dio.send_blocked` に残す（ボタンは残るので［直す］［見送る］で進める）。estate・admin の両方を読み、読めない箱があれば「確かめられない」で止める (4) 受信した箱と差出の箱が違いスレッドに付かない案は、止めずに確認の窓へ一言（`proposal.unthreaded`）。品質係（300）の確認は入れていない。場所: `lib/maDioSlack.ts`・`lib/maDioRequest.ts`・`lib/gmail/sentReplyFromEnv.ts`・`scripts/jarvis_mail_action_dio.py` |
 | 2026-12-29 | 案件のメールのスレッドに入った受信は、`SLACK_CHANNEL_PURCHASE` がある時だけ #物件購入 の物件のスレッドへ（アイテム740）。順番は 購入 → 管理会社 → #consult。空なら今までどおり。決まりは 516 の CLAUDE.md の 4b |
 | 2026-12-29 | 管理会社・仲介の受信を #管理会社 の会社ごとのスレッドに出し、ボタンを待たずにディオへ渡すようにした（松野さん決定・アイテム738）。［送る］の直前に返信済みかを確かめる。`SLACK_CHANNEL_MGMT` が空なら今までどおり |
 | 2026-12-25 | ［ディオに依頼］が 12/25 朝から渡らなかった（係が毎回 send_failed・終了1）のを直した。原因: launchd から呼ぶ `orca orchestration send` は呼び出し元のターミナルが無く、差出人を決められずに断られていた（`no_active_sender_terminal`）。直し: 差出人の名前を `--from` で渡す（yaml の `handoff.sender_handle`）。渡せなかった時は orca の返した理由の1行をログと `payload.dio.error` に残す |

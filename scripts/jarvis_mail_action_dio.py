@@ -291,6 +291,18 @@ def post_thread(d: dict[str, Any], text: str, blocks: list[dict[str, Any]] | Non
     return slack_api("chat.postMessage", body)
 
 
+# 確認の窓に出す一言（apps/jarvis-dashboard/lib/maDioRequest.ts の DIO_UNTHREADED_NOTE と同じ文）
+UNTHREADED_NOTE = "※元のメールの続きには付かず、件名 Re: の新しいメールとして届きます（受信と差出の箱が違うため）"
+
+
+def is_unthreaded(row: dict[str, Any], account: str) -> bool:
+    """［送る］で送った時に元のスレッドに付かないか（画面側 lib/mailbox.ts の threadIdForSend と同じ決まり）。"""
+    if not str(row.get("gmail_thread_id") or "").strip():
+        return True
+    mailbox = str(as_payload(row.get("payload")).get("mailbox_account") or "").strip() or str(row.get("account") or "admin").strip() or "admin"
+    return account.strip().lower() != mailbox.lower()
+
+
 def _fence(body: str, n: int) -> str:
     t = (body or "").strip().replace("```", "'''")
     return "```" + (t[: n - 1] + "…" if len(t) > n else t) + "```"
@@ -326,6 +338,7 @@ def proposal_blocks(
         return blocks
     preview = body.strip()
     preview = preview[:200] + "…" if len(preview) > 200 else preview
+    lead = f"{proposal.get('to')} に、この文面をそのまま送ります。" + (f"\n{UNTHREADED_NOTE}" if proposal.get("unthreaded") else "")
     elements: list[dict[str, Any]] = [
         {
             "type": "button",
@@ -337,7 +350,7 @@ def proposal_blocks(
                 "title": {"type": "plain_text", "text": "この案を送信"},
                 "text": {
                     "type": "plain_text",
-                    "text": f"{proposal.get('to')} に、この文面をそのまま送ります。\n\n{preview}"[:300],
+                    "text": f"{lead}\n\n{preview}"[:300],
                 },
                 "confirm": {"type": "plain_text", "text": "送信する"},
                 "deny": {"type": "plain_text", "text": "やめる"},
@@ -1087,6 +1100,8 @@ def run_propose(args: argparse.Namespace) -> int:
         "note": (args.note or "").strip()[:600],
         "draft_open": draft.get("open") or "",
         "at": now_iso(),
+        # 受信した箱と差出の箱が違う時は元のスレッドに付かない。止めずに、確認の窓に一言出す
+        "unthreaded": is_unthreaded(row, account),
     }
     res = post_thread(
         place,
