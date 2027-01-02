@@ -68,6 +68,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: HOSHITORI_URL, label: "星取表", external: true, icon: "house" },
       // 2026-12-11: 一次調査の記録を市区町村と調査月で比べる地図（アイテム365）
       { href: "/property-map", label: "物件の地図", icon: "house" },
+      // 2027-01-02: 物件の番号と、番号につながる取引の行・保留の行（読むだけ・アイテム861）
+      { href: "/property-numbers", label: "物件の番号", icon: "house" },
       { href: "/ai-raimo", label: "AI推進・Raimo", icon: "ai" },
       { href: "/kazoku", label: "家族タスク", icon: "heart" },
     ],
