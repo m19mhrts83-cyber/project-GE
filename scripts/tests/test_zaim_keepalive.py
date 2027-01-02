@@ -508,10 +508,16 @@ class FlowBase(unittest.TestCase):
         return rc, out.getvalue(), page, bool(opened)
 
     @staticmethod
-    def rows():
+    def rows(now=None):
+        """最終更新は「今」からの相対で作る（実行日に依存しない）。既定は実時刻、日付を差し替えるテストは now を渡す。"""
+        base = now or datetime.now(JST)
+
+        def ago(days):
+            return (base - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S%z")
+
         return [
-            row("甲銀行", "甲 本店", last=OLD), row("乙銀行", "乙 本店", last="2026-12-18T10:00:00+0900"),
-            row("丙銀行", "丙 本店", last=FRESH), row("丁銀行", "丁 本店", last=OLD),
+            row("甲銀行", "甲 本店", last=ago(11)), row("乙銀行", "乙 本店", last=ago(13)),
+            row("丙銀行", "丙 本店", last=ago(1)), row("丁銀行", "丁 本店", last=ago(11)),
         ]
 
     def links(self):
@@ -604,7 +610,8 @@ class FlowTests(FlowBase):
                     a = json.loads(auto_p.read_text(encoding="utf-8"))
                     a["attempts"] = {}
                     auto_p.write_text(json.dumps(a), encoding="utf-8")
-                rc, out, page, _ = self.run_flow(["--keepalive"], self.rows(), progress=("乙銀行",), request_store=made)
+                day_now = datetime.fromisoformat(day + "T12:00:00").replace(tzinfo=JST)
+                rc, out, page, _ = self.run_flow(["--keepalive"], self.rows(day_now), progress=("乙銀行",), request_store=made)
             self.assertEqual(sorted(page.pressed), ["乙銀行", "甲銀行"], (i, out))
         self.assertEqual(made, ["k1"])  # 進んだ k2 は止めない
         self.assertFalse(ledger.check("k1", daily_limit=9).ok)
