@@ -355,3 +355,7 @@ docs/N1_NotebookLM/13_家族会議_週次/*
 
 # 会員サイトから自動で取った結果（家族の情報を含む。中身は非公開リポの同じ相対パス。2027-01-01）
 215_kamiooya/C1_cursor/browser_automation/output/
+
+# 直下に残ったログイン状態（cookie 入り）と問い合わせ画面の写し。公開リポへ入れない（アイテム878・2027-01-02）
+/rk_state.json
+/rk_inquiry.png
