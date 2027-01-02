@@ -261,9 +261,9 @@ export default function DealsListTable({
                     {variant === "slim" ? (
                       <tr>
                         <th className="rowno">#</th>
+                        <th>物件</th>
                         <th>評価スコア</th>
                         <th>状態</th>
-                        <th>物件</th>
                         <th>エリア</th>
                         <th>価格</th>
                         <th>Grok評価</th>
@@ -275,9 +275,9 @@ export default function DealsListTable({
                     ) : (
                       <tr>
                         <th className="rowno">#</th>
+                        <th>タイトル</th>
                         <th>状態</th>
                         <th>評価スコア</th>
-                        <th>タイトル</th>
                         <th>エリア</th>
                         <th>価格</th>
                         <th>問合せ</th>
@@ -300,13 +300,14 @@ export default function DealsListTable({
                           id={`deal-${d.id}`}
                           className={rowClass || undefined}
                         >
-                          {/* 行の番号（#）。絞り込みの中で1から、2ページ目は前のページの続きから */}
+                          {/* 行の番号（#）。絞り込みの中で1から、2ページ目は前のページの続きから。
+                              # の次に物件（番号の札）を置き、iPhone の幅でも最初から見えるようにする */}
                           <td className="rowno">{paged.from + i}</td>
                           {variant === "slim" ? (
                             <>
+                              <TitleCell row={d} showBadges />
                               <ScoreCell row={d} showPursue />
                               <td>{d.statusLabel}</td>
-                              <TitleCell row={d} showBadges />
                               <td className="meta">{d.area}</td>
                               <td className="meta">{d.priceLabel}</td>
                               <td className="meta deals-clip" title={d.grokLine}>
@@ -342,6 +343,7 @@ export default function DealsListTable({
                             </>
                           ) : (
                             <>
+                              <TitleCell row={d} showBadges={false} />
                               <td>
                                 {d.statusLabel}
                                 {d.buyPush ? (
@@ -362,7 +364,6 @@ export default function DealsListTable({
                                 ) : null}
                               </td>
                               <ScoreCell row={d} />
-                              <TitleCell row={d} showBadges={false} />
                               <td className="meta">{d.area}</td>
                               <td className="meta">{d.priceLabel}</td>
                               <td>
