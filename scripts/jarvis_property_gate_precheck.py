@@ -751,7 +751,8 @@ class TileReader:
 
                 from PIL import Image
 
-                img = Image.open(io.BytesIO(r.content)).convert("RGBA")
+                # タイルは PNG だけ。ほかの形式の読み取り部には通さない
+                img = Image.open(io.BytesIO(r.content), formats=("PNG",)).convert("RGBA")
             elif r.status_code != 404:
                 self.errors += 1
         except Exception:

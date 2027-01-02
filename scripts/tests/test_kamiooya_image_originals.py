@@ -43,6 +43,16 @@ class OriginalImagesTest(unittest.TestCase):
         with patch.object(mod.Image,'open',return_value=image):
             size,kind=mod.image_info(b'jpeg-camera-original')
         self.assertEqual(size,(400,300));self.assertEqual(kind,('image/jpeg','.jpg'))
+    def test_other_formats_are_refused_before_their_decoder_runs(self):
+        # Pillow の穴は TIFF・PSD などの読み取り部に多い。外部の画像は JPEG/PNG/WEBP の読み取り部にしか通さない（アイテム570）
+        def enc(fmt,**kw):
+            b=io.BytesIO();Image.new('RGB',(8,8),'red').save(b,format=fmt,**kw);return b.getvalue()
+        for fmt in ('TIFF','BMP','GIF'):
+            with self.assertRaisesRegex(ValueError,'unsupported_image'):mod.image_info(enc(fmt))
+        self.assertEqual(mod.image_info(enc('PNG')),((8,8),('image/png','.png')))
+        self.assertEqual(mod.image_info(enc('WEBP')),((8,8),('image/webp','.webp')))
+        mpo=enc('MPO',save_all=True,append_images=[Image.new('RGB',(8,8),'blue')])
+        self.assertEqual(mod.image_info(mpo),((8,8),('image/jpeg','.jpg')))  # カメラの MPO は JPEG の読み取り部が返す
     def test_parallel_budget_reservations_are_bounded(self):
         from concurrent.futures import ThreadPoolExecutor
         budget=mod.StorageBudget(80_000_000_000-10)

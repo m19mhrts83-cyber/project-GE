@@ -38,7 +38,7 @@ def png_bytes(path: Path) -> bytes:
         if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= MAX_BYTES:
             raise ValueError()
         raw = path.read_bytes()
-        with Image.open(io.BytesIO(raw)) as im:
+        with Image.open(io.BytesIO(raw), formats=('PNG',)) as im:  # PNG 以外の読み取り部に通さない
             if im.format != 'PNG' or getattr(im, 'n_frames', 1) != 1 or im.width < 100 or im.height < 50 or im.width * im.height > 20_000_000:
                 raise ValueError()
             im.verify()

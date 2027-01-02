@@ -106,7 +106,8 @@ def build_attachment(row: dict, root: Path = ARCHIVE) -> tuple[dict, bytes]:
         if original!=expected or not urlsplit(original).hostname in ("westudy.co.jp","www.westudy.co.jp") or original==url:
             raise ValueError("invalid_original_provenance")
         from PIL import Image
-        with Image.open(io.BytesIO(data)) as im:
+        # 先頭バイトで見た形式だけを読み取り部に通す（MPO は JPEG が返す）
+        with Image.open(io.BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as im:
             meta.update(original_source_url=original,image_width=im.width,image_height=im.height)
     return meta, data
 

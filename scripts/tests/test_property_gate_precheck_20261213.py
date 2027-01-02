@@ -141,6 +141,17 @@ class HazardTest(unittest.TestCase):
         self.assertFalse(hz["ok"])  # 読めなかった時は「なし」と言わない
 
 
+class HazardTileFormatTest(unittest.TestCase):
+    def test_non_png_tile_is_an_error_not_a_colour(self) -> None:
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGBA", (256, 256), (255, 183, 183, 255)).save(buf, format="TIFF")
+        reader = pc.TileReader(getter=lambda url, **kw: FakeResp(200, content=buf.getvalue()))
+        self.assertIsNone(reader.pixel(pc.FLOOD_LAYER, 35.0, 137.0))
+        self.assertEqual(reader.errors, 1)  # PNG 以外は読み取り部に通さず、読めなかったとして数える（アイテム570）
+
+
 class ListingPageTest(unittest.TestCase):
     def test_login_wall_is_recorded_not_read(self) -> None:
         html = '<form><input type="password" name="p"/></form>ログイン'
