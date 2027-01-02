@@ -59,8 +59,12 @@ export async function loadScorecard(
   if (riskRes.error) throw new Error(`成績表: 読み取り失敗 ${JSON.stringify(riskRes.error)}`);
   const capital = riskRes.data?.capital_jpy != null ? Number(riskRes.data.capital_jpy) : null;
 
-  const daily = await allRows<{ trade_date: string; equity: number }>(() =>
-    sb.from("trade_daily_pnl").select("trade_date, equity").eq("mode", "paper").order("trade_date")
+  const daily = await allRows<{
+    trade_date: string;
+    equity: number;
+    payload?: { capital_jpy?: number | string | null } | null;
+  }>(() =>
+    sb.from("trade_daily_pnl").select("trade_date, equity, payload").eq("mode", "paper").order("trade_date")
   );
   const positions = await allRows<{
     symbol: string; opened_at: string; closed_at: string | null; status: string;
