@@ -147,13 +147,14 @@ export function buildMissions(index: MissionIndex, rows: ConclusionRow[], now: n
   const issues = new Map<string, IssueView[]>();
   let unlinked = 0;
 
-  for (const [key, list] of byKey) {
+  for (const [key, all] of byKey) {
     const no = threads.get(key.split(":")[0]);
     if (!no) {
       unlinked++;
       continue;
     }
-    list.sort((a, b) => Date.parse(b.decided_at) - Date.parse(a.decided_at) || b.id - a.id);
+    // コメントは決定ではない
+    const list = all.filter((r) => r.action !== "comment").sort((a, b) => Date.parse(b.decided_at) - Date.parse(a.decided_at) || b.id - a.id);
     // 取り消しの行は本文を持たないので、見せる文は元の判断の方
     const texts = list.filter((r) => r.action !== "revoke");
     const top = texts[0];

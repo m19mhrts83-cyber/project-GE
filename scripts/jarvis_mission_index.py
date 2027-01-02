@@ -2,6 +2,8 @@
 # -*- coding: utf-8 -*-
 """ミッションの対応表（番号・テーマ・元スレッド・アイテム・状態）を sync_meta の mission_index へ写す（アイテム865・AI を呼ばない）。
 
+一緒に、前からの判断の行のうち操作の答え（マージしてよい、など）の ID を decision_marks へ写す。元の行は変えない。
+
 正本は Mac の中の JSON（テーマ名を含むので公開リポに置かない）。形の見本は --example。
 読む側: ダッシュボードの /missions と、寿限無の判断の照会（jugemu_decision_lookup）。
 
@@ -23,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jarvis_owner_decision_log as odl  # noqa: E402
 
 META_KEY = "mission_index"
+MARKS_KEY = "decision_marks"
 DEFAULT_FILE = Path(os.environ.get("JARVIS_MISSION_INDEX_FILE") or Path.home() / ".orca/bots/001/memory/mission_index.json")
 STATES = ("open", "partly", "concluded", "dropped")
 _MISSION_KEYS = {"no", "title", "aliases", "thread", "items", "state", "open_note", "restricted", "docs"}
@@ -92,6 +95,36 @@ def problems(index: Any) -> list[str]:
     return out
 
 
+def decision_marks(rows: list[dict[str, Any]]) -> dict[str, str]:
+    """行の ID → answer_kind の印。行に印がある物と、ミッションの結論は入れない。"""
+    out = {}
+    for r in rows:
+        if r.get("target_type") == "mission" or (r.get("payload") or {}).get("answer_kind"):
+            continue
+        kind = odl.answer_kind(r.get("final_text"))
+        if kind:
+            out[str(r["id"])] = kind
+    return out
+
+
+def _all_decisions(sb) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    while True:
+        part = (sb.table("owner_decisions").select("id,target_type,target_id,final_text,payload").order("id")
+                .range(len(out), len(out) + 999).execute().data or [])
+        out += part
+        if len(part) < 1000:
+            return out
+
+
+def _put(sb, key: str, obj: Any) -> bool:
+    """写して読み直す。同じなら True。"""
+    value = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    sb.table("sync_meta").upsert({"key": key, "value": value, "updated_at": datetime.now(timezone.utc).isoformat()}, on_conflict="key").execute()
+    back = sb.table("sync_meta").select("value").eq("key", key).limit(1).execute().data or []
+    return bool(back) and back[0]["value"] == value
+
+
 def missing_conclusions(index: dict, target_ids: list[str]) -> list[str]:
     """締めた（concluded・partly）のに、結論の行が1つも無いミッションの番号。"""
     have = {t.split(":")[0] for t in target_ids}
@@ -121,18 +154,18 @@ def main(argv: list[str] | None = None) -> int:
     if sb is None:
         print("supabase の env が無い", file=sys.stderr)
         return 2
-    rows = sb.table("owner_decisions").select("target_id").eq("target_type", "mission").limit(1000).execute().data or []
+    every = _all_decisions(sb)
+    rows = [r for r in every if r["target_type"] == "mission"]
+    marks = decision_marks(every)
     gone = missing_conclusions(index, [r["target_id"] for r in rows])
     print(f"ミッション {len(index['missions'])}件・論点の補足 {len(index.get('issues', {}))}件・結論の行 {len(rows)}件")
     print(f"締めたのに結論の行が無い: {'・'.join(gone) or 'なし'}")
+    print(f"操作の答えの印: {len(marks)}件（判断ログ {len(every)}行）")
     if not args.apply:
         print("確かめただけ（写すには --apply）")
         return 0
-    value = json.dumps(index, ensure_ascii=False, separators=(",", ":"))
-    now = datetime.now(timezone.utc).isoformat()
-    sb.table("sync_meta").upsert({"key": META_KEY, "value": value, "updated_at": now}, on_conflict="key").execute()
-    back = sb.table("sync_meta").select("value").eq("key", META_KEY).limit(1).execute().data or []
-    if not back or back[0]["value"] != value:
+    # 印が先。照会は両方そろうまで止まる
+    if not (_put(sb, MARKS_KEY, {"v": 1, "marks": marks}) and _put(sb, META_KEY, index)):
         print("写した後の読み直しが合わない", file=sys.stderr)
         return 1
     print("写した（読み直し一致）")

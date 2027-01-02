@@ -281,6 +281,27 @@ MISSION_KIND = "mission_conclusion"
 _MISSION_KEY = re.compile(r"\d{10}\.\d{6}:\d+:[a-z]\d+")
 
 
+# その場の操作への了承（マージ・本番への適用など）。今の決定を選ぶ時に外すための印（payload.answer_kind）を付ける
+_OP_VERB = r"(?:再?デプロイ|マージ|適用|反映|再起動|SQL|表の反映)(?:し|する)?|当て(?:る)?"
+_OPERATION = re.compile(
+    rf"(?:(?:[0-9]+[本件つ]とも|2つとも|全部|今すぐ|大佐が)\s*)?(?:{_OP_VERB})(?:(?:て|と|、|まで|進める|\s)*(?:{_OP_VERB}|登録し|登録する|実行))*(?:まで進める|てよい|てください|て)?")
+_SHOW_AGAIN = re.compile(r"(?:もう一回|もう一度|再度|改めて|ブロックコードで).*(?:出|見せ|表示|出力|送っ|貼っ).*")
+_KEEPS_RULE = re.compile(r"今後|以後|次回|毎回|いつも|次から|この種|同じ型")
+
+
+def answer_kind(text: str | None) -> str | None:
+    """中身の判断でない答えの印。operation＝マージしてよい、など／show_again＝もう一回出して、など。判断なら None。
+
+    答えが2つ以上ある時は、全部が同じ種類の時だけ付ける（判断が混ざる行を落とさない）。今後の決まりが添えてあれば付けない。"""
+    parts = [ln.rsplit("→", 1)[-1].strip() for ln in (text or "").splitlines() if ln.strip()]
+    if not parts or any(_KEEPS_RULE.search(p) for p in parts):
+        return None
+    bare = [re.sub(r"\s*[（(][^（()）]*[)）]$", "", p).rstrip("。") for p in parts]
+    if all(_OPERATION.fullmatch(p) for p in bare):
+        return "operation"
+    return "show_again" if all(len(p) <= 40 and _SHOW_AGAIN.fullmatch(p) for p in bare) else None
+
+
 def valid_from_iso(raw: str) -> str:
     """使い始める日。日付だけなら、その日の始まり（日本時間）から。"""
     s = (raw or "").strip()
@@ -409,13 +430,13 @@ def revoke_row(args: argparse.Namespace, original: dict[str, Any], same_case: li
 
 
 def check_prev_version(sb, row: dict[str, Any], prev_id: int) -> None:
-    """前の版と題目・対象が同じで、時刻が後か。違うと上書きにならず、2つとも「今の決定」に見える。"""
+    """前の版と題目・対象が同じで、時刻が前でないか（同じ時刻は、記録だけを直す版。ID が後の方が今の版）。違うと上書きにならず、2つとも「今の決定」に見える。"""
     old, _ = fetch_revoke_target(sb, prev_id)
     if (old["target_type"], old["target_id"]) != (row["target_type"], row["target_id"]):
         raise RevokeError(f"ID {prev_id} は別の論点の行")
     if old.get("subject") != row["subject"]:
         raise RevokeError(f"題目が前の版と違う。同じ文にする: {old.get('subject')}")
-    if row.get("decided_at") and _when(row["decided_at"]) <= _when(old.get("decided_at")):
+    if row.get("decided_at") and _when(row["decided_at"]) < _when(old.get("decided_at")):
         raise RevokeError("決めた時刻が、前の版より前")
 
 

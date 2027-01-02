@@ -61,6 +61,8 @@ class ConclusionTest(unittest.TestCase):
         for bad in (dict(old, subject="別の題"), dict(old, target_id="1700000001.000001:11:p2"), dict(old, at="2027-01-03T00:00:00+00:00")):
             code, err, rows = self.run_cli(v2, [row(1, **bad)])
             self.assertEqual((code, len(rows)), (2, 1), err)
+        # 同じ時刻の直しの行は足せる（ID が後の方が今の版）
+        self.assertEqual(self.run_cli(v2, [row(1, **dict(old, at="2027-01-01T15:00:00+00:00"))])[0], 0)
         self.assertEqual(self.run_cli(v2, [])[0], 2)
 
     def test_ordinary_rows_are_unchanged(self):
@@ -68,6 +70,30 @@ class ConclusionTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(set(rows[0]["payload"]), {"entry", "scope", "v", "idem_key", "outcome", "source_detail"})
         self.assertNotIn("review_on", rows[0])
+
+
+class AnswerKindTest(unittest.TestCase):
+    def test_operations_are_marked_and_decisions_are_not(self):
+        for t in ("マージしてよい", "マージする（おすすめ）", "2本ともマージして", "当ててマージしてよい", "大佐がマージして", "今すぐ反映してよい（大佐が段取り）",
+                  "マージして再起動して", "マージと表の反映", "適用してよい", "入れますか → マージしてよい", "A? → マージする\nB? → 当ててよい"):
+            self.assertEqual(odl.answer_kind(t), "operation", t)
+        for t in ("もう一回出して", "ブロックコードで出力して"):
+            self.assertEqual(odl.answer_kind(t), "show_again", t)
+        for t in ("", None, "この版で1/4に送る", "直した版で送る", "マージしてよい（今後この種は任せる）", "マージして明朝から出す", "マージして一人だけに出す",
+                  "A? → マージする\nB? → 青にする", "マージしない", "まだマージしないで", "1週間だけ使う", "送ってよい"):
+            self.assertIsNone(odl.answer_kind(t), t)
+
+    def test_marks_skip_marked_rows_and_conclusions(self):
+        r = lambda i, **o: {"id": i, "target_type": "item", "final_text": "マージしてよい", "payload": {}, **o}
+        self.assertEqual(mi.decision_marks([r(1), r(2, payload={"answer_kind": "operation"}), r(3, target_type="mission"), r(4, final_text="青"), r(5, final_text="もう一回出して")]),
+                         {"1": "operation", "5": "show_again"})
+
+    def test_new_item_answers_carry_the_mark(self):
+        import jarvis_orca_item_decisions_sync as sync
+        ev = [{"id": "q", "kind": "commented", "actor": {"kind": "bot"}, "at": 1, "data": {"text": "入れますか\n   - 当ててマージしてよい\n   - 青にする"}}]
+        ans = lambda i, t: {"id": f"a{i}", "kind": "commented", "actor": {"kind": "owner"}, "at": 1000 + i, "data": {"text": t, "answers": "q"}}
+        rows = sync.owner_answer_rows({"number": 1, "title": "架空"}, ev + [ans(1, "当ててマージしてよい"), ans(2, "青にする")], 0)
+        self.assertEqual([x["payload"].get("answer_kind") for x in rows], ["operation", None])
 
 
 class IndexTest(unittest.TestCase):

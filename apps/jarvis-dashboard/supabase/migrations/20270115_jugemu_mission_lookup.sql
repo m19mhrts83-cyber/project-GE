@@ -1,9 +1,9 @@
 -- ジュゲムの判断の照会を、ミッションの結論に合わせる（アイテム865）
--- 前提: 20270101 → 20270107 → 20270108、それと **sync_meta の mission_index**（scripts/jarvis_mission_index.py --apply）。
--- 対応表が無いまま当てると、照会は mission_index_missing で止まる（本人限定の件を見分けられないため）。
--- 戻す時: rollback/20270115_jugemu_mission_lookup_drop.sql → 20270107 → 20270108
+-- 前提: 20270101 → 20270107 → 20270108、それと **sync_meta の mission_index・decision_marks**（scripts/jarvis_mission_index.py --apply が両方写す）。
+-- どちらかが無いまま当てると、照会は mission_index_missing・decision_marks_missing で止まる（本人限定の件・操作の答えを見分けられないため）。
+-- 戻す時: rollback/20270115_jugemu_mission_lookup_drop.sql → 20270107 → 20270108（間は照会を休ませる。手順は rollback の先頭）
 --
--- 変えるのは、読む元のビュー・状態のビュー・照会の関数の3つ。足すのは対応表のビュー2つと補助の関数3つ。
+-- 変えるのは、読む元のビュー・状態のビュー・照会の関数の3つ。足すのは対応表と印のビュー3つ、補助の関数2つ。
 -- 表・19ビュー・catalog・鍵・名前を伏せる関数は変えない。正本には何も書かない。
 begin;
 
@@ -31,24 +31,17 @@ as $$
               else jugemu_private.until_at(p) end
 $$;
 
--- アイテムの答えのうち、中身の判断でない物。show_again＝もう一回出して、など／operation＝マージしてよい、など。
--- 「問い → 答え」の形は答えだけを見る。問いが2つ以上ある答えと、長い答えは、判断が混ざりうるので対象にしない
-create or replace function jugemu_private.operation_kind(p_surface text, p_answer text)
+-- 中身の判断でない答えの印。operation＝マージしてよい、など／show_again＝もう一回出して、など。
+-- ここでは文を読まない。印を付けるのは scripts/jarvis_owner_decision_log.py の answer_kind だけ（新しい行は payload.answer_kind、前からの行はこの表）
+create or replace view jugemu_private.v_decision_marks as
+  select (s.value::jsonb) -> 'marks' as marks from public.sync_meta s where s.key = 'decision_marks';
+
+-- 締める手順で書いた結論の題と文だけに使う。決まった3語を外してから、いつもの伏せる形に掛ける。
+-- 前に漢字・カタカナが続く時（小松野さん、〇〇管理会社）は別の名前かもしれないので外さない
+create or replace function jugemu_private.without_known_words(p text)
 returns text language sql immutable set search_path = ''
 as $$
-  select case when p_surface <> 'orca_item' or p_answer ~ '→.*→' or char_length(a) > 40
-                or a ~ '今後|次回|毎回|いつも|次から' then null -- 決まりが添えてある答えは判断として残す
-              when a ~ '^(もう一回|もう一度|再度|改めて|ブロックコードで).*(出|見せ|表示|出力|送っ|貼っ)' then 'show_again'
-              when a ~ '^(大佐が)?(マージ|デプロイ|再デプロイ)(し|す|を)' then 'operation' end
-    from (select btrim(regexp_replace(coalesce(p_answer, ''), '^.*→', '')) as a) t
-$$;
-
--- 結論の行に使う、伏せる形。「さん」「会社」などの言葉だけでは伏せない（結論の文には取引先名・金額を入れない決まり）。
--- 金額・電話・メール・長い番号・住所は今までどおり伏せる。名前の一覧との突き合わせ（known_name_ids）も同じように掛かる
-create or replace function jugemu_private.looks_private_conclusion(p text)
-returns boolean language sql immutable set search_path = ''
-as $$
-  select normalize(coalesce(p, ''), NFKC) ~ '[0-9]\s*(万|億|千)?円|[0-9]\s*[万億]|[¥$]\s*[0-9]|@|0[0-9]{1,3}-[0-9]{2,4}-[0-9]{3,4}|[0-9]{7,}|\(株\)|㈱|株式会社|有限会社|合同会社|号室|[都道府県市区町村].{0,8}[0-9]|丁目|番地'
+  select regexp_replace(normalize(coalesce(p, ''), NFKC), '(?<![一-龠々ァ-ヶー])(松野さん|番頭さん|管理会社)', '＿', 'g')
 $$;
 
 -- 読む元。20270108 との違いは、本人限定のミッションの行を除くことだけ
@@ -79,7 +72,7 @@ create or replace view jugemu_private.v_decision_source as
                          or o.payload ->> 'thread_ts' = m.thread
                          or position(replace(m.thread, '.', '') in coalesce(o.payload ->> 'link', '')) > 0));
 
--- 1行ごとの状態。20270107 との違いは、開始日（not_started）・操作の答え（operation）・結論の行の読み方・is_conclusion の列
+-- 1行ごとの状態。20270107 との違いは、開始日（not_started）・操作の答え（operation）・結論の行の読み方・is_conclusion／confirmed／is_current の列
 create or replace view jugemu_private.v_decision_state as
   with b as (
     select s.*, coalesce(s.payload ->> 'outcome', '') as outcome,
@@ -88,10 +81,12 @@ create or replace view jugemu_private.v_decision_state as
            s.payload ->> 'valid_from' as from_raw,
            -- ミッションの結論。松野さんが紙で確かめた文なので、言葉づかいから保留・聞き返しと読まない
            s.target_type = 'mission' as is_conclusion,
-           jugemu_private.operation_kind(s.surface, s.final_text) as op,
-           -- 同じ件の印。アイテムは1つの題に問いがいくつも付くので、問いの文まで見る
-           md5(concat_ws('|', s.target_type, s.target_id, coalesce(nullif(jugemu_private.norm(s.subject), ''), 'id' || s.id),
-             case when s.surface = 'orca_item' then jugemu_private.norm(s.ai_proposal) end)) as case_key
+           -- 締める手順（CLI）で書いた結論の行か
+           s.target_type = 'mission' and starts_with(coalesce(s.payload ->> 'idem_key', ''), 'mission:' || s.target_id || ':v') as confirmed,
+           case when s.target_type <> 'mission' then coalesce(s.payload ->> 'answer_kind', (select k.marks from jugemu_private.v_decision_marks k) ->> s.id::text) end as op,
+           -- 同じ件の印。ミッションは論点の鍵だけで決める（題が変わっても同じ論点）。アイテムは1つの題に問いがいくつも付くので、問いの文まで見る
+           case when s.target_type = 'mission' and s.target_id <> '-' then md5('mission|' || s.target_id) else md5(concat_ws('|', s.target_type, s.target_id, coalesce(nullif(jugemu_private.norm(s.subject), ''), 'id' || s.id),
+             case when s.surface = 'orca_item' then jugemu_private.norm(s.ai_proposal) end)) end as case_key
       from jugemu_private.v_decision_source s
   ), c as (
     select b.*,
@@ -130,6 +125,14 @@ create or replace view jugemu_private.v_decision_state as
     select w.*, case when not no_last and (last_at, last_id) > (decided_at, id) then last_id end as newer_id,
            target_id <> '-' and coalesce(last_comment_at > decided_at, false) as commented_later
       from w
+  ), e as (
+    -- 論点ごとの今の版＝判断でない行・操作の答え・置き換え済みを除いた、一番新しい行。
+    -- それが取り消し・保留・未回答なら、今の版は無い（古い版を戻さない）。開始前・期限切れは今の版のまま、使えるかは state で分かる
+    select d.*, own_state in ('decided', 'not_started', 'expired', 'expiry_unreadable')
+             and newer_id is null and id = first_value(id) over (
+               partition by case when target_type in ('mission', 'item') and target_id <> '-' then target_type || '|' || target_id else case_key end
+               order by own_state in ('proposal_only', 'not_a_decision', 'operation') or newer_id is not null, decided_at desc, id desc) as is_current
+      from d
   )
   select data, id as decision_id, decided_at, surface, target_type, target_id, subject, jugemu_private.norm(subject) as subject_norm,
          case when newer_id is not null then 'superseded' when own_state = 'decided' and commented_later then 'commented_later' else own_state end as state,
@@ -148,13 +151,13 @@ create or replace view jugemu_private.v_decision_state as
          until_raw is not null or ledger_valid_until is not null as expiry_recorded,
          payload ->> 'run_id' as run_id,
          case when payload ->> 'link' ~ '^https://[a-z0-9-]+\.slack\.com/archives/' then payload ->> 'link' end as ref_url,
-         is_conclusion
-    from d;
+         is_conclusion, confirmed, is_current
+    from e;
 
-revoke all on jugemu_private.v_mission, jugemu_private.v_mission_issue from public, anon, authenticated, service_role, jugemu_reader;
-revoke all on function jugemu_private.from_at(text), jugemu_private.operation_kind(text, text), jugemu_private.looks_private_conclusion(text) from public, anon, authenticated, service_role;
-grant select on jugemu_private.v_mission, jugemu_private.v_mission_issue to jugemu_reader;
-grant execute on function jugemu_private.from_at(text), jugemu_private.operation_kind(text, text), jugemu_private.looks_private_conclusion(text) to jugemu_reader;
+revoke all on jugemu_private.v_mission, jugemu_private.v_mission_issue, jugemu_private.v_decision_marks from public, anon, authenticated, service_role, jugemu_reader;
+revoke all on function jugemu_private.from_at(text), jugemu_private.without_known_words(text) from public, anon, authenticated, service_role;
+grant select on jugemu_private.v_mission, jugemu_private.v_mission_issue, jugemu_private.v_decision_marks to jugemu_reader;
+grant execute on function jugemu_private.from_at(text), jugemu_private.without_known_words(text) to jugemu_reader;
 
 -- 入口。20270108 との違いは、ミッションの番号で引けること・題と状態（mission）・今の版（current）
 create or replace function public.jugemu_decision_lookup(
@@ -186,6 +189,9 @@ begin
   if not exists (select 1 from jugemu_private.v_mission) then
     return head || jsonb_build_object('ok', false, 'kind', 'mission_index_missing');
   end if;
+  if not exists (select 1 from jugemu_private.v_decision_marks where jsonb_typeof(marks) = 'object') then
+    return head || jsonb_build_object('ok', false, 'kind', 'decision_marks_missing');
+  end if;
   -- ミッションを名指しした問い。1つに決まる時だけ、題と状態を付ける
   select jsonb_build_object('no', (array_agg(m.no))[1], 'title', (array_agg(m.title))[1], 'state', (array_agg(m.state))[1],
            'has_open_points', (array_agg(m.state))[1] in ('open', 'partly'), 'state_only', bool_or(m.restricted)), (array_agg(m.thread))[1]
@@ -203,8 +209,9 @@ begin
     select * from jugemu_private.v_decision_state
   ), hit as (
     select s.*, p_target_id is not null as same_case,
-           case when s.is_conclusion then jugemu_private.looks_private_conclusion(concat_ws(' ', s.subject, s.decision, s.question, s.reason, s.condition))
-                else jugemu_private.looks_private(concat_ws(' ', s.subject, s.decision, s.question, s.reason, s.condition)) end as private_text
+           -- 例外は、確認済みの結論の題と文だけ。問い・理由・条件は今までどおり
+           jugemu_private.looks_private(concat_ws(' ', case when s.confirmed then jugemu_private.without_known_words(s.subject) else s.subject end,
+             case when s.confirmed then jugemu_private.without_known_words(s.decision) else s.decision end, s.question, s.reason, s.condition)) as private_text
       from st s
      where (p_topic is null or position(topic_norm in s.subject_norm) > 0)
        and (p_target_id is null or (s.target_type = p_target_type and case when by_no
@@ -220,14 +227,10 @@ begin
                      when h.scope = 'standing' or h.same_case then null
                      when h.scope = 'once' then 'once_only' else 'scope_unknown' end as why0
       from hit h
-  ), newest as (
-    -- アイテムで引いて複数当たった時の、今の版。一番新しい答えが既決の時だけ
-    select case when state = 'decided' then decision_id end as id
-      from hit where p_target_type = 'item' order by decided_at desc, decision_id desc limit 1
   ), top as materialized (
     -- ミッションの番号で引いた時は、論点を全部返す
     select * from ranked
-     order by decision_id is not distinct from (select id from newest) desc, why0 is null desc, decided_at desc, decision_id desc
+     order by p_target_id is not null and is_current desc, why0 is null desc, decided_at desc, decision_id desc
      limit case when by_no then 40 else 5 end
   ), named as materialized (
     -- 名前の突き合わせは、返す行にだけ行う（全部の行に行うと時間がかかる）
@@ -237,8 +240,8 @@ begin
   ), page as (
     select m.*, case when m.state = 'decided' and m.hide then 'text_withheld' else m.why0 end as why_not from marked m
   )
-  select (select max(data) from st), (select count(*) from hit), (select id from newest), jsonb_agg(jsonb_build_object(
-      'decision_id', decision_id, 'current', decision_id is not distinct from (select id from newest), 'decided_at', decided_at, 'surface', surface, 'target_type', target_type, 'target_id', target_id,
+  select (select max(data) from st), (select count(*) from hit), (select case when count(*) = 1 then max(decision_id) end from hit where is_current), jsonb_agg(jsonb_build_object(
+      'decision_id', decision_id, 'current', is_current, 'decided_at', decided_at, 'surface', surface, 'target_type', target_type, 'target_id', target_id,
       'reusable', why_not is null, 'not_reusable_reason', why_not, 'state', state, 'scope', scope,
       -- 本文は既決の行だけ
       'subject', case when not hide then subject end,
@@ -248,7 +251,7 @@ begin
       'condition', case when state = 'decided' and not hide then condition end,
       'condition_recorded', condition is not null,
       'valid_until', valid_until, 'expiry_recorded', expiry_recorded, 'superseded_by', superseded_by,
-      'run_id', run_id, 'ref_url', ref_url) order by decision_id is not distinct from (select id from newest) desc, why_not is null desc, decided_at desc, decision_id desc)
+      'run_id', run_id, 'ref_url', ref_url) order by p_target_id is not null and is_current desc, why_not is null desc, decided_at desc, decision_id desc)
     into src, n, current_id, got from page;
   -- 元が空なのは「判断なし」ではなく故障として扱う
   if src is null then return head || jsonb_build_object('ok', false, 'kind', 'source_empty'); end if;

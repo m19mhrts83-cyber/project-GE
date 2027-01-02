@@ -55,7 +55,7 @@ const TOOLS = [
   {
     name: LOOKUP,
     description:
-      "松野さんの前の判断を、題目・対象・ID で引く（最大5件）。ミッションの結論は target_type=mission と番号（例 003、枝番 006-1）で、そのミッションの論点が並ぶ。reusable が true の時だけ、その判断をそのまま使ってよい。false は not_reusable_reason のとおりで、基準として使わない。今の版は current が true の行で、ID は current_decision_id。mission_open は協議中で結論がまだ無い、mission_state_only は題と状態だけを見せる件。" +
+      "松野さんの前の判断を、題目・対象・ID で引く（最大5件）。ミッションの結論は target_type=mission と番号（例 003、枝番 006-1）で、そのミッションの論点が並ぶ。reusable が true の時だけ、その判断をそのまま使ってよい。false は not_reusable_reason のとおりで、基準として使わない。今の版は current が true の行（論点ごとに1つ）。current でも、開始前・期限切れは reusable が false なので使わない。1つに決まる時だけ current_decision_id に ID が入る。mission_open は協議中で結論がまだ無い、mission_state_only は題と状態だけを見せる件。" +
       "result が no_match でも「判断していない」とは限らない。読めない時（isError）は判断なしと扱わず止める。理由は本人の言葉だけで、無ければ補わない。",
     inputSchema: {
       type: "object",

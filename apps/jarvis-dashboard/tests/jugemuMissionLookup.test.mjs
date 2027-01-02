@@ -4,22 +4,27 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
+import { buildMissions, parseMissionIndex } from "../lib/missions.ts";
 
 const sql = (f) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), "utf8");
 const M07 = sql("migrations/20270107_jugemu_decision_lookup.sql");
 const M08 = sql("migrations/20270108_jugemu_decision_lookup_live.sql");
-const M15 = sql("migrations/20270115_jugemu_mission_lookup.sql");
+// 時刻を動かして試すため、now() だけを試験の時計に替える
+const CLOCK = "current_setting('test.now')::timestamptz";
+const M15 = sql("migrations/20270115_jugemu_mission_lookup.sql").replaceAll("now()", CLOCK);
 const DROP = sql("rollback/20270115_jugemu_mission_lookup_drop.sql");
 const TOKEN = "t".repeat(64);
 const T1 = "1700000001.000001";
 const T2 = "1700000002.000002";
 const T3 = "1700000003.000003";
+const T4 = "1700000004.000004";
 const INDEX = {
   v: 1,
   missions: [
     { no: "901", title: "付せんの色と置き場", aliases: ["ふせん会議"], thread: T1, items: [11], state: "concluded" },
     { no: "902", title: "本人だけの架空の件", thread: T2, items: [12], state: "open", restricted: true },
     { no: "903", title: "会議の時間の相談", thread: T3, items: [13], state: "open" },
+    { no: "904", title: "期間つきの試し", thread: T4, items: [51], state: "concluded" },
   ],
   issues: { [`${T1}:11:p2`]: { no: "901-2" } },
 };
@@ -35,6 +40,14 @@ const look = async (q) => {
   const names = Object.keys(q);
   await db.exec("set role anon");
   try { return (await db.query(`select public.jugemu_decision_lookup(${names.map((n, i) => `p_${n} => $${i + 1}`)}) r`, names.map((n) => q[n]))).rows[0].r; } finally { await db.exec("reset role"); }
+};
+const setClock = (t) => db.query("select set_config('test.now', $1, false)", [t]);
+const setMarks = (marks) => db.query("insert into public.sync_meta (key, value) values ('decision_marks', $1) on conflict (key) do update set value = excluded.value", [JSON.stringify({ v: 1, marks })]);
+// 画面に出る論点と判断 ID・状態（本番と同じ行を画面の組み立てに通す）
+const screen = async (now) => {
+  const rows = (await db.query("select id::int, decided_at, action, null as employee, target_id, subject, final_text, payload from public.owner_decisions where target_type = 'mission'")).rows;
+  const all = buildMissions(parseMissionIndex(INDEX), rows.map((r) => ({ ...r, decided_at: r.decided_at.toISOString() })), Date.parse(now));
+  return Object.fromEntries(all.missions.flatMap((m) => m.issues).map((i) => [i.key, [i.decisionId, i.state]]));
 };
 const mission = (no) => look({ target_type: "mission", target_id: no });
 const ids = (r) => r.rows.map((x) => x.decision_id);
@@ -59,11 +72,12 @@ before(async () => {
     insert into public.kurashift_re_vendors values ('カクウ商店');`);
   await db.exec(`${sql("migrations/20270101_jugemu_read.sql").split("-- ---------------------------------------------------------------- 許したビュー")[0]}\ncommit;`);
   await db.query("insert into jugemu_private.tokens (label, token_sha256) values ('test', $1)", [createHash("sha256").update(TOKEN).digest("hex")]);
+  await setClock("2027-01-02T12:00:00+09:00");
   await db.exec(M07); await db.exec(M08); await db.exec(M15);
   await db.exec(M15); // 当て直しても同じ
   const s = (t) => `ミッション901 結論：${t}`;
   await put(1, { target_id: `${T1}:11:p1`, subject: s("色"), final_text: "赤にする" });
-  await put(2, { target_id: `${T1}:11:p1`, subject: s("色"), final_text: "松野さんが確かめてから青にする", decided_at: "2026-12-02T00:00:00Z" });
+  await put(2, { target_id: `${T1}:11:p1`, subject: s("色"), final_text: "松野さんが確かめてから青にする", decided_at: "2026-12-02T00:00:00Z", payload: { scope: "standing", idem_key: `mission:${T1}:11:p1:v2` } });
   await put(3, { target_id: `${T1}:11:p2`, subject: s("置き場"), final_text: "机の右", payload: { scope: "once" } });
   await put(4, { target_id: `${T1}:11:p3`, subject: s("まだ先の試し"), payload: { scope: "once", valid_from: "2999-01-01" } });
   await put(5, { target_id: `${T1}:11:p4`, subject: s("済んだ試し"), payload: { scope: "once", valid_until: "2026-12-10" } });
@@ -88,6 +102,8 @@ test("対応表が無い・空の時は止まる。形が壊れている時も�
   await setIndex("{");
   await assert.rejects(look({ decision_id: 1 }));
   await setIndex(INDEX);
+  assert.equal((await look({ decision_id: 1 })).kind, "decision_marks_missing");
+  await setMarks({ 33: "show_again", 34: "operation", 41: "operation" });
 });
 
 test("番号で引くと、論点ごとの今の決定が全部返る。言葉づかいで保留・聞き返し・伏せ字にしない", async () => {
@@ -131,23 +147,112 @@ test("アイテムで複数当たった時は、操作の答えを除いた一�
   assert.deepEqual([r.result, r.reusable, r.current_decision_id, ids(r), r.rows.map((x) => x.current)], ["multiple", false, 32, [32, 31, 30], [true, false, false]]);
   // 「もう一回出して」は前の答えを消さない。マージの了承は基準として返さないが、同じ問いの前の答えは置き換える
   assert.deepEqual([(await look({ decision_id: 33 })).rows[0].state, (await look({ decision_id: 34 })).rows[0].state], ["not_a_decision", "operation"]);
-  assert.equal((await db.query("select jugemu_private.operation_kind('orca_item', 'マージしてよい（今後この種は任せる）') k")).rows[0].k, null);
   const held = await look({ target_type: "item", target_id: "41" });
   assert.deepEqual([held.result, held.current_decision_id], ["no_match", null]);
   await put(42, { surface: "orca_item", action: "answer", target_type: "item", target_id: "31", subject: "架空アイテム31", ai_proposal: "次は?", final_text: "後で決める", decided_at: "2026-12-09T00:00:00Z" });
   assert.equal((await look({ target_type: "item", target_id: "31" })).current_decision_id, null); // 一番新しい答えが保留なら、古い版を「今」と言わない
 });
 
+test("今の版は論点ごとに1つ。画面と照会で同じ判断 ID になり、取り消した後に古い版が戻らない", async () => {
+  const same = async (label) => {
+    const now = "2027-01-02T12:00:00+09:00";
+    const r = await mission("901");
+    const shown = await screen(now);
+    const current = Object.fromEntries(r.rows.filter((x) => x.current).map((x) => [x.target_id, x.decision_id]));
+    assert.deepEqual(current, Object.fromEntries(Object.entries(shown).filter(([k, v]) => k.startsWith(T1) && v[1] !== "revoked").map(([k, v]) => [k, v[0]])), label);
+    return current;
+  };
+  const before = await same("はじめ");
+  assert.deepEqual([before[`${T1}:11:p1`], before[`${T1}:11:p3`], before[`${T1}:11:p4`], Object.keys(before).length], [2, 4, 5, 6]);
+  assert.equal((await look({ target_type: "mission", target_id: `${T1}:11:p1` })).current_decision_id, 2);
+  // 題が変わっても同じ論点。古い版は残らない
+  await put(50, { target_id: `${T1}:11:p2`, subject: "ミッション901 結論：置き場（言い直し）", final_text: "机の左", decided_at: "2026-12-05T00:00:00Z" });
+  assert.equal((await same("題を変えた版"))[`${T1}:11:p2`], 50);
+  assert.equal((await look({ decision_id: 3 })).rows[0].state, "superseded");
+  // コメントは決定ではない
+  await put(51, { action: "comment", target_id: `${T1}:11:p1`, final_text: "あとで見る", decided_at: "2026-12-05T00:00:00Z" });
+  assert.equal((await screen("2027-01-02T12:00:00+09:00"))[`${T1}:11:p1`][0], 2);
+  await db.query("delete from public.owner_decisions where id = 51");
+  // 新しい版を取り消す
+  await put(52, { action: "revoke", target_id: `${T1}:11:p1`, subject: "ミッション901 結論：色", final_text: "やめる", decided_at: "2026-12-06T00:00:00Z", payload: { revokes: 2 } });
+  assert.equal((await same("取り消しの後"))[`${T1}:11:p1`], undefined);
+  const one = await look({ target_type: "mission", target_id: `${T1}:11:p1` });
+  assert.deepEqual([one.current_decision_id, one.reusable, one.rows.some((x) => x.reusable || x.decision)], [null, false, false]);
+  assert.deepEqual([(await look({ decision_id: 1 })).rows[0].state, (await look({ decision_id: 2 })).rows[0].reusable], ["superseded", false]);
+  assert.equal((await screen("2027-01-02T12:00:00+09:00"))[`${T1}:11:p1`][1], "revoked");
+  // アイテムも同じ
+  const item = { surface: "orca_item", target_type: "item", target_id: "61", subject: "架空アイテム61", payload: {} };
+  await put(60, { ...item, action: "answer", ai_proposal: "どれ?", final_text: "甲" });
+  await put(61, { ...item, action: "answer", ai_proposal: "どちら?", final_text: "乙", decided_at: "2026-12-02T00:00:00Z" });
+  await put(62, { ...item, action: "answer", ai_proposal: "入れる?", final_text: "当ててマージしてよい", decided_at: "2026-12-03T00:00:00Z", payload: { answer_kind: "operation" } });
+  assert.equal((await look({ target_type: "item", target_id: "61" })).current_decision_id, 61);
+  await put(63, { ...item, action: "revoke", ai_proposal: "どちら?", final_text: "やめる", decided_at: "2026-12-04T00:00:00Z", payload: { revokes: 61 } });
+  assert.equal((await look({ target_type: "item", target_id: "61" })).current_decision_id, null);
+});
+
+test("期間つきの決定: 1/3 は開始前、1/4〜10 は有効、1/11 は期限切れ。ミッションとアイテムの両方・画面も同じ", async () => {
+  const period = { scope: "once", condition: "試行 1/4〜1/10", valid_until: "2027-01-10T23:59:59+09:00" };
+  const at = { decided_at: "2026-12-31T04:15:00Z" };
+  const m = { ...at, target_id: `${T4}:51:p1`, subject: "ミッション904 結論：試し", final_text: "1週間だけ使う" };
+  const i = { ...at, surface: "orca_item", target_type: "item", target_id: "51", subject: "架空アイテム51", ai_proposal: "使いますか", final_text: "1週間だけ使う" };
+  await put(70, { ...m, payload: period });
+  await put(71, { ...i, payload: period });
+  // 開始日時を足した直しの行。決めた時刻は元と同じで、ID が後の方が今の版
+  await put(72, { ...m, payload: { ...period, valid_from: "2027-01-04T09:00:00+09:00" } });
+  await put(73, { ...i, payload: { ...period, valid_from: "2027-01-04T09:00:00+09:00" } });
+  for (const [now, state, shown] of [
+    ["2027-01-03T12:00:00+09:00", "not_started", "not_started"], ["2027-01-04T08:59:59+09:00", "not_started", "not_started"],
+    ["2027-01-04T09:00:00+09:00", "decided", "active"], ["2027-01-10T23:59:00+09:00", "decided", "active"], ["2027-01-11T00:00:00+09:00", "expired", "expired"],
+  ]) {
+    await setClock(now);
+    for (const [q, id] of [[{ target_type: "mission", target_id: "904" }, 72], [{ target_type: "item", target_id: "51" }, 73]]) {
+      const r = await look(q);
+      assert.deepEqual([ids(r), r.current_decision_id, r.rows[0].state, r.reusable, r.rows[0].decision], [[id], id, state, state === "decided", state === "decided" ? "1週間だけ使う" : null], `${now} ${q.target_type}`);
+    }
+    assert.deepEqual((await screen(now))[`${T4}:51:p1`], [72, shown], now);
+  }
+  await setClock("2027-01-02T12:00:00+09:00");
+});
+
+test("伏せ方の例外は、確認済みの結論の題と文の3語だけ。ほかの人名・ほかの欄・ほかの行は今までどおり伏せる", async () => {
+  let id = 100;
+  const key = () => `${T4}:51:p${id}`;
+  const withheld = async (over, mark = true) => {
+    id += 1;
+    const target_id = key();
+    await put(id, { target_id, subject: "ミッション904 結論：伏せ方", final_text: "赤にする", ...over, payload: { scope: "standing", ...(mark ? { idem_key: `mission:${target_id}:v1` } : {}), ...(over.payload || {}) } });
+    const r = (await look({ decision_id: id })).rows[0];
+    assert.equal(r.decision === null, r.not_reusable_reason === "text_withheld");
+    return r.decision === null;
+  };
+  for (const t of ["松野さんが決める", "D 松野さんの時間", "番頭さん（1件ごと）", "管理会社を一覧に載せる", "まとめて松野さんへ説明する"]) assert.equal(await withheld({ final_text: t }), false, t);
+  assert.equal(await withheld({ subject: "ミッション904 結論：管理会社は一覧に載せる" }), false);
+  for (const t of ["林さんに聞く", "森 さんへ渡す", "佐藤さんに頼む", "小松野さんへ渡す", "架空管理会社に頼む", "カクウ管理会社に頼む", "松野さんと林さんで決める", "松野様へ", "架空不動産に頼む", "カクウ商店に頼む", "架空1万円", "先生に聞く", "番頭さんの口座 12345678"]) assert.equal(await withheld({ final_text: t }), true, t);
+  assert.equal(await withheld({ ai_proposal: "松野さんが見ますか" }), true);
+  assert.equal(await withheld({ payload: { condition: "番頭さんが見る時" } }), true);
+  assert.equal(await withheld({ final_text: "松野さんが決める" }, false), true); // 締める手順で書いていない行
+  await db.query("insert into public.owner_decisions (id, decided_at, surface, action, target_type, target_id, subject, final_text, note, payload) values (150, '2026-12-01', 'orca_chat', 'decide', 'mission', $1, '結論', '赤にする', '松野さんの都合', $2)", [`${T4}:51:p150`, { scope: "standing", idem_key: `mission:${T4}:51:p150:v1` }]);
+  assert.equal((await look({ decision_id: 150 })).rows[0].not_reusable_reason, "text_withheld");
+});
+
 test("権限: 対応表のビューと補助の関数は外から読めない。戻して 20270107・20270108 を当てると元の形になる", async () => {
   for (const role of ["anon", "authenticated", "service_role"]) {
     await db.exec(`set role ${role}`);
-    for (const q of ["select * from jugemu_private.v_mission", "select * from jugemu_private.v_mission_issue", "select * from jugemu_private.v_decision_state", "select jugemu_private.operation_kind('orca_item', 'x')"]) await assert.rejects(db.query(q), /permission denied/, `${role} ${q}`);
+    for (const q of ["select * from jugemu_private.v_mission", "select * from jugemu_private.v_mission_issue", "select * from jugemu_private.v_decision_state", "select * from jugemu_private.v_decision_marks", "select jugemu_private.without_known_words('x')"]) await assert.rejects(db.query(q), /permission denied/, `${role} ${q}`);
     await db.exec("reset role");
   }
   assert.deepEqual((await db.query("select pg_get_userbyid(proowner) o, prosecdef d from pg_proc where proname = 'jugemu_decision_lookup'")).rows, [{ o: "jugemu_reader", d: true }]);
   await db.exec(DROP);
   await assert.rejects(look({ decision_id: 3 }));
-  await db.exec(M07); await db.exec(M08);
+  // 戻し方の手順: 鍵を休ませる → 07（試験用の行）→ 08 → 鍵を戻す。本当に止めた鍵は戻らない
+  await db.exec("insert into jugemu_private.tokens (label, token_sha256, revoked_at) values ('old', repeat('0', 64), '2026-12-01T00:00:00Z')");
+  const step = (n) => DROP.split("\n").find((l) => l.startsWith(`--   ${n}. update`)).replace(/^--   \d\. /, "");
+  await db.exec(step(1));
+  await db.exec(M07);
+  assert.equal((await look({ decision_id: 3 })).kind, "not_authorized");
+  await db.exec(M08);
+  await db.exec(step(3));
+  assert.deepEqual((await db.query("select label from jugemu_private.tokens where revoked_at is null")).rows, [{ label: "test" }]);
   const r = await look({ decision_id: 3 });
   assert.deepEqual([r.data, r.rows[0].state, "mission" in r], ["live", "decided", false]);
 });
