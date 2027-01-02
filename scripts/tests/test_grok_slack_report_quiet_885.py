@@ -59,6 +59,24 @@ class KeepReasonTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(self.keep(f"週次のまとめ\n{line}\n"), "boss")
 
+    def test_boss_consult_pointer_only_is_quiet(self):
+        # ホークの書き方（2027-01-02〜）: 中身は #consult に出し、#report には指し示す1行だけ
+        for line in (
+            "要ボス：#consult 参照",
+            "要ボス: #consult参照（1件）",
+            "- *要ボス*: ＃consult を参照。",
+            "要ボス: <#C0ABC123|consult> 参照",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(self.keep(f"月次のまとめ\n{line}\n"), "")
+
+    def test_boss_consult_pointer_with_extra_ask_is_kept(self):
+        for line in ("要ボス：#consult 参照、ほかに架空の判断", "要ボス：#consult で架空の判断"):
+            with self.subTest(line=line):
+                self.assertEqual(self.keep(f"月次のまとめ\n{line}\n"), "boss")
+        # 指し示す行とは別に、中身のある要ボスがあれば残す
+        self.assertEqual(self.keep("要ボス：#consult 参照\n要ボス: 架空の判断\n"), "boss")
+
     def test_boss_in_kind_is_kept(self):
         self.assertEqual(self.keep("本文だけ", kind="要ボス判断"), "boss")
 

@@ -36,7 +36,7 @@ channel: consult のとき本文末尾に「次:」が無いと、橋渡し3行�
 （正本: docs/AIエージェントチーム/36_Slack_consult手渡し_次の担当_20261018.md）
 
 #report の出し分け（2027-01-02〜・アイテム885）: 松野さんへの通知は「判断・答え・対応」だけ。
-channel: report のうち、🔴／🟡・要ボスあり（「要ボス: なし」以外）・問いの形（？・〜ますか・
+channel: report のうち、🔴／🟡・要ボスあり（「要ボス: なし」「要ボス：#consult 参照」以外）・問いの形（？・〜ますか・
 でしょうか・どちら・A/B・案1〜案2・選択肢）を含まない定型報告は #report に出さない。
 出さなかった物は 90_archive へ移し、実行ログ .jarvis_state/grok_slack_report_quiet_log.jsonl に1行残す。
 #consult／#ops／#ai-hub／物件スレッドは今までどおり。戻し: JARVIS_GROK_SLACK_REPORT_QUIET=0（.env.jarvis_private）。
@@ -316,6 +316,13 @@ _RED_RE = re.compile(r"🔴|🟡|🚨|:red_circle:|:large_yellow_circle:")
 _BOSS_RE = re.compile(r"要ボス([^\n]*)")
 # 「要ボス: なし」「要ボス：なし（…）」「*要ボス*: なし」「要ボスなし」だけを「無し」と読む
 _BOSS_NONE_RE = re.compile(r"^[\s*_]*(?:[:：][\s*_]*)?(?:なし|無し|ナシ)")
+# 「要ボス：#consult 参照」だけの行（中身は #consult 側に出ている）も「無し」と読む。
+# 同じ行に別の用件が続く時（「#consult 参照、ほかに〇〇」）は「あり」のまま（括弧の補足だけは可）
+_BOSS_POINTER_RE = re.compile(
+    r"^[\s*_]*[:：]?[\s*_]*(?:<#[A-Z0-9]+\|)?[#＃]?consult>?[\s*_]*(?:を|の)?[\s*_]*参照"
+    r"[\s*_。．.]*(?:[（(][^）)\n]*[）)])?[\s*_。．.]*$",
+    re.I,
+)
 # 問いの形。報告の本文は ①② や 1. 2. を箇条に使うので、それだけでは問いに数えない（317 より狭い）
 # 半角 ? は ?diag=1 のような引数を除く。「どちらも」は問いではない
 _QUESTION_RE = re.compile(
@@ -334,8 +341,14 @@ def quiet_on() -> bool:
 
 
 def has_boss_ask(text: str) -> bool:
-    """要ボスの欄に中身があるか。「要ボス」見出しだけ・「要ボス判断」も「あり」と読む（取りこぼし防止）。"""
-    return any(not _BOSS_NONE_RE.match(m.group(1)) for m in _BOSS_RE.finditer(text or ""))
+    """要ボスの欄に中身があるか。「要ボス」見出しだけ・「要ボス判断」も「あり」と読む（取りこぼし防止）。
+
+    「要ボス: なし」と「要ボス：#consult 参照」だけの行は無しと読む（判断は #consult 側で出る）。
+    """
+    return any(
+        not (_BOSS_NONE_RE.match(m.group(1)) or _BOSS_POINTER_RE.match(m.group(1)))
+        for m in _BOSS_RE.finditer(text or "")
+    )
 
 
 def report_keep_reason(meta: dict[str, str], body: str) -> str:
