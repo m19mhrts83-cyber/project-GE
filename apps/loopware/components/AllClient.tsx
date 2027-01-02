@@ -23,6 +23,7 @@ import {
   type SortMode,
 } from "@/lib/allCore";
 import { buildCleanupDecisions, type Choices } from "@/lib/cleanupBulk";
+import { readableSlack, slackTitle, topicHeadline } from "@/lib/slackText";
 
 type Chosen = Record<string, string>;
 
@@ -360,22 +361,22 @@ export default function AllClient() {
               <button className="all-main-btn" onClick={() => setOpen(expanded ? null : it.key)} aria-expanded={expanded}>
                 <span className={`all-lv lv${it.level}`}>{LEVEL_LABEL[it.level]}</span>
                 <span className="all-tt">
-                  <b>{it.title}</b>
+                  <b>{it.topic ? topicHeadline(it.topic.text, 80) : slackTitle(it.title)}</b>
                   <span className="meta">
                     <span className={`all-gtag g-${it.genre}`}>{GENRE_LABEL[it.genre]}</span>
                     {it.weight && WEIGHT_MARK[it.weight] && <span className={`all-wtag w-${it.weight}`}>{WEIGHT_MARK[it.weight]}</span>}
                     {(it.overdue ?? 0) > 0 && <span className="all-otag">{it.overdue}日超過</span>}
-                    {it.sub}
+                    {readableSlack(it.sub)}
                   </span>
-                  {it.suggest && <span className="meta all-sugline">提案: {it.options.find((o) => o.act === it.suggest)?.label}（{it.why}）</span>}
+                  {it.suggest && <span className="meta all-sugline">提案: {readableSlack(it.options.find((o) => o.act === it.suggest)?.label ?? "")}（{readableSlack(it.why)}）</span>}
                 </span>
               </button>
             </div>
             {expanded && (
               <div className="all-detail">
-                {it.summary && <div className="meta">{it.summary}</div>}
-                <div className="meta">理由: {it.why}</div>
-                {it.weightWhy && <div className="meta">重さ: {it.weightWhy}</div>}
+                {it.summary && <div className="meta">{readableSlack(it.summary)}</div>}
+                <div className="meta">理由: {readableSlack(it.why)}</div>
+                {it.weightWhy && <div className="meta">重さ: {readableSlack(it.weightWhy)}</div>}
                 {it.link && (
                   <Link className="wk-link" href={it.link} target={it.link.startsWith("http") ? "_blank" : undefined}>
                     {LINK_LABEL[it.genre]}
@@ -386,7 +387,7 @@ export default function AllClient() {
             <div className="all-acts">
               {it.options.map((o) => (
                 <button key={o.act} className={`${decideClass(o.act)} ${v === o.act ? "primary" : ""} ${it.suggest === o.act ? "sug" : ""}`} onClick={() => choose(it, o.act)}>
-                  {o.label}
+                  {readableSlack(o.label)}
                   {it.suggest === o.act ? " ★" : ""}
                 </button>
               ))}
@@ -400,21 +401,21 @@ export default function AllClient() {
         );
       })}
 
-      <div className={`all-bar ${nChosen ? "" : "idle"}`}>
-        <div className="all-bar-in">
-          <span>
-            <b>{nChosen}</b>件を選択中
-            {nChosen > 0 && (
+      {nChosen > 0 && (
+        <div className="all-bar">
+          <div className="all-bar-in">
+            <span>
+              <b>{nChosen}</b>件を選択中
               <button className="wk-link" onClick={() => setChosen({})}>
                 全部外す
               </button>
-            )}
-          </span>
-          <button className="primary" disabled={saving || !nChosen} onClick={submit}>
-            {saving ? "保存中…" : `まとめて確定（${nChosen}）`}
-          </button>
+            </span>
+            <button className="primary" disabled={saving} onClick={submit}>
+              {saving ? "保存中…" : `まとめて確定（${nChosen}）`}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
       <div className="meta" style={{ margin: "8px 0 0" }}>★ はAIのおすすめ。確定するまで何も変わりません。</div>
     </div>
   );
