@@ -1,6 +1,6 @@
-# 【製作中】714 議事録整理係
+# 【運用】714 議事録整理係
 
-Genspark／JPR の録音から「Notion に残す価値あり」を提案し、了承後に電話・面談 Inbox へページ化する係。
+Genspark／JPR の録音から「Notion に残す価値あり」を提案し、1件ずつ本人の了承を受けてから、内容別の置き場（当たらない時は電話・面談 Inbox）へページ化する係。
 
 | 項目 | 内容 |
 |---|---|
@@ -9,7 +9,7 @@ Genspark／JPR の録音から「Notion に残す価値あり」を提案し、�
 | Warm | Notion。置き場は了承の時に内容別の案から選ぶ（一覧は非公開 `config/meeting_places.private.json`・見本 [`config/meeting_places.example.json`](../../../config/meeting_places.example.json)。当たらない時は `_Inbox`＝[`config/notion_phone_meeting.yaml`](../../../config/notion_phone_meeting.yaml)） |
 | 試運転 | [`scripts/jarvis_minutes_714_trial.py`](../../../scripts/jarvis_minutes_714_trial.py)（dry-run。見送りは `skip`／`unskip`） |
 | 除外 | 家族会議週次（711／`jarvis-family-meeting-weekly`） |
-| 確認 | **無言作成禁止**。提案 → 了承 → `--apply` |
+| 確認 | **無言作成禁止**。整理は頼まれた時だけ → 試運転で番号 → 1件ずつ本人の了承 → `apply --run <run_id> --select N` |
 | 組織図 | [ビルダー共有](https://agent-team-builder-teal.vercel.app/s/uksxiDIzE1AEckKH) |
 | 作業フロー素案 | [`flow.md`](./flow.md)（FlowForge 未作成） |
 | 指示書 | [`CLAUDE.md`](./CLAUDE.md) |

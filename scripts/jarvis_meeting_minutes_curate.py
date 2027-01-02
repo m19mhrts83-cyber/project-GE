@@ -20,7 +20,7 @@
     番号は試運転（承認待ち）の番号。見送り分と二重の恐れが強い物は外す。置き場は承認した回の案（消えた・読めない時は書かない）。
     入力: state の proposals と prepare 済みの本文、config の Notion 設定と置き場の一覧。
     出力: Notion ページ作成、Obsidian 索引の追記、312 への受け渡し、
-      docs/…/714_議事録整理係/reports/<日付>_applied.md。--dry-run は何も書かない。
+      ~/.jarvis_state/714/<日付>_applied.md（checkout には残さない）。--dry-run は何も書かない。
   recover
     入力: 保存済みで prepare 済みの会議。出力: 312 へ未送分を渡し直す。
   終了コード: 0 成功・2 引数の誤りや候補なし。apply/recover の失敗時は 315 系の通知（notify_ops）。
@@ -153,14 +153,8 @@ STATE_PATH = REPO / ".jarvis_state" / "meeting_minutes_curate.json"
 YAML_PATH = default_notion_yaml()
 FETCH = REPO / "scripts" / "jarvis_genspark_meeting_fetch.py"
 SB_PROPOSE = REPO / "scripts" / "jarvis_todoist_sb_propose.py"
-REPORTS_DIR = (
-    REPO
-    / "docs"
-    / "AIエージェントチーム"
-    / "700_コーチング支援室"
-    / "714_議事録整理係"
-    / "reports"
-)
+# apply の報告 md は本人だけが読む手元に置く（題とリンクを含むので checkout に残さない）
+REPORTS_DIR = Path.home() / ".jarvis_state" / "714"
 OBSIDIAN_VAULT = default_vault()
 OBSIDIAN_INDEX = default_obsidian_index()
 JST = timezone(timedelta(hours=9))
@@ -496,6 +490,20 @@ def _append_obsidian_index(line: str) -> Path | None:
         return None
 
 
+def _write_apply_report(created: list[dict[str, Any]]) -> Path:
+    """書いた分を日ごとの md に足す（同じ日の前の分は消さない）。本人だけ読める。"""
+    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(REPORTS_DIR, 0o700)
+    day = datetime.now(JST).strftime("%Y-%m-%d")
+    path = REPORTS_DIR / f"{day}_applied.md"
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
+        if f.tell() == 0:
+            f.write(f"# 714 apply {day}\n\n")
+        f.write("".join(f"- {c['title']}: {c['url']}\n" for c in created))
+    return path
+
+
 def _prepared_path(mid: str) -> Path:
     import hashlib
     return REPO / ".jarvis_state" / "meeting_minutes_prepared" / (hashlib.sha256(mid.encode()).hexdigest()+".json")
@@ -703,13 +711,8 @@ def cmd_apply(args: argparse.Namespace) -> int:
     if not args.dry_run:
         state["saved"] = saved
         _save_state(state)
-        REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-        day = datetime.now(JST).strftime("%Y-%m-%d")
-        path = REPORTS_DIR / f"{day}_applied.md"
-        lines = [f"# 714 apply {day}\n"]
-        for c in created:
-            lines.append(f"- {c['title']}: {c['url']}")
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        if created:
+            _write_apply_report(created)
         # ogd retag for obsidian if any
         for c in created:
             if c.get("index"):

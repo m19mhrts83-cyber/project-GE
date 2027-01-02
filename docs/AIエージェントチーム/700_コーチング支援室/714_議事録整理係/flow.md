@@ -83,7 +83,7 @@ export PATH="$HOME/.local/bin:$HOME/.genspark-tool-cli/bin:$PATH"
 
 `python3 scripts/jarvis_minutes_714_trial.py trial`（`--sample` で架空の見本）。控えを読み、Notion と 312 へ渡す予定を `~/.jarvis_state/714/` に出すだけ。工程ごとの定義と未決は `flow.json`。
 
-2027-01-01 に Q1〜Q5 が決まった（松野さん・アイテム520）。段階は製作中。
+2027-01-01 に Q1〜Q5 が決まった（松野さん・アイテム520）。段階は製作中だった。2027-01-02 に運用へ（本番1件を確認）。
 
 | 問い | 決まったこと | 試運転での形 |
 |---|---|---|
