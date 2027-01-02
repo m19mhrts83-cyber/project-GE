@@ -50,6 +50,8 @@ export const NAV_GROUPS: NavGroup[] = [
       // 2026-11-25: Grok が見つけた管理会社候補の状態（新規／重複／送信待ち／送信済み）。読む画面
       { href: "/grok-candidates", label: "Grokの候補", icon: "users" },
       { href: "/review", label: "週次レビュー", icon: "loop" },
+      // 2027-01-02: ミッションごとに何を決めたか（アイテム865）
+      { href: "/missions", label: "ミッションの結論", icon: "decide" },
       { href: "/kotoba", label: "ことばの棚", icon: "book" },
       // 2026-12-09: 大佐が返事に添えたもじり・格言を週ごとに振り返る（アイテム382）
       { href: "/taisa-goroku", label: "大佐語録", icon: "spark" },

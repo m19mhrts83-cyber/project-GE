@@ -55,14 +55,14 @@ const TOOLS = [
   {
     name: LOOKUP,
     description:
-      "松野さんの前の判断を、題目・対象・ID で引く（最大5件）。reusable が true の時だけ、その判断をそのまま使ってよい。false は not_reusable_reason のとおりで、基準として使わない。" +
+      "松野さんの前の判断を、題目・対象・ID で引く（最大5件）。ミッションの結論は target_type=mission と番号（例 003、枝番 006-1）で、そのミッションの論点が並ぶ。reusable が true の時だけ、その判断をそのまま使ってよい。false は not_reusable_reason のとおりで、基準として使わない。今の版は current が true の行で、ID は current_decision_id。mission_open は協議中で結論がまだ無い、mission_state_only は題と状態だけを見せる件。" +
       "result が no_match でも「判断していない」とは限らない。読めない時（isError）は判断なしと扱わず止める。理由は本人の言葉だけで、無ければ補わない。",
     inputSchema: {
       type: "object",
       properties: {
         topic: { type: "string", description: "題目の一部（記号と空白を除いて4文字以上）", minLength: 4, maxLength: 80 },
-        target_type: { type: "string", description: "対象の種類（item など）。target_id と一緒に付ける", pattern: "^[a-z][a-z0-9_]{0,39}$" },
-        target_id: { type: "string", description: "対象の番号", minLength: 1, maxLength: 200 },
+        target_type: { type: "string", description: "対象の種類（item・mission など）。target_id と一緒に付ける", pattern: "^[a-z][a-z0-9_]{0,39}$" },
+        target_id: { type: "string", description: "対象の番号（ミッションは3桁か枝番つき）", minLength: 1, maxLength: 200 },
         decision_id: { type: "integer", description: "判断の ID", minimum: 1 },
       },
       required: [] as string[],
