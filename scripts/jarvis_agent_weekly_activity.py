@@ -30,6 +30,7 @@ import sys
 import urllib.parse
 import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -209,9 +210,27 @@ def workflow_names() -> dict[str, str]:
     return out
 
 
-def fetch_gha_runs(since: datetime) -> list[dict[str, Any]]:
+def gha_workflow_files(cfg: dict[str, Any]) -> list[str]:
+    """設定に載っている、数える workflow のファイル名（重複なし）。"""
+    return sorted({f for a in (cfg.get("agents") or {}).values()
+                   for f in (((a or {}).get("gha") or {}).get("workflows") or [])})
+
+
+def fetch_gha_runs(since: datetime, files: list[str]) -> list[dict[str, Any]]:
+    """数える workflow を1本ずつ取る。
+
+    全部まとめて取ると GitHub が1000件で打ち切る。PR の多い週は PR のチェックだけで埋まり、
+    直近2日ぶんしか残らず、毎日動いた 113・211 が「起動 2/7 回」と出た（2027-01-02）。
+    1本でも取れなければ例外にする（少ない数を本当の数として出さない）。
+    """
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        return [r for runs in ex.map(lambda f: _fetch_workflow_runs(since, f), files) for r in runs]
+
+
+def _fetch_workflow_runs(since: datetime, workflow: str) -> list[dict[str, Any]]:
     raw = subprocess.run(
-        ["gh", "run", "list", "--limit", "1000", "--created", f">={since.strftime('%Y-%m-%d')}",
+        ["gh", "run", "list", "--workflow", workflow, "--limit", "1000",
+         "--created", f">={since.strftime('%Y-%m-%d')}",
          "--json", "workflowName,conclusion,createdAt,status"],
         cwd=str(REPO), capture_output=True, text=True, timeout=180,
     )
@@ -673,7 +692,7 @@ def collect_all(cfg: dict[str, Any], now: datetime) -> dict[str, Any]:
 
     gha_runs = None
     try:
-        gha_runs = fetch_gha_runs(since)
+        gha_runs = fetch_gha_runs(since, gha_workflow_files(cfg))
     except Exception as e:  # noqa: BLE001
         errors.append(f"GHA 取得失敗: {str(e)[:120]}")
 

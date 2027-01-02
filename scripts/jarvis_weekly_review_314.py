@@ -83,9 +83,10 @@ ERROR_RE = re.compile(
 # 「failed=0」「failed: なし」のような正常の集計行はエラーとみなさない。
 # `"errors": []` の空の一覧も正常（2026-12-05: 取込結果の行が ×231 の誤検知）
 # JSON の `"streams_failed": 0` も正常（2026-11-14: openchat_sync が毎週 ×20 前後の誤検知）
+# JSON の `"error": ""`（空の理由）も正常（2027-01-02: vpoint_routine の結果の行が ×11 の誤検知）
 # `fails=なし` も正常（2026-12-12: 111 夜の集計行「night_pipeline counts: … fails=なし」が ×14 の誤検知）
 ZERO_COUNT_RE = re.compile(
-    r"(?<![a-z])(fails?|failed|errors?)\"?\s*[=:]?\s*(0(?!\d)|なし|\[\])", re.I
+    r"(?<![a-z])(fails?|failed|errors?)\"?\s*[=:]?\s*(0(?!\d)|なし|\[\]|\"\"(?!\"))", re.I
 )
 # 行頭に [ok]／[update]／✅ の印がある行は「処理できた」の記録。処理した項目の名前に fail が入っていても
 # エラーではない（2026-11-21: 部長ブリッジの「· [ok] gha_workflow_fail」が ×84 の誤検知）
@@ -123,6 +124,9 @@ AI_NOT_CALL_RE = re.compile(
     r"|re\.compile\(|^\s*r[\"']"
     r"|[\"'@.]anthropic\.com[\"']"
     r"|cursor-agent\s*[ぁ-んァ-ヶ一-龠]"
+    # 2027-01-02: アプリの識別子（com.openai.…）・探す関数の定義・探す名前の一覧・表示の文言・変数の説明
+    r"|com\.openai\.|^\s*find_cursor_agent\(\)\s*\{|^\s*for\s+\w+\s+in\s+agent\s+cursor-agent\b"
+    r"|claude -p\s*など|^\s*JARVIS_[A-Z_]+\s{2,}"
 )
 
 
@@ -489,15 +493,22 @@ PATHS_ITEM = re.compile(r"""^\s*-\s*(["']?)scripts/[\w./*-]+\1\s*(?:#.*)?$""", r
 
 
 def collect_workflow_deps() -> list[str]:
-    """workflow が呼ぶ scripts の import に対して pip 導入が足りないもの。"""
+    """workflow が呼ぶ scripts の import に対して pip 導入が足りないもの。
 
-    def local_imports(f: Path, seen: set[Path]) -> None:
-        if f in seen or not f.exists():
+    workflow が直接呼ぶ script は関数の中の import も見る。そこから読み込まれる側は、読み込んだだけで
+    走る行頭の import だけを見る（2027-01-02: red-streaks は毎回成功しているのに、関数の中の import を
+    5段たどった先の yaml で「依存不足」＝赤と出た）。
+    """
+
+    def code(f: Path, entry: bool) -> str:
+        t = f.read_text(errors="ignore")
+        return t if entry else "\n".join(ln for ln in t.splitlines() if not ln[:1].isspace())
+
+    def local_imports(f: Path, seen: dict[Path, bool], entry: bool = False) -> None:
+        if not f.exists() or seen.get(f, False) or (f in seen and not entry):
             return
-        seen.add(f)
-        for m in re.finditer(
-            r"^\s*(?:from|import)\s+([A-Za-z_]\w*)", f.read_text(errors="ignore"), re.M
-        ):
+        seen[f] = entry
+        for m in re.finditer(r"^\s*(?:from|import)\s+([A-Za-z_]\w*)", code(f, entry), re.M):
             cand = REPO / "scripts" / f"{m.group(1)}.py"
             if cand.exists():
                 local_imports(cand, seen)
@@ -513,12 +524,12 @@ def collect_workflow_deps() -> list[str]:
         scripts = set(re.findall(r"scripts/(\w+\.py)", s))
         if not scripts:
             continue
-        seen: set[Path] = set()
+        seen: dict[Path, bool] = {}
         for sc in scripts:
-            local_imports(REPO / "scripts" / sc, seen)
+            local_imports(REPO / "scripts" / sc, seen, entry=True)
         need = set()
-        for f in seen:
-            t = f.read_text(errors="ignore")
+        for f, entry in seen.items():
+            t = code(f, entry)
             if _hard_import(t, "yaml"):
                 need.add("pyyaml")
             if _hard_import(t, "requests"):
