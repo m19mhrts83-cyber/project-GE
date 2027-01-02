@@ -280,14 +280,15 @@ def _reexec_under_op_for_consult() -> None:
 
     環境に SLACK_WEBHOOK_AI_TEAM_CONSULT が無い Mac では、jarvis_op_agent_run.sh（op run）の下で
     自分を起動し直して、実行中だけ環境変数で受け取る。値は起動引数に載らない。
-    GHA など環境に既にある時・op が無い時・テスト中・JARVIS_SLACK_CONSULT_OP_DISABLE=1 の時は何もしない
+    GHA など環境に既にある時・op が無い時・直接の起動でない時（テスト等）・JARVIS_SLACK_CONSULT_OP_DISABLE=1 の時は何もしない
     （その時は従来どおり REPORT へ【#consult】付きで落ちる）。
     """
     if (os.environ.get("SLACK_WEBHOOK_AI_TEAM_CONSULT") or "").strip():
         return
     if os.environ.get("JARVIS_OP_AGENT_RUN") or os.environ.get("JARVIS_SLACK_CONSULT_OP_DISABLE") == "1":
         return
-    if "PYTEST_CURRENT_TEST" in os.environ:  # テスト中は本物の op を呼ばない（プロセスも置き換えない）
+    # このスクリプトを直接起動した時だけ（テストや他から main() を呼んだ時はプロセスを置き換えない）
+    if not sys.argv or Path(sys.argv[0]).resolve() != Path(__file__).resolve():
         return
     op_bin = os.environ.get("OP_BIN") or "/usr/local/bin/op"
     if sys.platform != "darwin" or not _OP_AGENT_RUN.is_file() or not _CONSULT_OP_ENV.is_file():
