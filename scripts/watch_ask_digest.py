@@ -6,6 +6,8 @@ watch_ask_post.py は既定で問いを待ち行列（.jarvis_state/watch_ask/qu
 
   send       待ち行列に 1 件以上ある時だけ 1 通送る（0 件なら何もしない）。5 問まで・古い順。
              同じアイテムの問いが 2 つ以上あれば新しい方だけ。夜 23:00〜7:00 は送らず 7:00 の回にまとめる。
+             同じ案件（ボット＋アイテム）をその日もう出していれば、2回目以降は朝・夜の回（watch_ask_lib.DIGEST_SLOT_HOURS）
+             まで待ち行列に置く（2027-01-02・アイテム889）。やり取りの最中（答えて2時間以内）は待たせない。
              orca slack post はボットのチャット／定時の回からしか打てない（launchd・precheck からは断られる。
              precheck は Orca 1.4.323 からボットとして動くので打てる見込み。入れ替え後に確かめるまで今の形のまま）
   precheck   定時の --precheck 用（AI なし）。送る物がある時だけ exit 0＝大佐の回を起こす。無ければ exit 1
@@ -113,8 +115,9 @@ def open_digested(ledger: lib.Ledger) -> dict[str, dict[str, Any]]:
     return {str(a["letter"]): a for a in ledger.asks().values() if a.get("digest_id") and a.get("state") == "open" and a.get("letter")}
 
 
-def collect(ledger: lib.Ledger, queue: lib.Queue, limit: int = lib.DIGEST_MAX) -> tuple[list[dict[str, Any]], int]:
-    """今回送る問い（古い順・limit まで）と、繰り越す数。閉じた物・古い重複は待ち行列から外す。"""
+def collect(ledger: lib.Ledger, queue: lib.Queue, limit: int = lib.DIGEST_MAX, now: float | None = None) -> tuple[list[dict[str, Any]], int]:
+    """今回送る問い（古い順・limit まで）と、繰り越す数。閉じた物・古い重複は待ち行列から外す。
+    同じ案件の2回目以降（その日もう出した案件）は朝・夜の回まで待ち行列に置く（外さない・繰り越しに数えない）。"""
     asks = ledger.asks()
     live: list[dict[str, Any]] = []
     for q in queue.pending():
@@ -134,6 +137,7 @@ def collect(ledger: lib.Ledger, queue: lib.Queue, limit: int = lib.DIGEST_MAX) -
         else:
             ledger.append({"ask_id": a["ask_id"], "event": "withdrawn", "at": lib.now_iso(), "via": "digest", "reason": "同じアイテムの新しい問いに置き換え"})
             queue.dequeue(a["ask_id"], "superseded")
+    keep = [a for a in keep if not lib.is_held(a, asks, now)]
     return keep[:limit], max(0, len(keep) - limit)
 
 
@@ -173,9 +177,9 @@ def send(ledger: lib.Ledger | None = None, queue: lib.Queue | None = None, runne
         gone = sync.settle_queued(ledger, reader, logger=logger, out=out)
         if gone:
             out(f"アイテムで済んだ {gone} 件は送らない")
-    batch, carry = collect(ledger, queue)
+    batch, carry = collect(ledger, queue, now=now)
     if not batch:
-        out("待ち 0 件。送らない")
+        out("待ち 0 件（または同じ案件の2回目以降で朝・夜の回まで待つ）。送らない")
         return 0
     batch = assign_letters(ledger, batch)
     if not batch:
@@ -226,7 +230,8 @@ def precheck(ledger: lib.Ledger | None = None, queue: lib.Queue | None = None, n
     newest: dict[tuple[Any, Any], str] = {}
     for a in live:
         newest[(a.get("bot"), a.get("item"))] = a["ask_id"]
-    n = sum(1 for a in live if a.get("item") == "test" or newest[(a.get("bot"), a.get("item"))] == a["ask_id"])
+    n = sum(1 for a in live if (a.get("item") == "test" or newest[(a.get("bot"), a.get("item"))] == a["ask_id"])
+            and not lib.is_held(a, asks, now))  # 同じ案件の2回目以降は朝・夜の回まで AI を起こさない
     free = len(lib.LETTERS) - len(open_digested(ledger))
     out(f"まとめ待ち {n} 件・空き文字 {free}")
     if n and free <= 0:

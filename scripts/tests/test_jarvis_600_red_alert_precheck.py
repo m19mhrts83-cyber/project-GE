@@ -424,6 +424,61 @@ class Detect613Tests(Base):
 
 # ---------------------------------------------------------------- 控え・出力・終了コード
 
+class AutoRecoveryWaitTests(Base):
+    """松野さんの操作が要らない復旧待ちは知らせない（アイテム889）。要る物は今までどおり。"""
+
+    def login_sources(self, **ids):
+        self.env.write_state("portfolio_weekly.json", {"sources": {
+            sid: {"status": "error", "reason": "MF 未ログイン" if sid == "bloomo" else "外部サービスが追加認証を要求"}
+            for sid in ids}})
+
+    def test_auto_relogin_source_is_held_and_manual_source_is_not(self):
+        self.login_sources(bloomo=1, svc_manual=1)
+        d = m.detect_618_sources(self.env.ctx())
+        hold = {e.event_id: e.hold_sec for e in d.events}
+        self.assertEqual(hold, {"618:login:bloomo": 6 * 3600, "618:login:svc_manual": 0})
+
+    def test_auto_relogin_wait_is_not_emitted_then_emitted_after_grace(self):
+        self.login_sources(bloomo=1)
+        self.assertEqual(self.env.main("check"), 1)  # 見え始め: 知らせない
+        hb = self.env.heartbeat()
+        self.assertEqual((hb["result"], hb["emitted_count"], hb["open_unnotified"]), ("ok_none", 0, 0))
+        self.assertEqual(hb["yellow_ignored"].get("auto_recovery_wait"), 1)
+        self.assertFalse((self.env.state / "red_alert_events.json").exists())
+        # 猶予の内（5時間半）は引き続き知らせない。猶予を過ぎても直らなければ人の操作が要る🔴として出す
+        self.assertEqual(self.env.main("check", now=NOON + timedelta(hours=5, minutes=30)), 1)
+        self.assertEqual(self.env.main("check", now=NOON + timedelta(hours=6, minutes=1)), 0)
+        e = self.env.events()["events"][0]
+        self.assertEqual((e["employee"], e["rule"]), ("618", 4))
+        self.assertNotIn("auto_recovery_wait", self.env.heartbeat()["yellow_ignored"])
+
+    def test_recovery_within_grace_never_notifies(self):
+        self.login_sources(bloomo=1)
+        self.env.main("check")
+        self.env.write_state("portfolio_weekly.json", {"sources": {"bloomo": {"status": "ok"}}})
+        self.assertEqual(self.env.main("check", now=NOON + timedelta(hours=4)), 1)
+        self.assertEqual(self.env.main("check", now=NOON + timedelta(hours=8)), 1)
+        self.assertFalse((self.env.state / "red_alert_events.json").exists())
+        self.assertEqual([ep["state"] for ep in self.env.ledger()["episodes"].values()], ["resolved"])
+
+    def test_manual_login_source_is_emitted_at_once(self):
+        self.login_sources(svc_manual=1)
+        self.assertEqual(self.env.main("check"), 0)
+        self.assertEqual(self.env.events()["events"][0]["rule"], 4)
+
+    def test_held_episode_does_not_make_night_hold_result(self):
+        self.login_sources(bloomo=1)
+        night = NOON.replace(hour=23, minute=30)
+        self.env.main("check", now=night)
+        self.assertEqual(self.env.heartbeat()["result"], "ok_none")
+
+    def test_old_ledger_without_hold_field_is_unchanged(self):
+        ep = {"hold_sec": 0, "first_seen": m.iso(NOON)}
+        self.assertFalse(m.is_held({k: v for k, v in ep.items() if k != "hold_sec"}, NOON))
+        self.assertTrue(m.is_held({"hold_sec": 60, "first_seen": m.iso(NOON)}, NOON + timedelta(seconds=59)))
+        self.assertFalse(m.is_held({"hold_sec": 60, "first_seen": m.iso(NOON)}, NOON + timedelta(seconds=60)))
+
+
 class CheckFlowTests(Base):
     def make_red(self):
         self.env.write_state("zaim_bank_sync.json", {"stale": [{"sync_state": "needs_reauth"}]})
