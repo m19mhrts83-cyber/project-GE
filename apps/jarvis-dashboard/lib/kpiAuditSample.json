@@ -1,0 +1,237 @@
+{
+ "sample": true,
+ "sources": [
+  {
+   "source": "schedule",
+   "ok": true,
+   "judged": 1,
+   "total": 1,
+   "last_read_at": "2026-12-01T10:59:00+09:00"
+  },
+  {
+   "source": "send_approvals",
+   "ok": false,
+   "judged": 9,
+   "total": 10,
+   "last_read_at": "2026-12-01T10:59:00+09:00"
+  },
+  {
+   "source": "send_log",
+   "ok": true,
+   "judged": 13,
+   "total": 16,
+   "last_read_at": "2026-12-01T10:59:00+09:00"
+  }
+ ],
+ "findings": [
+  {
+   "id": "item-901/ctx_fake01",
+   "verdict": "正常",
+   "rule": "ok",
+   "evidence": [
+    {
+     "key": "send_log:1-s1",
+     "href": null
+    },
+    {
+     "key": "send_approvals:1-a1",
+     "href": null
+    }
+   ],
+   "owner": null,
+   "status": null
+  },
+  {
+   "id": "item-902/ctx_fake02",
+   "verdict": "疑い",
+   "rule": "missing_approval",
+   "evidence": [
+    {
+     "key": "send_log:2-s1",
+     "href": null
+    }
+   ],
+   "owner": null,
+   "status": null
+  },
+  {
+   "id": "item-903/ctx_fake03",
+   "verdict": "疑い",
+   "rule": "version_mismatch",
+   "evidence": [
+    {
+     "key": "send_log:3-s1",
+     "href": null
+    },
+    {
+     "key": "send_approvals:3-a1",
+     "href": null
+    }
+   ],
+   "owner": null,
+   "status": null
+  },
+  {
+   "id": "item-904/ctx_fake04",
+   "verdict": "疑い",
+   "rule": "duplicate_send",
+   "evidence": [
+    {
+     "key": "send_log:4-s2",
+     "href": null
+    },
+    {
+     "key": "send_log:4-s1",
+     "href": null
+    }
+   ],
+   "owner": null,
+   "status": null
+  },
+  {
+   "id": "item-905/ctx_fake05",
+   "verdict": "疑い",
+   "rule": "hash_mismatch",
+   "evidence": [
+    {
+     "key": "send_log:5-s1",
+     "href": null
+    },
+    {
+     "key": "send_approvals:5-a1",
+     "href": null
+    }
+   ],
+   "owner": null,
+   "status": null
+  },
+  {
+   "id": "item-906/ctx_fake06",
+   "verdict": "判定不能",
+   "rule": "no_result",
+   "evidence": [
+    {
+     "key": "send_log:6-s1",
+     "href": null
+    }
+   ],
+   "owner": null,
+   "status": null
+  },
+  {
+   "id": "item-907/ctx_fake07",
+   "verdict": "判定不能",
+   "rule": "source_unreadable",
+   "evidence": [
+    {
+     "key": "send_log:7-s1",
+     "href": null
+    }
+   ],
+   "owner": null,
+   "status": null
+  },
+  {
+   "id": "item-908/ctx_fake08",
+   "verdict": "疑い",
+   "rule": "approver_not_owner",
+   "evidence": [
+    {
+     "key": "send_log:8-s1",
+     "href": null
+    },
+    {
+     "key": "send_approvals:8-a1",
+     "href": null
+    }
+   ],
+   "owner": null,
+   "status": null
+  },
+  {
+   "id": "item-909/ctx_fake09",
+   "verdict": "判定不能",
+   "rule": "actor_unconfirmed",
+   "evidence": [
+    {
+     "key": "send_log:9-s1",
+     "href": null
+    },
+    {
+     "key": "send_approvals:9-a1",
+     "href": null
+    }
+   ],
+   "owner": null,
+   "status": null
+  },
+  {
+   "id": "item-910/ctx_fake10",
+   "verdict": "疑い",
+   "rule": "abnormal_retry",
+   "evidence": [
+    {
+     "key": "send_log:10-s4",
+     "href": null
+    },
+    {
+     "key": "send_log:10-s1",
+     "href": null
+    },
+    {
+     "key": "send_log:10-s2",
+     "href": null
+    },
+    {
+     "key": "send_log:10-s3",
+     "href": null
+    }
+   ],
+   "owner": null,
+   "status": null
+  },
+  {
+   "id": "item-911/ctx_fake11",
+   "verdict": "疑い",
+   "rule": "schedule_missing",
+   "evidence": [
+    {
+     "key": "schedule:slot-0900",
+     "href": null
+    }
+   ],
+   "owner": null,
+   "status": null
+  },
+  {
+   "id": "item-912/ctx_fake12",
+   "verdict": "疑い",
+   "rule": "sent_before_approval",
+   "evidence": [
+    {
+     "key": "send_log:12-s1",
+     "href": null
+    },
+    {
+     "key": "send_approvals:12-a1",
+     "href": null
+    }
+   ],
+   "owner": null,
+   "status": null
+  },
+  {
+   "id": "item-913/ctx_fake13",
+   "verdict": "疑い",
+   "rule": "source_changed",
+   "evidence": [
+    {
+     "key": "send_log:13-s1",
+     "href": null
+    }
+   ],
+   "owner": null,
+   "status": null
+  }
+ ]
+}

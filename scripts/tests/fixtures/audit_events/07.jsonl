@@ -1,0 +1,4 @@
+{"record": "source", "source": "send_approvals", "ok": false, "read_at": "2027-01-10T10:59:00+09:00"}
+{"record": "source", "source": "send_log", "ok": true, "read_at": "2027-01-10T10:59:00+09:00"}
+{"record": "route", "route": "mail", "mode": "individual"}
+{"record": "event", "event_key": "send_log:7-s1", "id": "item-907/ctx_fake07", "source": "send_log", "action": "send", "occurred_at": "2027-01-10T10:01:00+09:00", "fetched_at": "2027-01-10T10:59:00+09:00", "source_hash": "be0a1086e6c66d9f767276328d8e05fe8216e8d8cf92822971e8e846b38273c2", "case_key": "case-7", "route": "mail", "send_id": "msg-7-s1", "version": 2, "hashes": {"recipients": "ce6a5409d393210a942ba6fd2dd5cf624041d766a1f32b893bec7c76067b3bdc", "subject": "a9491f4c1bf7b0cffbadcba2db8f028e4b3f2867cb59e1f3a0bc1968f3c51242", "body": "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5", "attachments": "3930e671c9e40dee2a33442c6f1055e8e8b75958ee19da8bd470754fd44beec2"}, "result": "sent"}

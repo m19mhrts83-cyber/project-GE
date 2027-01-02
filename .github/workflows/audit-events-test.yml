@@ -1,0 +1,26 @@
+# アイテム855 監査の道具 段1（scripts/jarvis_audit_events.py）のテストだけ。架空の記録だけ・送信なし・定時なし。
+name: audit events test
+
+on:
+  pull_request:
+    paths:
+      - scripts/jarvis_audit_events.py
+      - scripts/jarvis_audit_collect.py
+      - scripts/tests/test_jarvis_audit_collect.py
+      - scripts/tests/test_jarvis_audit_events.py
+      - scripts/tests/fixtures/audit_events/**
+      - .github/workflows/audit-events-test.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 -m unittest scripts/tests/test_jarvis_audit_events.py scripts/tests/test_jarvis_audit_collect.py
