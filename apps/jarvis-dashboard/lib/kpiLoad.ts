@@ -465,7 +465,7 @@ export async function loadKpi() {
     });
   }
 
-  /* A. 判断ログの取りこぼし率 */
+  /* A. 判断ログの記録率 */
   {
     const integRows = (integ.data || []) as (IntegrityRow & { metrics?: Record<string, number> })[];
     const un = integRows.filter((r) => r.check_name === "orca_item:unrecorded").sort((a, b) => b.check_date.localeCompare(a.check_date));
@@ -481,7 +481,7 @@ export async function loadKpi() {
     const daysAsc = [...un].reverse().slice(-14);
     cards.push({
       id: "decision_capture",
-      name: "判断ログの取りこぼし率",
+      name: "判断ログの記録率",
       value: v == null ? "未接続" : `${v}%`,
       valueLabel: v == null ? undefined : "アイテムの答えが判断ログに残った割合",
       num: v,

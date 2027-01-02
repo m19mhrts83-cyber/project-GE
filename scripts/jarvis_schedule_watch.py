@@ -245,6 +245,13 @@ def streak(days: dict[str, dict[str, Any]], today: str, state_now: str) -> int:
         n += 1
 
 
+def quiet_by_design(events: list[dict[str, Any]], n: int = 3) -> bool:
+    """直近の回がどれも「起きた」か「事前チェックが何を見たか報告して見送った」なら True。
+    回が1つも無い・出力の無い見送りが混じる時は False（壊れて永久に起きない形を 🟡 で拾う）。"""
+    recent = sorted(events, key=lambda e: e["at"])[-n:]
+    return bool(recent) and all(e.get("woke") or e.get("checked") for e in recent)
+
+
 def judge_job(job: dict[str, Any], days: dict[str, dict[str, Any]], now: datetime, judge: dict[str, Any]) -> tuple[str, str]:
     """(state, 短い理由)。job: plan・last_run_at・last_result・daemon_running・has_precheck・zero_ok・watch・first_seen・resumed_at。"""
     if job.get("watch") is False:
@@ -279,7 +286,8 @@ def judge_job(job: dict[str, Any], days: dict[str, dict[str, Any]], now: datetim
         m = int(job.get("never_woke_days") or judge.get("never_woke_days", 14))
         if job.get("has_precheck"):
             span = [days.get((now.astimezone(JST).date() - timedelta(days=i)).isoformat()) for i in range(m)]
-            if all(d is not None for d in span) and sum(int(d.get("woke") or 0) for d in span) == 0:
+            if all(d is not None for d in span) and sum(int(d.get("woke") or 0) for d in span) == 0 \
+                    and not quiet_by_design(job.get("events") or []):
                 return "yellow", f"{m}日間1回も起きていない"
     return "green", "異常なし"
 
@@ -318,7 +326,7 @@ ORCA_WAITING_BEHIND = "earlierRunQueued"
 
 
 def orca_event(run: dict[str, Any], seen_re: re.Pattern[str]) -> dict[str, Any] | None:
-    """Orca の1回分 → {at, result, seen, woke, ref, why}。動いている途中の回・前の回を待って見送った回は None。"""
+    """Orca の1回分 → {at, result, seen, woke, ref, why}（事前チェックの見送りは checked も）。動いている途中の回・前の回を待って見送った回は None。"""
     at = _ms(run.get("scheduledFor")) or _ms(run.get("createdAt"))
     st = str(run.get("status") or "")
     if not at or st in ORCA_IN_PROGRESS:
@@ -337,6 +345,9 @@ def orca_event(run: dict[str, Any], seen_re: re.Pattern[str]) -> dict[str, Any] 
         bad = pre.get("timedOut") or pre.get("error") or pre.get("exitCode") not in (0, 1)
         ev["result"] = "error" if bad else ("zero" if seen == 0 else "ok")
         ev["why"] = "事前チェックが異常終了" if bad else None
+        # exit 1 は Python の例外や cd の失敗でも出る。何を見たかの出力があり、例外の跡が無い時だけ「健全に見た」とする
+        ev["checked"] = bool(not bad and pre.get("exitCode") == 1 and str(pre.get("stdout") or "").strip()
+                             and "Traceback (most recent call last)" not in str(pre.get("stderr") or ""))
     else:
         ev["result"], ev["why"] = "error", f"Orca の状態 {st}"[:60]
     return ev
