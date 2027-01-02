@@ -25,7 +25,7 @@ def make_plist(python,runtime,root,universe,config,reports,secrets_file):
 def deploy(root):
     """Copy the code into a content-addressed release; installed jobs keep theirs."""
     package=Path(__file__).resolve().parents[1]
-    files=[package/name for name in ("__init__.py","scorecard.py","paper_ledger.py","costs.py")]+sorted((package/"earnings").glob("*.py"))+[package/"earnings/screen_weights.json"]
+    files=[package/name for name in ("__init__.py","scorecard.py","paper_ledger.py","costs.py")]+sorted((package/"earnings").glob("*.py"))+[package/"earnings"/name for name in ("screen_weights.json","screen_trial.json")]
     version=digest([(p.relative_to(package).as_posix(),digest(p.read_bytes())) for p in files])[:20]
     runtime=root/"runtime/releases"/version
     for p in files:

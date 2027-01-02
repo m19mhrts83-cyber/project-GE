@@ -309,6 +309,7 @@ class ScreenTest(unittest.TestCase):
         sql=(Path(screen_schema.__file__).parent/'sql/003_screen_tables.sql').read_text();self.assertEqual(sql,screen_schema.ddl())
         added=(Path(screen_schema.__file__).parent/'sql/004_screen_lists.sql').read_text();self.assertEqual(added,screen_schema.ddl_004());sql+=added
         priced=(Path(screen_schema.__file__).parent/'sql/005_screen_valuations.sql').read_text();self.assertEqual(priced,screen_schema.ddl_005());sql+=priced
+        trial=(Path(screen_schema.__file__).parent/'sql/006_screen_trial.sql').read_text();self.assertEqual(trial,screen_schema.ddl_006());sql+=trial;self.assertEqual((trial.count('ENABLE ROW LEVEL SECURITY'),trial.count('FROM PUBLIC, anon, authenticated, service_role')),(3,3))
         for word in ('DROP','public.','GRANT DELETE'):self.assertNotIn(word,sql)
         plist=make_plist('p',Path('r'),Path('/x'),'u','o','s');self.assertNotEqual(LABEL,'com.jarvis.earnings-db-daily');self.assertEqual(plist['StartCalendarInterval'],dict(Hour=13,Minute=0));self.assertNotIn('EDINET_API_KEY',json.dumps(plist))
 

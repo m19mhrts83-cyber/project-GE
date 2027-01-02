@@ -69,7 +69,7 @@ class Screen:
             for r in self.db.execute('SELECT * FROM screen_companies').fetchall():
                 if is_denied(r,denied):
                     self.db.execute("UPDATE screen_companies SET role='exclude',candidate_allowed='0',listed='0' WHERE edinet_code=?",(r['edinet_code'],))
-                    for table in ('screen_candidates','screen_lists','screen_valuations'):self.db.execute(f'DELETE FROM {table} WHERE edinet_code=?',(r['edinet_code'],))
+                    for table in ('screen_candidates','screen_lists','screen_valuations','screen_ranks','screen_credit'):self.db.execute(f'DELETE FROM {table} WHERE edinet_code=?',(r['edinet_code'],))
         write_private(self.root/'master.json',dict(version=version,universe_hash=self.universe.hash,retrieved_at=now(),source_url=MASTER_URL,**{k:master[k] for k in ('version_note','source_listed_count','excluded_count','eligible_candidate_count')}))
 
     def companies(self):
@@ -298,7 +298,7 @@ class Screen:
         """Re-read what was stored, instead of trusting the code that stored it."""
         denied=denied_keys(self.universe);companies={r['edinet_code']:dict(r) for r in self.db.execute('SELECT * FROM screen_companies')}
         if any(is_denied(c,denied) and c['candidate_allowed']!='0' for c in companies.values()):return False
-        return all(companies.get(r['edinet_code'],{}).get('candidate_allowed')=='1' for r in self.db.execute('SELECT edinet_code FROM screen_candidates UNION SELECT edinet_code FROM screen_lists UNION SELECT edinet_code FROM screen_valuations'))
+        return all(companies.get(r['edinet_code'],{}).get('candidate_allowed')=='1' for r in self.db.execute('SELECT edinet_code FROM screen_candidates UNION SELECT edinet_code FROM screen_lists UNION SELECT edinet_code FROM screen_valuations UNION SELECT edinet_code FROM screen_ranks UNION SELECT edinet_code FROM screen_credit'))
 
     def finish(self,config,intake,started):
         coverage=self.coverage();ok=self.exclusion_ok()
