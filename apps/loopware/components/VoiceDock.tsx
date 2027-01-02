@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Icon from "./Icon";
+import { readableSlack } from "@/lib/slackText";
 import { useSpeech } from "./useSpeech";
 import type { VoiceComment } from "@/lib/storage";
 
@@ -192,7 +193,7 @@ export default function VoiceDock({
             ) : (
               <>
                 <span>{listening ? "聞いています" : mode === "follow" ? "見ている" : "固定"}</span>
-                <strong>{shown.label}</strong>
+                <strong>{readableSlack(shown.label)}</strong>
               </>
             )}
           </div>
@@ -293,7 +294,7 @@ export function CommentList({
                 className="vmove"
                 onClick={() => onMove(c.id, c.alt!.id, c.alt!.label)}
               >
-                「{c.alt.label.slice(0, 14)}」の話なら移す
+                「{readableSlack(c.alt.label).slice(0, 14)}」の話なら移す
               </button>
             ) : null}
           </span>

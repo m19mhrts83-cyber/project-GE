@@ -19,6 +19,7 @@ import {
   upsertDecision,
   type DecisionRecord,
 } from "@/lib/storage";
+import { readableSlack, topicHeadline } from "@/lib/slackText";
 
 export default function TaskDedupeClient({
   initialTopicId = "",
@@ -199,7 +200,7 @@ export default function TaskDedupeClient({
             onClick={() => setTopicId(t.id)}
           >
             {done ? <Icon name="check" size={14} stroke={3} /> : null}
-            {shortTitle(t.title)}
+            {topicHeadline(t.topicText, 14)}
           </button>
         );
       })}
@@ -300,7 +301,7 @@ export default function TaskDedupeClient({
           />
         ) : (
           <>
-            <p>{topic.topicText}</p>
+            <p>{readableSlack(topic.topicText)}</p>
             {topic.sourceRef ? (
               <a className="meta" href={topic.sourceRef} target="_blank" rel="noreferrer">
                 元の発言を Slack で開く
@@ -330,7 +331,7 @@ export default function TaskDedupeClient({
                 ) : (
                   <>
                     <span className="n">{doneRec.chosenIndex}</span>
-                    {decidedProposal?.label}
+                    {readableSlack(decidedProposal?.label ?? "")}
                     {doneRec.choice === "edit_use" ? "（直して使う）" : ""}
                   </>
                 )}
@@ -342,7 +343,7 @@ export default function TaskDedupeClient({
                 {parseRows(doneRec.finalText || "").map((r, i) => (
                   <div key={i}>
                     <dt>{r.k}</dt>
-                    <dd>{r.v}</dd>
+                    <dd>{readableSlack(r.v)}</dd>
                   </div>
                 ))}
               </dl>
@@ -400,7 +401,7 @@ export default function TaskDedupeClient({
                 {rows.map((r, i) => (
                   <div key={i}>
                     <dt>{r.k}</dt>
-                    <dd>{r.v}</dd>
+                    <dd>{readableSlack(r.v)}</dd>
                   </div>
                 ))}
               </dl>
