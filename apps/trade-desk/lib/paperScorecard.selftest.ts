@@ -148,6 +148,80 @@ const noBench = computeScorecard({ ...base, prices: prices.filter((p) => p.symbo
 assert(noBench.metrics.find((m) => m.key === "return")!.light === "gray", "物差し未取得は⚪");
 assert(noBench.metrics.find((m) => m.key === "return")!.note.includes("未取得"), "未取得と出す");
 
+// --- 元手の変更（10万円→100万円）: 差額90万円を利益や下げ幅の異常にせず、試行前も変えない
+{
+  const beforeRows = [
+    { trade_date: "2026-08-12", equity: 100_000, payload: { capital_jpy: 100_000 } },
+    { trade_date: "2026-11-20", equity: 98_771.4, payload: { capital_jpy: 100_000 } },
+    { trade_date: "2026-12-11", equity: 98_771.4, payload: { capital_jpy: 100_000 } },
+  ];
+  const trialRows = [
+    { trade_date: "2026-12-14", equity: 98_771.4, payload: { capital_jpy: 100_000 } },
+    { trade_date: "2027-01-01", equity: 98_771.4, payload: { capital_jpy: 100_000 } },
+    // 2027-01-04 に元手だけ +900,000（売買損益 0）
+    { trade_date: "2027-01-04", equity: 998_771.4, payload: { capital_jpy: 1_000_000 } },
+  ];
+  const common = { positions: [], signals: [], prices: [], reviews: [] };
+
+  // 1) 試行前（before）は input.capital が 100万円でも、行の元手 10万円基準で変わらない
+  const beforeOld = computeScorecard(
+    { today: "2026-12-11", capital: 100_000, daily: beforeRows, ...common },
+    th
+  );
+  const beforeNew = computeScorecard(
+    { today: "2026-12-11", capital: 1_000_000, daily: beforeRows, ...common },
+    th
+  );
+  assert(Math.abs(beforeOld.raw.returnPct! - beforeNew.raw.returnPct!) < 1e-12, "試行前の損益率が変わらない");
+  assert(Math.abs(beforeOld.raw.maxDrawdownPct! - beforeNew.raw.maxDrawdownPct!) < 1e-12, "試行前の最大下げ幅が変わらない");
+  assert(Math.abs(beforeNew.raw.returnPct! - (98_771.4 / 100_000 - 1)) < 1e-9, "試行前の損益率は約−1.2%");
+
+  // 2) 試行期間中に 10万円→100万円に増えても、差額90万円は利益にも下げ幅にも見えない
+  const flatJump = computeScorecard(
+    { today: "2027-01-04", from: "2026-12-12", capital: 1_000_000, daily: [...beforeRows, ...trialRows], ...common },
+    th
+  );
+  assert(Math.abs(flatJump.raw.returnPct!) < 1e-12, `元手増だけでは損益0% (${flatJump.raw.returnPct})`);
+  assert(Math.abs(flatJump.raw.maxDrawdownPct!) < 1e-12, `元手増だけでは下げ幅0% (${flatJump.raw.maxDrawdownPct})`);
+
+  // 3) 元手増の翌日に実損益が出た時は、100万円基準の実損益だけを計算する
+  const withPnl = computeScorecard(
+    {
+      today: "2027-01-06",
+      from: "2026-12-12",
+      capital: 1_000_000,
+      daily: [
+        ...beforeRows,
+        ...trialRows,
+        { trade_date: "2027-01-05", equity: 1_008_759.114, payload: { capital_jpy: 1_000_000 } }, // +1.0%
+        { trade_date: "2027-01-06", equity: 988_583.93172, payload: { capital_jpy: 1_000_000 } }, // 最高値から -2.0%
+      ],
+      ...common,
+    },
+    th
+  );
+  assert(Math.abs(withPnl.raw.returnPct! - (1.01 * 0.98 - 1)) < 1e-6, `元手増後の実損益 (${withPnl.raw.returnPct})`);
+  assert(Math.abs(withPnl.raw.maxDrawdownPct! - 0.02) < 1e-6, `元手増後の最大下げ幅 (${withPnl.raw.maxDrawdownPct})`);
+
+  // 4) 100万円→10万円に戻しても、差額−90万円を損失と誤認しない
+  const revert = computeScorecard(
+    {
+      today: "2027-01-05",
+      from: "2026-12-12",
+      capital: 100_000,
+      daily: [
+        ...beforeRows,
+        ...trialRows,
+        { trade_date: "2027-01-05", equity: 98_771.4, payload: { capital_jpy: 100_000 } },
+      ],
+      ...common,
+    },
+    th
+  );
+  assert(Math.abs(revert.raw.returnPct!) < 1e-12, `元手戻しだけでは損益0% (${revert.raw.returnPct})`);
+  assert(Math.abs(revert.raw.maxDrawdownPct!) < 1e-12, `元手戻しだけでは下げ幅0% (${revert.raw.maxDrawdownPct})`);
+}
+
 // --- Markdown に金額・資金が出ない
 const md = renderMarkdown(sc);
 assert(md.includes("実際の売買へ進む合格線まで"), "md見出し");

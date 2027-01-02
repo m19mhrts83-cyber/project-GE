@@ -199,6 +199,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 cd apps/trade-desk && npm run paper:scorecard   # ~/.jarvis_reports/paper_scorecard/YYYYMMDD.md と .json
 ```
 
+- 仮の売買（`trade_risk_state.id='paper'`）の資金は 100万円（2027-01-03 決定・アイテム470。`live` は変更なし）。最初の買い枠は `capital × per_name_pct(0.20) × scale_fracs[0](0.25)` = 5万円。1株も買えない・現金不足・枠満杯で見送った銘柄は、`jarvis_trade_signal.py` の `- 見送り:` ログに銘柄・株価・枠・理由を1行残す。日次記録 `trade_daily_pnl.payload.capital_jpy` にその日の元手を残し、成績表は元手の増減を除いて損益率・最大下げ幅を計算する（変更前後のSQLは `apps/jarvis-dashboard/supabase/migrations/20270115_paper_capital_1m.sql`）。
 - 自動発注の設定（`never_auto_live`・`live_api: false`）は変えない。FX の紙は未対応。
 
 ## 関連

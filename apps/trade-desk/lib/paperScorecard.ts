@@ -30,7 +30,13 @@ export type Thresholds = {
   review_rate_pct: { green: number; yellow: number };
 };
 
-export type DailyPnlRow = { trade_date: string; equity: number | string | null };
+export type DailyPnlRow = {
+  trade_date: string;
+  equity: number | string | null;
+  /** その日の仮の売買の元手（省略時は payload.capital_jpy を参照） */
+  capital_jpy?: number | string | null;
+  payload?: { capital_jpy?: number | string | null } | null;
+};
 export type PositionRow = {
   symbol: string;
   opened_at: string;
@@ -194,13 +200,40 @@ export function computeScorecard(input: ScorecardInput, th: Thresholds): Scoreca
   );
   const decisions = decisionSignals.length;
 
-  // --- 損益と物差し ---
+  // --- 損益と物差し（元手の変更による差額は利益・下げ幅に数えない）---
   const series = daily.filter((r) => inRange(r.trade_date));
   const prior = from ? [...daily].reverse().find((r) => r.trade_date < from) : undefined;
-  const baseline = prior ? num(prior.equity) : input.capital;
+  const rowCap = (r?: DailyPnlRow) => num(r?.capital_jpy ?? r?.payload?.capital_jpy);
+  const startCap = rowCap(series[0]);
+  const baseline = prior ? num(prior.equity) : (startCap ?? input.capital);
   const lastEq = series.length ? num(series[series.length - 1]!.equity) : null;
-  const returnPct =
-    baseline != null && baseline > 0 && lastEq != null ? lastEq / baseline - 1 : null;
+
+  // 日次で元手の増減 (curCap - prevCap) を除いて時間加重リターンと最大下げ幅を連鎖計算する。
+  // 元手が一度も変わらない場合は、従来の lastEq / baseline - 1 と完全に一致する。
+  let returnPct: number | null = null;
+  let maxDd: number | null = null;
+  if (series.length > 0) {
+    let wealth = 1.0;
+    let peakW = 1.0;
+    let worst = 0;
+    let prevEq = baseline != null && baseline > 0 ? baseline : num(series[0]!.equity);
+    let prevCap = prior ? (rowCap(prior) ?? startCap ?? input.capital) : (startCap ?? input.capital);
+    for (const r of series) {
+      const e = num(r.equity)!;
+      const curCap = rowCap(r) ?? prevCap;
+      const dC = curCap != null && prevCap != null ? curCap - prevCap : 0;
+      const denom = prevEq != null ? prevEq + dC : null;
+      if (denom != null && denom > 0) {
+        wealth = wealth * (e / denom);
+      }
+      if (wealth > peakW) peakW = wealth;
+      if (peakW > 0) worst = Math.max(worst, (peakW - wealth) / peakW);
+      prevEq = e;
+      prevCap = curCap;
+    }
+    returnPct = baseline != null && baseline > 0 && lastEq != null ? wealth - 1 : null;
+    maxDd = worst;
+  }
 
   const prices = buildPriceMap(input.prices);
   const bench = prices.get(th.benchmark_symbol);
@@ -210,19 +243,6 @@ export function computeScorecard(input: ScorecardInput, th: Thresholds): Scoreca
     const lastDate = series.length ? d10(series[series.length - 1]!.trade_date) : to;
     const b1 = closeOnOrBefore(bench, lastDate);
     if (b0 && b1 && b1.d > b0.d && b0.c > 0) benchmarkPct = b1.c / b0.c - 1;
-  }
-
-  // --- 最大ドローダウン ---
-  let maxDd: number | null = null;
-  if (series.length > 0) {
-    let peak = baseline != null && baseline > 0 ? baseline : (num(series[0]!.equity) ?? 0);
-    let worst = 0;
-    for (const r of series) {
-      const e = num(r.equity)!;
-      if (e > peak) peak = e;
-      if (peak > 0) worst = Math.max(worst, (peak - e) / peak);
-    }
-    maxDd = worst;
   }
 
   // --- 勝率・損益比（期間内に閉じた建玉）---

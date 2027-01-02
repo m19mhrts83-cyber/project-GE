@@ -29,6 +29,20 @@ from jarvis_trade_strategy import (
 )
 
 MODE = "paper"
+DEFAULT_PAPER_CAPITAL_JPY = 1_000_000
+
+
+def _capital_of(state: dict[str, Any]) -> float:
+    raw = state.get("capital_jpy")
+    if raw is None or raw == "":
+        return float(DEFAULT_PAPER_CAPITAL_JPY)
+    return float(raw)
+
+
+def _fmt_skip(symbol: str, name: str, px: float | None, budget: float, reason: str) -> str:
+    label = f"{symbol} {name}".strip()
+    px_s = f"{px:,.1f}円" if px is not None and px > 0 else "未取得"
+    return f"{label} 株価={px_s} 枠={budget:,.0f}円 理由={reason}"
 
 
 def load_params(sb) -> dict[str, Any]:
@@ -207,6 +221,7 @@ def maybe_scale_in(
     as_of: date,
     regime: str,
     dry: bool,
+    skipped: list[str] | None = None,
 ) -> tuple[float, list[str]]:
     """保有銘柄の確認・確信買い増し。下落中の追加はしない。"""
     notes: list[str] = []
@@ -218,7 +233,7 @@ def maybe_scale_in(
     for pos in positions:
         rows = load_closes(sb, pos["symbol"])
         px = last_close(sb, pos["symbol"])
-        if px is None:
+        if px is None or px <= 0:
             continue
         decided = decide_scale_in(pos, px, rows, as_of, p)
         if not decided:
@@ -227,17 +242,48 @@ def maybe_scale_in(
         avg = float(pos["avg_price"])
         gain = (px - avg) / avg
         pl = pos_payload(pos)
+        name = str(pl.get("name") or "")
 
         budget = name_cap * float(fracs[next_level - 1])
         if cash - spent < budget * 0.5:
+            if skipped is not None:
+                skipped.append(
+                    _fmt_skip(
+                        pos["symbol"],
+                        name,
+                        px,
+                        budget,
+                        f"買い増しLv{next_level} 現金不足（残り現金{cash - spent:,.0f}円 < 枠の50% {budget * 0.5:,.0f}円）",
+                    )
+                )
             continue
         qty = int(budget // px)
         if qty < 1:
+            if skipped is not None:
+                skipped.append(
+                    _fmt_skip(
+                        pos["symbol"],
+                        name,
+                        px,
+                        budget,
+                        f"買い増しLv{next_level} 1株も買えない（株価が枠を超過）",
+                    )
+                )
             continue
         cost = qty * px
         if cost > cash - spent:
             qty = int((cash - spent) // px)
             if qty < 1:
+                if skipped is not None:
+                    skipped.append(
+                        _fmt_skip(
+                            pos["symbol"],
+                            name,
+                            px,
+                            budget,
+                            f"買い増しLv{next_level} 現金不足（残り現金{cash - spent:,.0f}円 < 1株）",
+                        )
+                    )
                 continue
             cost = qty * px
         old_qty = int(pos["qty"])
@@ -285,6 +331,7 @@ def maybe_entries(
     held_symbols: set[str],
     as_of: date,
     dry: bool,
+    skipped: list[str] | None = None,
 ) -> tuple[float, list[str]]:
     notes: list[str] = []
     spent = 0.0
@@ -297,7 +344,7 @@ def maybe_entries(
     state = (risk.data or [{}])[0]
     if state.get("kill_switch"):
         return spent, [f"kill switch: {state.get('kill_reason') or '停止中'}"]
-    capital = float(state.get("capital_jpy") or 100000)
+    capital = _capital_of(state)
 
     inst = (
         sb.table("trade_instruments")
@@ -338,19 +385,61 @@ def maybe_entries(
     candidates.sort(key=lambda x: x[0], reverse=True)
     slots = max(0, max_pos - open_count)
     probe_budget = capital * per * float(fracs[0])
-    for score, it, side, reason in candidates[:slots]:
+    for i, (score, it, side, reason) in enumerate(candidates[:slots]):
         if cash - spent < probe_budget * 0.5:
+            if skipped is not None:
+                for _, rem_it, _, _ in candidates[i:slots]:
+                    rem_px = last_close(sb, rem_it["symbol"])
+                    skipped.append(
+                        _fmt_skip(
+                            rem_it["symbol"],
+                            rem_it.get("name", ""),
+                            rem_px,
+                            probe_budget,
+                            f"現金不足（残り現金{cash - spent:,.0f}円 < 枠の50% {probe_budget * 0.5:,.0f}円）",
+                        )
+                    )
             break
         px = last_close(sb, it["symbol"])
         if not px or px <= 0:
+            if skipped is not None:
+                skipped.append(
+                    _fmt_skip(
+                        it["symbol"],
+                        it.get("name", ""),
+                        px,
+                        probe_budget,
+                        "終値を取得できない",
+                    )
+                )
             continue
         qty = int(probe_budget // px)
         if qty < 1:
+            if skipped is not None:
+                skipped.append(
+                    _fmt_skip(
+                        it["symbol"],
+                        it.get("name", ""),
+                        px,
+                        probe_budget,
+                        "1株も買えない（株価が枠を超過）",
+                    )
+                )
             continue
         cost = qty * px
         if cost > cash - spent:
             qty = int((cash - spent) // px)
             if qty < 1:
+                if skipped is not None:
+                    skipped.append(
+                        _fmt_skip(
+                            it["symbol"],
+                            it.get("name", ""),
+                            px,
+                            probe_budget,
+                            f"現金不足（残り現金{cash - spent:,.0f}円 < 1株）",
+                        )
+                    )
                 continue
             cost = qty * px
         notes.append(f"{it['symbol']} {it.get('name','')} {side} qty={qty} @{px:.1f} score={score:.1f} / {reason}")
@@ -391,6 +480,18 @@ def maybe_entries(
                 },
             }
         ).execute()
+    if skipped is not None:
+        for _, it, _, _ in candidates[slots:]:
+            px = last_close(sb, it["symbol"])
+            skipped.append(
+                _fmt_skip(
+                    it["symbol"],
+                    it.get("name", ""),
+                    px,
+                    probe_budget,
+                    f"枠が埋まっている（最大保有{max_pos}・保有中{open_count}）",
+                )
+            )
     return spent, notes
 
 
@@ -415,7 +516,7 @@ def update_risk(sb, p: dict[str, Any], equity: float, as_of: date, dry: bool) ->
     if equity > peak:
         peak = equity
     dd = 0.0 if peak <= 0 else (peak - equity) / peak
-    capital = float(state.get("capital_jpy") or 100000)
+    capital = _capital_of(state)
     kill = bool(state.get("kill_switch"))
     reason = state.get("kill_reason")
     wr = week_realized(sb, as_of)
@@ -454,7 +555,7 @@ def main() -> int:
     positions = open_positions(sb)
     risk0 = sb.table("trade_risk_state").select("*").eq("id", MODE).limit(1).execute()
     st0 = (risk0.data or [{}])[0]
-    capital = float(st0.get("capital_jpy") or 100000)
+    capital = _capital_of(st0)
     invested = sum(float(x["avg_price"]) * int(x["qty"]) for x in positions)
     closed = (
         sb.table("trade_positions")
@@ -472,8 +573,9 @@ def main() -> int:
         invested = sum(float(x["avg_price"]) * int(x["qty"]) for x in positions)
         cash = capital + realized_all + realized_today - invested
 
+    skip_notes: list[str] = []
     add_spent, add_notes = maybe_scale_in(
-        sb, p, positions, cash, capital, as_of, regime, args.dry_run
+        sb, p, positions, cash, capital, as_of, regime, args.dry_run, skipped=skip_notes
     )
     cash = cash - add_spent
     if not args.dry_run:
@@ -489,6 +591,7 @@ def main() -> int:
         {p_["symbol"] for p_ in positions},
         as_of,
         args.dry_run,
+        skipped=skip_notes,
     )
     cash_after = cash - spent
     if not args.dry_run:
@@ -508,7 +611,12 @@ def main() -> int:
                 "drawdown_pct": state.get("drawdown_pct"),
                 "tranche": state.get("tranche") or 1,
                 "kill_switch": bool(state.get("kill_switch")),
-                "payload": {"regime": regime, "regime_note": regime_note, "style": p.get("style")},
+                "payload": {
+                    "regime": regime,
+                    "regime_note": regime_note,
+                    "style": p.get("style"),
+                    "capital_jpy": capital,
+                },
             },
             on_conflict="trade_date,mode",
         ).execute()
@@ -530,8 +638,12 @@ def main() -> int:
         print("- 新規:")
         for n in entry_notes:
             print(f"  - {n}")
-    if not exit_notes and not add_notes and not entry_notes:
-        print("- 本日の新規・買い増し・決済なし")
+    if skip_notes:
+        print("- 見送り:")
+        for n in skip_notes:
+            print(f"  - {n}")
+    if not exit_notes and not add_notes and not entry_notes and not skip_notes:
+        print("- 本日の新規・買い増し・決済・見送りなし")
     return 0
 
 
