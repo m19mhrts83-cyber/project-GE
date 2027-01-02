@@ -79,7 +79,7 @@ export function BigNumber({ ban }: { ban: Ban }) {
 }
 
 /** 一覧の1行（状態・題・何をするか・値・担当の札・期日の札・開く先）。buttons が true の行は下にボタン3つ */
-export function TurnRow({ item, buttons }: { item: TurnItem; buttons?: boolean }) {
+export function TurnRow({ item, buttons, kpi }: { item: TurnItem; buttons?: boolean; kpi?: { label: string; unlinked: boolean } }) {
   const mark = item.mark;
   const body = (
     <>
@@ -87,6 +87,7 @@ export function TurnRow({ item, buttons }: { item: TurnItem; buttons?: boolean }
       <span className="kb-row-main">
         <span className="kb-row-title">{item.title}</span>
         <span className="kb-row-detail">{item.detail}</span>
+        {kpi ? <span className={`kb-tag kb-kpi${kpi.unlinked ? " is-unlinked" : ""}`}>{kpi.unlinked ? kpi.label : `効く KPI: ${kpi.label}`}</span> : null}
       </span>
       <span className="kb-row-value">{item.value ?? ""}</span>
       <WhoTag who={item.who} />
@@ -195,13 +196,13 @@ export function ScopeNote({ check, updated }: { check: ScopeCheck; updated: stri
 }
 
 /** 次の一手（1枚目の頭の大きい札）。自分の対応のうち一番急ぐ1件。無ければ「対応なし」 */
-export function NextCard({ item, left, buttons }: { item: TurnItem | null; left: number; buttons?: boolean }) {
+export function NextCard({ item, left, buttons, kpi, emptyText }: { item: TurnItem | null; left: number; buttons?: boolean; kpi?: { label: string; unlinked: boolean }; emptyText?: string }) {
   if (!item)
     return (
       <section className="kb-next is-none" aria-label="次の一手">
         <span className="kb-next-kicker">次の一手</span>
         <p className="kb-next-title">対応なし</p>
-        <p className="kb-next-detail">今は{OWNER_NAME}の番はありません。</p>
+        <p className="kb-next-detail">{emptyText ?? `今は${OWNER_NAME}の番はありません。`}</p>
       </section>
     );
   const mark = item.mark;
@@ -214,6 +215,7 @@ export function NextCard({ item, left, buttons }: { item: TurnItem | null; left:
       </span>
       <span className="kb-next-title">{item.title}</span>
       <span className="kb-next-detail">{item.detail}</span>
+      {kpi ? <span className={`kb-tag kb-kpi${kpi.unlinked ? " is-unlinked" : ""}`}>{kpi.unlinked ? kpi.label : `効く KPI: ${kpi.label}`}</span> : null}
       <span className="kb-next-meta">
         {item.value ? <span className="kb-next-value">{item.value}</span> : null}
         <WhoTag who={item.who} />

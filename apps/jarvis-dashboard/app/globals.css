@@ -7462,3 +7462,51 @@ main:has(.hs-page) { max-width: 1400px; }
   .kpi-red-table.is-compact.prop-event-table tbody td.kr-first { white-space: nowrap; }
   .kpi-red-table.is-compact :is(.kr-next, .kr-link).is-empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
+/* 1枚目の上段: 主要な KPI の札（実績・期待値・差・値の日付・「要」）。押すと下の要対応を絞る（アイテム592・2027-01-02） */
+.kp { margin: 0 0 18px; }
+.kp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin: 0 0 10px; font-size: 1.15rem; }
+.kp-head small { font-size: 0.85rem; font-weight: 400; color: var(--muted); }
+.kp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.kp-tile {
+  position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px;
+  border: 1px solid var(--line); border-top: 4px solid var(--sig-none); border-radius: var(--radius-card);
+  background: var(--card); color: var(--ink); text-decoration: none; box-shadow: var(--shadow-soft);
+}
+.kp-tile:hover { box-shadow: var(--shadow-hover); }
+.kp-tile:focus-visible { outline: 3px solid var(--kb-blue); outline-offset: 2px; }
+.kp-tile.sig-red { border-top-color: var(--sig-red); }
+.kp-tile.sig-yellow { border-top-color: var(--sig-yellow); }
+.kp-tile.sig-green { border-top-color: var(--sig-green); }
+.kp-tile.is-on { outline: 3px solid var(--ink); outline-offset: 1px; }
+.kp-tile.is-missing .kp-value { color: var(--muted); font-size: 1.5rem; }
+.kp-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 0.78rem; color: var(--muted); }
+.kp-need { padding: 1px 8px; border-radius: 999px; background: var(--sig-red); color: #fff; font-weight: 800; font-size: 0.85rem; }
+.kp-label { font-size: 0.95rem; font-weight: 700; color: var(--kb-ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kp-value { font-size: 2.1rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.kp-value small { margin-left: 3px; font-size: 0.95rem; font-weight: 600; color: var(--kb-ink2); }
+.kp-lines { display: grid; gap: 2px; font-size: 0.85rem; color: var(--kb-ink2); }
+.kp-line { display: flex; gap: 8px; min-width: 0; }
+.kp-line b { font-variant-numeric: tabular-nums; }
+.kp-k { flex: 0 0 4.6em; color: var(--muted); }
+.kp-asof { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kp-nogoal { font-weight: 600; color: var(--muted); }
+.kp-off { color: var(--sig-red-ink); }
+.kp-count { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 0.82rem; color: var(--muted); }
+.kp-count.has { color: var(--ink); font-weight: 700; }
+.kp-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.kp-chips-k { margin-left: 6px; font-size: 0.82rem; color: var(--muted); }
+.kp-chip { padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--kb-ink2); font-size: 0.88rem; text-decoration: none; }
+.kp-chip b { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.kp-chip.is-on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.kp-chip.is-unlinked { border-style: dashed; }
+.kp-filter { margin: 0 0 10px; padding: 8px 14px; border-radius: var(--radius-chip); background: var(--sig-none-bg); font-size: 0.95rem; color: var(--ink); }
+.kp-filter a { margin-left: 8px; font-weight: 700; }
+.kb-kpi { align-self: flex-start; margin-top: 4px; font-size: 0.78rem; padding: 2px 9px; background: transparent; }
+.kb-kpi.is-unlinked { border-style: dashed; color: var(--muted); }
+@media (max-width: 700px) {
+  .kp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .kp-tile { padding: 10px 11px; }
+  .kp-value { font-size: 1.6rem; }
+  .kp-k { flex-basis: 4em; }
+}
+.kb-next-main .kb-kpi { justify-self: start; }

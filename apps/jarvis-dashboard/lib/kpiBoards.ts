@@ -373,6 +373,14 @@ const BAN_CARDS: Record<ThemeBoardId, { id: string; label: string }[]> = {
   ],
 };
 
+/**
+ * 主要 KPI（/kpi の1枚目の上段・アイテム592・2027-01-02 松野さん）＝テーマの枚の大きな数字に使っているカード（この順）。
+ * 別の一覧を持たない（枚の大きな数字を変えれば、1枚目の上段も同じに変わる）。
+ */
+export const PRIMARY_KPIS: { id: string; label: string; board: ThemeBoardId }[] = (Object.entries(BAN_CARDS) as [ThemeBoardId, { id: string; label: string }[]][]).flatMap(([board, list]) =>
+  list.slice(0, BAN_MAX).map((x) => ({ ...x, board })),
+);
+
 const missingBan = (label: string): Ban => ({ label, value: NO_SOURCE, unit: "", sig: "none", note: null, spark: [], goal: null, href: null });
 
 export function boardBans(board: BoardId, cards: KpiCard[], items: TurnItem[], extra: BoardExtra = {}): Ban[] {
@@ -584,7 +592,7 @@ export function freshText(c: Pick<KpiCard, "freshness">): string | null {
   return t && t !== "—" ? t : null;
 }
 
-const tileName = (c: KpiCard) => (c.id.startsWith("project_") ? c.name.replace(/^プロジェクト：/, "") : c.name.split(/[（：]/)[0]);
+export const tileName = (c: KpiCard) => (c.id.startsWith("project_") ? c.name.replace(/^プロジェクト：/, "") : c.name.split(/[（：]/)[0]);
 
 export type Tile = { id: string; name: string; value: string; sig: KpiSignal; href: string; fresh: string | null; flag: FreshFlag };
 export type TileGroup = { id: ThemeBoardId | "monthly"; label: string; href: string; tiles: Tile[] };
