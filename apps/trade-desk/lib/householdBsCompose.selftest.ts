@@ -164,19 +164,21 @@ assert(
   assert(round && round.jgbFloat10 && round.jgbFloat10.amountJpy === 0, "result survives snapshot round trip");
 }
 
-// ---- AIコンサルの収入（19.5）: 収入の1行。合計に1回だけ入り、ポケットの収入には入れない
-{
+// ---- AIコンサルの収入: 収入の1行。合計に1回だけ入り、ポケットの収入には入れない。保険金は不動産の側（番号の付け直しの前と後の名前）
+for (const [ai, insurance] of [["19.5 事業収入(AIコンサル)", "19.6_保険金収入"], ["21 事業収入(AIコンサル)", "19.5_保険金収入"]]) {
   const cat = (category: string, income_jpy: number, expense_jpy = 0, fiscal_year = 2026) => ({ fiscal_year, category, income_jpy, expense_jpy });
   const compose = (categoryYear: ReturnType<typeof cat>[]) =>
     composeHouseholdBs({
       year: "2026", config: cfg, portfolioSnaps: [], securitiesSnaps: [], liquiditySnaps: [], mqFacts: [], loanTracker: [], taxMetrics: [], categoryYear,
     });
-  const others = [cat("0.1給与所得", 500), cat("19.4 事業収入(不動産)", 6), cat("21F.AIコンサル", 0, 9)];
-  const before = compose([...others, cat("19.5 事業収入(AIコンサル)", 80, 0, 2025)]);
+  const others = [cat("0.1給与所得", 500), cat("19.4 事業収入(不動産)", 6), cat(insurance, 3), cat("21F.AIコンサル", 0, 9)];
+  const before = compose([...others, cat(ai, 80, 0, 2025)]);
   assert(!before.rows.some((r) => r.id === "ai_consult_income"), "other year makes no row");
-  const after = compose([...others, cat("19.5 事業収入(AIコンサル)", 70)]);
+  const after = compose([...others, cat(ai, 70)]);
   const hit = after.rows.filter((r) => r.quadrant === "income" && r.amountJpy === 70);
   assert(hit.length === 1 && hit[0].label === AI_CONSULT_INCOME_LABEL && hit[0].countsTowardTotal, "one income row");
+  const re = after.rows.filter((r) => r.id.startsWith("zaim_re_other_")).map((r) => r.amountJpy);
+  assert(JSON.stringify(re) === "[6,3]", `real estate side: ${JSON.stringify(re)}`);
   assert(after.totals.incomeJpy === before.totals.incomeJpy + 70, "counted once");
   assert(after.totals.expenseJpy === before.totals.expenseJpy, "21F expense unchanged");
   assert(buildHouseholdBsSummary(after).pocketIncomeJpy === buildHouseholdBsSummary(before).pocketIncomeJpy, "not pocket income");

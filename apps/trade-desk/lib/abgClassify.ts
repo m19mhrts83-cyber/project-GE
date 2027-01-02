@@ -171,7 +171,7 @@ const MARK_BUCKET: Record<string, AbgBucket> = {
 
 /**
  * 区分。取込が明細の印から決めた値（kurashift_finance_category_year.abg）→ 費目名の先頭の印 → 推測、の順。
- * AIコンサルの収入（19.5）だけは先に決める。Zaim に印が無く、前の取込が推測で delta_re を入れているため。
+ * AIコンサルの収入（名前で見分ける）だけは先に決める。Zaim に印が無く、前の取込が推測で delta_re を入れているため。
  * 古い取込は印を落として abg に other / income を入れているので、その2つは印とみなさず推測に回す。
  */
 export function classifyAbg(category: string, stored?: string | null): AbgBucket {

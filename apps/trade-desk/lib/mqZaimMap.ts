@@ -2,6 +2,8 @@
  * Zaim（kurashift_finance_transactions）→ MQ 要素の割当
  */
 
+import { isAiConsultIncome } from "./aiConsultIncome";
+
 export type MqElement =
   | "pq"
   | "vq"
@@ -145,6 +147,17 @@ function guessMqElement(txn: FinanceTxnLite): MqElement {
   return "f";
 }
 
+/**
+ * 割当の費目に当たるか。AI の売上の割当が番号だけ（本番の「19.5」）の時は、番号ではなく名前で見分ける。
+ * 番号は付け直しで変わり、今の 19.5 は保険金なので、番号で当てると保険金が AI の売上に入る。
+ */
+function categoryMatches(m: MqAccountMapRow, cat: string): boolean {
+  if (m.business_line === "ai" && m.mq_element === "pq" && /^\d+(\.\d+)?$/.test(m.category_match.trim())) {
+    return isAiConsultIncome(cat);
+  }
+  return includesCI(cat, m.category_match);
+}
+
 /** 優先度の低い数字が先。最初にマッチしたマップを採用 */
 export function resolveMap(
   maps: MqAccountMapRow[],
@@ -189,7 +202,7 @@ export function resolveMapDetailed(
 
   for (const m of sorted) {
     if (m.entity_match && m.entity_match !== ent) continue;
-    if (!includesCI(cat, m.category_match)) continue;
+    if (!categoryMatches(m, cat)) continue;
     if (!includesCI(sub, m.subcategory_match)) continue;
     return { map: m, reason: "account_map" };
   }

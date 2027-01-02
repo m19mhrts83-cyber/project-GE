@@ -130,7 +130,7 @@ export function matchBusinessAllowlist(
         label: "不動産収入（AI）",
       };
     }
-    if (includesCI(c, "保険金") || includesCI(c, "19.6")) {
+    if (includesCI(c, "保険金")) {
       return {
         side: "income",
         expenseMode: null,
