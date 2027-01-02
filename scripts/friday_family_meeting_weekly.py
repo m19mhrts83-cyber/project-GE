@@ -1098,13 +1098,21 @@ def _studio_profile_dir() -> Path:
     return Path.home() / "Library/Application Support/notebooklm-studio/chrome_profile"
 
 
+def _has_module(name: str) -> bool:
+    """import せずに入っているかだけ見る（仮の物が sys.modules にあると find_spec が ValueError を出す）。"""
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return name in sys.modules
+
+
 def check_config() -> dict[str, Any]:
     """設定・秘密・道具がそろっているかだけを見る。値・ID・パスは出さず「あり／無い」で返す。
 
     NotebookLM のログインが生きているか・Notion の当日ページがあるかは、ブラウザや通信が要るので見ない。
     """
-    import importlib.util
-
     items: dict[str, str] = {}
     ng: list[str] = []
 
@@ -1149,7 +1157,7 @@ def check_config() -> dict[str, Any]:
         put("Drive の根（議事録・インフォの置き場）", fmw.minutes_drive_root().is_dir() and fmw.studio_drive_root().is_dir())
     except Exception:  # noqa: BLE001 - 設定の誤りも「無い」として返す
         put("Drive の根（議事録・インフォの置き場）", False, no="未設定")
-    put("Python の playwright（NotebookLM の2工程）", importlib.util.find_spec("playwright") is not None)
+    put("Python の playwright（NotebookLM の2工程）", _has_module("playwright"))
     put("NotebookLM 専用プロファイル（ログインの中身は見ない）", _studio_profile_dir().is_dir())
     items["ブラウザの出し方"] = (os.environ.get("NOTEBOOKLM_BROWSER_DISPLAY") or "").strip() or "headless（既定）"
     return {"ok": not ng, "ng": ng, "items": items}

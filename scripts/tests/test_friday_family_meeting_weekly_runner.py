@@ -326,9 +326,7 @@ class CheckConfigTests(unittest.TestCase):
         base = {"NOTION_API_TOKEN": SECRET, "GSK_API_KEY": GSK_SECRET, **kv}
         return self._env(**base)
 
-    @unittest.skipUnless(
-        __import__("importlib").util.find_spec("playwright"), "playwright が無い（CI）"
-    )
+    @unittest.skipUnless(weekly._has_module("playwright"), "playwright が無い（CI）")
     def test_all_ok_with_playwright(self):
         with self._full_env():
             rc, out = self._main()
@@ -354,6 +352,16 @@ class CheckConfigTests(unittest.TestCase):
         # Slack の宛先は無くても止めない
         self.assertFalse(any(k.startswith("SLACK_") for k in out["ng"]))
         self.assertEqual(out["items"]["SLACK_WEBHOOK_AI_TEAM_OPS"], "未設定（短報が出ない）")
+
+    def test_has_module_survives_stub_without_spec(self):
+        # ほかのテストが仮の playwright を sys.modules に置くと find_spec が ValueError を出す
+        import types
+
+        stub = types.ModuleType("fake_mod_for_715")
+        stub.__spec__ = None
+        with patch.dict(sys.modules, {"fake_mod_for_715": stub}):
+            self.assertTrue(weekly._has_module("fake_mod_for_715"))
+        self.assertFalse(weekly._has_module("no_such_mod_for_715"))
 
     def test_reports_missing_config_paths(self):
         self.prompt.unlink()
