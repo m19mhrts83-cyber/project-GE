@@ -1,5 +1,5 @@
 {
-  "updated": "2027-01-02T10:29:03+09:00",
+  "updated": "2027-01-02T15:59:51+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -3717,11 +3717,16 @@
             "channels": []
           },
           {
-            "kind": "未処理・停止・人の確認が要る（黄・赤）",
+            "kind": "判断待ちのコメント・Phase B の失敗・Mac停止（黄・赤）",
             "destination": "Slack `#report`（5行以内・2026-12-11）",
             "channels": [
               "report"
             ]
+          },
+          {
+            "kind": "受付・メモ・確認のみ・実装依頼",
+            "destination": "Slack に出さない。ログと Todoist の受領コメントに残す（2027-01-02）",
+            "channels": []
           },
           {
             "kind": "要判断",
