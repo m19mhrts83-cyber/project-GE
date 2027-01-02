@@ -411,11 +411,12 @@ def load_report_state() -> dict[str, Any]:
     return state
 
 
-def save_report_version(key: str, rev: int, name: str) -> None:
+def save_report_version(key: str, rev: int, name: str, *, status: str = 'sent') -> None:
     # poll の seen / pending 等を保ち、投稿成功直後（archive より先）に記録する。
     state = load_report_state()
     state.setdefault("slack_report_versions", {})[key] = {
-        "rev": rev, "file": name, "posted_at": datetime.now(timezone.utc).isoformat(),
+        "rev": rev, "file": name, "status": status,
+        ("posted_at" if status == 'sent' else "recorded_at"): datetime.now(timezone.utc).isoformat(),
     }
     with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", dir=INBOX_STATE_PATH.parent, delete=False,
@@ -472,7 +473,7 @@ def apply_reports(
                 posted = deliver(meta, body, path.name, dry_run=dry_run)
                 if posted.get("ok") and key:
                     if not dry_run:
-                        save_report_version(key, rev, path.name)
+                        save_report_version(key, rev, path.name, status='suppressed' if posted.get('suppressed') else 'sent')
                     delivered[key] = {"rev": rev}
             entry: dict[str, Any] = {
                 "file": path.name, "channel": channel,
