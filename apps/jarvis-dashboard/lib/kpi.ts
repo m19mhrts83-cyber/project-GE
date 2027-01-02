@@ -783,7 +783,7 @@ export function valueDaysAgo(points: { day: string; value: number }[], nowMs: nu
  * 値の記録（metrics・integrity_checks 等）は止めない。決めるのは松野さん（2026-12-08 依頼）。
  */
 export const GRADUATED: Record<string, string> = {
-  // 取りこぼし率: 安定したので卒業。記録（integrity_checks owner_decisions:*）と入口ごとの0件の見張りは続ける（2026-12-12 大佐・アイテム457）
+  // 判断ログの記録率: 安定したので卒業。記録（integrity_checks owner_decisions:*）と入口ごとの0件の見張りは続ける（2026-12-12 大佐・アイテム457）
   decision_capture: "2026-12-12",
 };
 

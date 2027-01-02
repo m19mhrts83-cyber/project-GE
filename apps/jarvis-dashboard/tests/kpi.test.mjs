@@ -274,11 +274,15 @@ test('人に渡せる作りの写しを読む（値は無く、足りない所�
   assert.equal(p.C.used, 0);
 });
 
-test('下の段へ下げた KPI は上の並びから外れ、取りこぼし率は卒業', () => {
+test('下の段へ下げた KPI は上の並びから外れ、判断ログの記録率は卒業', () => {
   const { upper, lowered } = splitLowered([card('a', 'ok'), card('b', 'ok')], { b: '理由' });
   assert.deepEqual(upper.map((c) => c.id), ['a']);
   assert.equal(lowered[0].loweredWhy, '理由');
   assert.ok(GRADUATED.decision_capture);
+  // 値は「記録できた割合」（100% が良い）。名前を値の向きに合わせる
+  const load = readFileSync(new URL('../lib/kpiLoad.ts', import.meta.url), 'utf8');
+  assert.match(load, /name: "判断ログの記録率"/);
+  assert.doesNotMatch(load, /取りこぼし率/);
 });
 
 test('Zaim: 写しが5日より古い・無い時は一言を返す', () => {

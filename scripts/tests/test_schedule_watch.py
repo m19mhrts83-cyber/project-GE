@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """定時の見張り（アイテム419）— 予定の読み方・5つの状態・収集のまとめ方。外には出ない。"""
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -123,6 +124,27 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(sw.judge_job(j, days, jst(2026, 12, 11, 12), JUDGE)[0], "yellow")
         days.pop("2026-12-01")  # 記録の無い日がある間は決めつけない
         self.assertEqual(sw.judge_job(j, days, jst(2026, 12, 11, 12), JUDGE)[0], "green")
+
+    def test_never_woke_healthy_precheck_is_green(self):
+        # 何かあった時だけ起きる定時: 事前チェックが見た物を報告して見送っていれば🟡にしない
+        days = {(jst(2026, 12, 11).date() - timedelta(days=i)).isoformat(): {"runs": 5, "woke": 0} for i in range(14)}
+        now = jst(2026, 12, 11, 12)
+        seen_re = re.compile(r"\bseen=(\d+)")
+
+        def state(*pres):
+            evs = [sw.orca_event({"scheduledFor": int((now - timedelta(hours=len(pres) - i)).timestamp() * 1000),
+                                  "status": "skipped_precheck", "precheckResult": p}, seen_re)
+                   for i, p in enumerate(pres)]
+            return sw.judge_job(self.job(has_precheck=True, events=evs), days, now, JUDGE)[0]
+
+        ok = {"exitCode": 1, "stdout": "未届け 0 件\n", "stderr": "FutureWarning: x"}
+        silent = {"exitCode": 1, "stdout": "", "stderr": "cd: no such file or directory"}
+        crash = {"exitCode": 1, "stdout": "seen=1\n", "stderr": "Traceback (most recent call last):\n"}
+        self.assertEqual(state(ok, ok, ok), "green")
+        self.assertEqual(state(silent, ok, ok, ok), "green")  # 直った後は直近3回で見る
+        self.assertEqual(state(ok, ok, silent), "yellow")
+        self.assertEqual(state(crash, crash, crash), "yellow")
+        self.assertEqual(state(), "yellow")
 
     def test_never_woke_window_per_job(self):
         # 月1回だけ起きる定時: 14日では🟡に見える。40日の窓なら、起きた日が入っている間は🟢・本当に起きなくなれば🟡
