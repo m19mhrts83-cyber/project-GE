@@ -46,6 +46,16 @@ class ShadowTest(unittest.TestCase):
         self.assertEqual(row['verdict'], 'ずれ')
         self.assertIn('予定', row['reason'])
 
+    def test_manual_review_requires_pair_and_reason(self):
+        s.store_event(self.root, 'old', 1, 'mention:1', '2027-01-05T08:00:00+09:00', status='ok')
+        s.store_event(self.root, 'new', 1, 'mention:1', '2027-01-05T08:10:00+09:00', status='ok',
+                      comparison={'verdict': 'ずれ', 'reason': '回答項目の不足', 'reviewer': 'coordinator'})
+        row = s.judge(self.root, self.day, 1)
+        self.assertEqual(row['verdict'], 'ずれ')
+        self.assertEqual(row['reason'], '回答項目の不足')
+        s.store_event(self.root, 'old', 1, 'mention:2', '2027-01-05T08:20:00+09:00', status='ok')
+        self.assertEqual(s.judge(self.root, self.day, 1)['verdict'], '未確認')
+
     def test_windows_include_weekend_and_exclude_boundary(self):
         start, end = s.notification_window(datetime(2027, 1, 11, tzinfo=s.JST), '09:31')
         self.assertEqual(start.isoformat(), '2027-01-08T17:31:00+09:00')
@@ -91,6 +101,35 @@ class ShadowTest(unittest.TestCase):
         self.assertEqual(rows[0]['notification_count'], 1)
         self.assertIsNone(rows[0]['message_count'])
         self.assertEqual(messages.list.call_count, 2)
+
+    def test_weather_api_failure_is_not_success(self):
+        import jarvis_weather_morning_brief as b
+        import jarvis_weather_transit_hints as transit
+        with patch.object(b, 'fetch_open_meteo', side_effect=TimeoutError), \
+             patch.object(b, 'fetch_calendar', return_value=([], '予定なし')), \
+             patch.object(transit, 'build_transit_section', return_value='対象なし'), \
+             patch.object(s, 'stamp', return_value=self.now.isoformat()):
+            self.assertEqual(s.weather(self.root, self.now), 1)
+        self.assertEqual(s.read_events(self.root, 'new', self.day, 2), [])
+        self.assertIn('2:output missing/failed', s.watch(self.root, self.now))
+
+    def test_weather_snow_and_idempotency(self):
+        import jarvis_weather_morning_brief as b
+        import jarvis_weather_transit_hints as transit
+        forecast = {'daily': {'time': ['2027-01-05', '2027-01-06'], 'weathercode': [71, 73],
+                             'temperature_2m_max': [2, 3], 'temperature_2m_min': [-1, 0]},
+                    'hourly': {'time': [f'2027-01-0{d}T{h:02}:00' for d in (5, 6) for h in range(24)],
+                               'precipitation_probability': [60] * 48}}
+        with patch.object(b, 'fetch_open_meteo', return_value=forecast) as fetch, \
+             patch.object(b, 'fetch_calendar', return_value=([], '予定なし')), \
+             patch.object(transit, 'build_transit_section', return_value='対象なし'), \
+             patch.object(s, 'stamp', return_value=self.now.isoformat()):
+            self.assertEqual(s.weather(self.root, self.now), 0)
+            self.assertEqual(s.weather(self.root, self.now), 0)
+            self.assertEqual(fetch.call_count, 1)
+        rows = s.read_events(self.root, 'new', self.day, 2)
+        self.assertIn('弱い雪', rows[0]['fields']['今日の天気'])
+        self.assertIn('午前60%', rows[0]['fields']['今日の天気'])
 
     def test_schedule_uses_actual_calendar(self):
         self.assertEqual(s.expected(date(2027, 1, 10), 3), 1)  # Sunday, not Jan 11

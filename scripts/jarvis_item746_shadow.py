@@ -96,6 +96,10 @@ def weather_fields(text: str) -> dict:
 def weather(root: Path, now: datetime) -> int:
     import jarvis_weather_morning_brief as brief
     from jarvis_weather_transit_hints import build_transit_section
+    brief.WMO_LABELS.update({56: '弱い着氷性霧雨', 57: '強い着氷性霧雨', 66: '弱い着氷性の雨',
+                            67: '強い着氷性の雨', 71: '弱い雪', 73: '雪', 75: '強い雪', 77: '雪あられ',
+                            82: '激しいにわか雨', 85: '弱いにわか雪', 86: '強いにわか雪',
+                            96: '雹を伴う雷雨', 99: '強い雹を伴う雷雨'})
     if not (brief.token_dir() / brief.CALENDAR_TOKEN).is_file() and not brief.setting(brief.TOKEN_DIR_ENV):
         brief.MANUAL = Path.home() / 'git-repos' / '215_kamiooya' / 'C1_cursor' / '1b_Cursorマニュアル'
     day = now.date().isoformat()
@@ -111,8 +115,12 @@ def weather(root: Path, now: datetime) -> int:
         if day not in dates or tomorrow not in dates:
             raise ValueError('forecast dates missing')
         for key in ('weathercode', 'temperature_2m_max', 'temperature_2m_min'):
-            if any(v is None for v in forecast['daily'][key][:2]):
+            if len(forecast['daily'][key]) < 2 or any(v is None for v in forecast['daily'][key][:2]):
                 raise ValueError('forecast incomplete')
+        if any(code not in brief.WMO_LABELS for code in forecast['daily']['weathercode'][:2]):
+            raise ValueError('unknown weather code')
+        if any(v is None for d in (day, tomorrow) for v in brief.precip_buckets_for_day(forecast, d).values()):
+            raise ValueError('precipitation buckets incomplete')
         fields['今日の天気'] = brief.weather_summary(forecast, day=day).replace('\n', ' · ')
         fields['明日の天気'] = brief.weather_summary(forecast, day=tomorrow).replace('\n', ' · ')
     except Exception as exc:
@@ -326,6 +334,21 @@ def judge(root: Path, day: date, target: int) -> dict:
             row.update(verdict='ずれ', reason='全ページ読取済み・旧の天気投稿なし')
     if target == 6 and new_ok:
         row['reason'] = f'通知受信{len(new_ok)}/5枠。通知数とサイト新着数・判断の一致は未確認'
+    if target not in (2, 6) and old and new_ok:
+        old_by_id = {r['case_id']: r for r in old if not r.get('candidate')}
+        paired = [(old_by_id[r['case_id']], r) for r in new_ok if r['case_id'] in old_by_id]
+        if paired:
+            timings = [abs((parse_at(n['at']) - parse_at(o['at'])).total_seconds()) <= 1800 for o, n in paired]
+            row['timing'] = '30分以内' if all(timings) else '30分超'
+            reviews = [n.get('comparison') for _, n in paired]
+            reviewed = all(isinstance(v, dict) and v.get('verdict') in ('一致', 'ずれ')
+                           and v.get('reason') and v.get('reviewer') for v in reviews)
+            if reviewed and len(paired) == len(old) == len(new_ok):
+                row['content'] = 'ずれ' if any(v['verdict'] == 'ずれ' for v in reviews) else '一致'
+                row['verdict'] = '一致' if row['content'] == '一致' and all(timings) else 'ずれ'
+                row['reason'] = ' / '.join(v['reason'] for v in reviews)
+            else:
+                row['reason'] = f'同一IDの対{len(paired)}件。未対応IDまたは理由・確認者つき内容判定が未確認'
     return row
 
 
