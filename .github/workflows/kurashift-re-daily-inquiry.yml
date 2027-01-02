@@ -92,6 +92,25 @@ jobs:
           echo "📥 物件メール取込・スコア判定・既読化を実行中..."
           python scripts/jarvis_kurashift_property_mail_match.py --apply
 
+      - name: Step 1b - Price points for numbered properties (writes only when RE_PRICE_POINTS_MODE is set)
+        # 番号の付いた物件に、メール1便ごとの値段の点を観測の表へ書き足す（AI は呼ばない・アイテム861）
+        # repo 変数 RE_PRICE_POINTS_MODE：未設定＝数だけ（書かない）／test＝試しの印で書く／real＝本物を書く
+        # 外す時は束（price-gha-<run_id>）ごとに re_property_price_void_batch で取り消しの印を付ける。ログは数だけ
+        if: ${{ github.event.inputs.skip_ingest != 'true' }}
+        continue-on-error: true
+        env:
+          JARVIS_SUPABASE_URL: ${{ secrets.JARVIS_SUPABASE_URL }}
+          JARVIS_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.JARVIS_SUPABASE_SERVICE_ROLE_KEY }}
+          RE_PRICE_POINTS_MODE: ${{ vars.RE_PRICE_POINTS_MODE }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          case "${RE_PRICE_POINTS_MODE:-}" in
+            test) python scripts/jarvis_re_property_price_points.py --apply --test --batch "price-gha-${RUN_ID}-test" ;;
+            real) python scripts/jarvis_re_property_price_points.py --apply --real --batch "price-gha-${RUN_ID}" ;;
+            *)    python scripts/jarvis_re_property_price_points.py --dry-run ;;
+          esac
+
       - name: Step 2 - Poll broker inquiry replies & save attachments
         env:
           JARVIS_SUPABASE_URL: ${{ secrets.JARVIS_SUPABASE_URL }}
