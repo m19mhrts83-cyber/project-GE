@@ -271,6 +271,37 @@ def classify_exception(e: BaseException) -> int:
     return EXIT_UNKNOWN  # 分からないものは不明側（再投稿しない）
 
 
+_CONSULT_OP_ENV = Path(__file__).resolve().parent.parent / "config" / "op" / "slack_consult.env"
+_OP_AGENT_RUN = Path(__file__).resolve().parent / "jarvis_op_agent_run.sh"
+
+
+def _reexec_under_op_for_consult() -> None:
+    """#consult の通知先は 1Password（エージェント保管庫）に置く（2027-01-03 アイテム622）。
+
+    環境に SLACK_WEBHOOK_AI_TEAM_CONSULT が無い Mac では、jarvis_op_agent_run.sh（op run）の下で
+    自分を起動し直して、実行中だけ環境変数で受け取る。値は起動引数に載らない。
+    GHA など環境に既にある時・op が無い時・テスト中・JARVIS_SLACK_CONSULT_OP_DISABLE=1 の時は何もしない
+    （その時は従来どおり REPORT へ【#consult】付きで落ちる）。
+    """
+    if (os.environ.get("SLACK_WEBHOOK_AI_TEAM_CONSULT") or "").strip():
+        return
+    if os.environ.get("JARVIS_OP_AGENT_RUN") or os.environ.get("JARVIS_SLACK_CONSULT_OP_DISABLE") == "1":
+        return
+    if "PYTEST_CURRENT_TEST" in os.environ:  # テスト中は本物の op を呼ばない（プロセスも置き換えない）
+        return
+    op_bin = os.environ.get("OP_BIN") or "/usr/local/bin/op"
+    if sys.platform != "darwin" or not _OP_AGENT_RUN.is_file() or not _CONSULT_OP_ENV.is_file():
+        return
+    if not os.access(op_bin, os.X_OK):
+        return
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execv(
+        str(_OP_AGENT_RUN),
+        [str(_OP_AGENT_RUN), str(_CONSULT_OP_ENV), sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]],
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
@@ -336,6 +367,8 @@ def main() -> int:
 
     requested = _normalize_channel(args.channel)
     display = _display_name(requested)
+    if requested == "consult" and not args.dry_run:
+        _reexec_under_op_for_consult()
     url, resolved, fallback = _webhook_for(args.channel)
     if not url and requested == "hub":
         try:
