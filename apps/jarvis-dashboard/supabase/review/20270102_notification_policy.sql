@@ -18,5 +18,6 @@ alter table public.report_log add constraint report_log_notification_shape
 create unique index report_log_notification_event on public.report_log
  ((notification->>'source'), (notification->>'category'), (notification->>'event_ref')) where kind = 'notification';
 commit;
--- Rollback: roll the application back first and keep appended notification rows/history.
+-- Rollback: revert send/UI behavior but KEEP notification exclusions in work/accuracy/audit readers.
+-- A full pre-885 application rollback would miscount retained notification rows as work.
 -- Dropping this column or deleting notification rows is not part of rollback.
