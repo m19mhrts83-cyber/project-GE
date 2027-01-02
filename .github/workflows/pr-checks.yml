@@ -27,6 +27,8 @@ on:
       - "config/family_journal_weekly_runner.example.env"
       - "launchd/flat_ai_worker_runner.sh"
       - "config/flat_ai_worker_runner.example.env"
+      - "launchd/flowforge_edit_queue_runner.sh"
+      - "config/flowforge_edit_queue_runner.example.env"
       - "launchd/install_dashboard_push_launchd.sh"
       - "launchd/card_benefit_monthly_runner.sh"
       - "launchd/westudy_gdrive_archive_runner.sh"
