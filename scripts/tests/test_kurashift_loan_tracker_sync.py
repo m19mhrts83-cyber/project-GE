@@ -350,7 +350,8 @@ class ImazanSyncTests(_CleanEnv):
         fake = mock.MagicMock()
         rows = _table_rows()
         with mock.patch.object(s, "sb_client", return_value=fake), mock.patch.object(im, "read_table_rows", return_value=rows):
-            code, out, _ = self.run_main("--snapshot", str(self.snap), "--apply", "--confirm-sha", self.sha[:12])
+            code, out, _ = self.run_main("--snapshot", str(self.snap), "--apply", "--confirm-sha", self.sha[:12],
+                                         "--as-of", "2030-10-01")
         self.assertEqual(code, 0, out)
         upd = fake.table.return_value.update
         eq_ids = [c.args[1] for c in upd.return_value.eq.call_args_list]
@@ -359,7 +360,12 @@ class ImazanSyncTests(_CleanEnv):
         fake.table.return_value.delete.assert_not_called()
         values = upd.call_args_list[0].args[0]
         self.assertEqual(values["name"], "架空ローンA（新しい名前）")
-        self.assertNotIn("balance_jpy", values)
+        # 残高は画面と同じ計算の「2030-10-01 までの残高」。payload にも同じ値と印
+        self.assertEqual(values["balance_jpy"], values["payload"]["balance"])
+        self.assertLess(values["balance_jpy"], 1_000_000)
+        self.assertEqual(values["payload"]["asOf"], "2030-10-01")
+        self.assertEqual(values["payload"]["sync"]["balance"]["source"], "imazan_calc")
+        self.assertEqual(values["payload"]["sync"]["balance"]["as_of"], "2030-10-01")
         self.assertNotIn("category_major", values)
         self.assertNotIn("tags", values)
         pl = values["payload"]
@@ -378,6 +384,24 @@ class ImazanSyncTests(_CleanEnv):
         saved = json.loads(backups[0].read_text(encoding="utf-8"))["rows"]
         self.assertEqual([r["id"] for r in saved], ["fixed-a", "im-b"])
         self.assertEqual(saved[0]["name"], "架空ローンA")
+
+    def test_hold_balance_keeps_the_balance_column(self) -> None:
+        import jarvis_imazan_source as im
+
+        fake = mock.MagicMock()
+        with mock.patch.object(s, "sb_client", return_value=fake), mock.patch.object(im, "read_table_rows", return_value=_table_rows()):
+            code, out, _ = self.run_main("--snapshot", str(self.snap), "--apply", "--confirm-sha", self.sha[:12],
+                                         "--as-of", "2030-10-01", "--hold-balance", "fixed-a")
+        self.assertEqual(code, 0, out)
+        values = fake.table.return_value.update.call_args_list[0].args[0]
+        self.assertNotIn("balance_jpy", values)
+        self.assertEqual(values["payload"]["sync"]["balance"]["source"], "kurashift_kept")
+        self.assertIn("残高を書かない", out)
+
+    def test_bad_as_of_is_error(self) -> None:
+        code, _, err = self.run_main("--snapshot", str(self.snap), "--as-of", "2030/10/01")
+        self.assertEqual(code, 2)
+        self.assertIn("--as-of", err)
 
     def test_restore_preview_then_apply(self) -> None:
         backup = s.backup_rows(_table_rows()[:2], self.root / "snaps", stamp="20300106T000000Z")

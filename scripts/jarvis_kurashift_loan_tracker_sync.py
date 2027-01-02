@@ -9,10 +9,14 @@
   2. 借入IDの対応表（IMAZAN_ID_MAP_PATH）で結んだ本番表の行だけ、イマザンが持ち主の列を差し替える
      （名前・貸し手・元本・金利・金利の種類・開始日・完済日・月額＝次に来る回の額・年額）。
      payload は丸ごと置き換えず、イマザン由来の鍵（回数・初回日・金利の履歴など）だけ差し替える。
-     根拠・試算の印・使途・予算枠・区分（category_major・tags）・残高は KURASHIFT の持ち物なので書かない。
+     根拠・試算の印・使途・予算枠・区分（category_major・tags）は KURASHIFT の持ち物なので書かない。
      payload.sync に source=imazan・写しの sha256・取った時刻を入れ、synced_at を更新する。
   3. 対応表に無い行・scope=asset_side の行は触らない（消さない）。イマザンにだけある借入は知らせるだけ。
-  4. 残高は比べるだけ（イマザンに実績の行がある借入だけ）。
+  4. 残高（balance_jpy）は、イマザンの画面と同じ計算の「今日（日本時間）までに来た最後の回の後の残高」で書く
+     （実績の行があればそこから続ける）。payload.balance・payload.asOf も同じ値にし、
+     payload.sync.balance に source=imazan_calc・as_of（何日時点）・last_payment_date・last_actual_date（実績の最終日）を入れる。
+     計算できない借入と、止める一覧（対応表の balance_hold か --hold-balance）の借入は残高を書かず、
+     「残高を書かない」として一覧に出す（payload.sync.balance.source=kurashift_kept）。
 
 引数:
   （なし）/ --dry-run  下見。欄ごとの前→後を出すだけ（書かない）
@@ -20,6 +24,8 @@
                IMAZAN_SNAPSHOT_DIR/table_backup_<時刻>.json（600）に残す
   --restore <table_backup_*.json> [--apply]  残した行に戻す（--apply を付けた時だけ書く）
   --snapshot P   Drive ではなく手元の写しを読む（下見・やり直し用）
+  --as-of YYYY-MM-DD  残高を何日時点で計算するか（既定は今日・日本時間）
+  --hold-balance ID   この本番表の行の残高を書かない（何度でも付けられる。対応表の balance_hold と同じ）
   --table-json P 下見で本番表の行を JSON から読む（--apply では使えない）
   --source json  旧版: loans.json → 無ければ Drive を名前で探す → --apply で upsert
   --discover     旧版 loans.json の在りかを調べるだけ（書かない）
@@ -63,7 +69,7 @@ import argparse
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -426,8 +432,13 @@ def print_plan(plan: dict, *, show_payload: bool = True) -> None:
             for k, c in u["payload_changes"].items():
                 print(f"    payload.{k}: {json.dumps(c['before'], ensure_ascii=False)} → {json.dumps(c['after'], ensure_ascii=False)}")
     for b in plan["balance_checks"]:
-        mark = "同じ" if b["same"] else "違う（書かない）"
-        print(f"# 残高（比べるだけ） {b['table_id']}: 本番表 {_fmt(b['table'])} ／ イマザンの実績 {_fmt(b['imazan'])} → {mark}")
+        mark = "同じ" if b["same"] else "書き替える"
+        print(
+            f"# 残高（{plan.get('balance_as_of')} 時点・イマザンの計算） {b['table_id']}: 本番表 {_fmt(b['table'])} → "
+            f"{_fmt(b['imazan'])}（{mark}・最後の回 {b.get('last_payment_date') or 'まだ無い'}・実績の最終日 {b.get('last_actual_date') or '無い'}）"
+        )
+    for n in plan.get("not_computed", []):
+        print(f"! 残高を書かない {n['table_id']}: {n['reason']}（本番表 {_fmt(n['table'])} のまま・計算なら {_fmt(n['computed'])}）")
     for n in plan["new_in_imazan"]:
         print(f"! イマザンにだけある借入（書かない・対応表に足すか決める）: {n['imazan_id']} {n.get('name') or ''}")
     for m in plan["missing"]:
@@ -488,6 +499,13 @@ def run_imazan(args: argparse.Namespace, env: Mapping[str, str] | None = None) -
     if args.apply and args.table_json:
         print("--apply では --table-json を使えない（書く前の値は本番表から読む）", file=sys.stderr)
         return 2
+    as_of = None
+    if getattr(args, "as_of", None):
+        try:
+            as_of = date.fromisoformat(args.as_of)
+        except ValueError:
+            print("--as-of は YYYY-MM-DD で", file=sys.stderr)
+            return 2
     result, payload, code = imazan.load_payload(argparse.Namespace(snapshot=args.snapshot), env)
     if code != 0 or payload is None:
         if result.get("message"):
@@ -510,7 +528,15 @@ def run_imazan(args: argparse.Namespace, env: Mapping[str, str] | None = None) -
     except SystemExit as e:
         print(f"本番表を読めない: {e}", file=sys.stderr)
         return 2
-    plan = imazan.build_sync_plan(payload, table_rows, id_map, sha256=sha, fetched_at=result.get("fetched_at"))
+    plan = imazan.build_sync_plan(
+        payload,
+        table_rows,
+        id_map,
+        sha256=sha,
+        fetched_at=result.get("fetched_at"),
+        on=as_of,
+        hold_balance=set(args.hold_balance or []),
+    )
     mode = "書く" if args.apply else "下見・書かない"
     print(f"# source=imazan（{mode}） 写し sha256={sha} 取った時刻={result.get('fetched_at')}")
     print_plan(plan)
@@ -521,6 +547,9 @@ def run_imazan(args: argparse.Namespace, env: Mapping[str, str] | None = None) -
         "updates": len(plan["updates"]),
         "changed": sum(1 for u in plan["updates"] if u["changes"] or u["payload_changes"]),
         "new_in_imazan": len(plan["new_in_imazan"]),
+        "balance_as_of": plan["balance_as_of"],
+        "balance_written": sum(1 for u in plan["updates"] if "balance_jpy" in u["values"]),
+        "balance_not_computed": len(plan["not_computed"]),
         "untouched": len(plan["untouched"]),
         "missing": len(plan["missing"]),
     }
@@ -556,6 +585,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--confirm-sha", help="imazan の --apply で必須。下見で見た写しの sha256（先頭12文字以上）")
     ap.add_argument("--snapshot", help="imazan: Drive ではなく手元の写しを読む（下見・やり直し用）")
+    ap.add_argument("--as-of", help="imazan: 残高を何日時点で計算するか（YYYY-MM-DD・既定は今日の日本時間）")
+    ap.add_argument("--hold-balance", action="append", help="imazan: この本番表の行の残高を書かない（何度でも）")
     ap.add_argument("--table-json", help="imazan の下見: 本番表の行を JSON から読む（--apply では使えない）")
     ap.add_argument("--restore", help="imazan の --apply の前に残した table_backup_*.json で戻す（--apply を付けた時だけ書く）")
     args = ap.parse_args(argv)
