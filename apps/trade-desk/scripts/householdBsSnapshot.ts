@@ -3,7 +3,7 @@
  * 家計B/S 月次スナップ保存（Phase C）
  *   cd apps/trade-desk && npx tsx scripts/householdBsSnapshot.ts [--year 2026] [--dry-run]
  */
-import { withoutPaperSnapshots } from "../lib/paperSnapshots";
+import { loadPortfolioSnapshots } from "../lib/portfolioSnapshots";
 import { createClient } from "@supabase/supabase-js";
 import { fetchedDayJst, loadLiquidityLatest, toBsInputs } from "../lib/liquidityLatest";
 import { composeHouseholdBs } from "../lib/householdBsCompose";
@@ -40,7 +40,7 @@ async function main() {
   );
 
   const [
-    { data: portfolioSnaps },
+    portfolioSnaps,
     { data: securitiesSnaps },
     liqLatest,
     { data: mqRaw },
@@ -50,7 +50,7 @@ async function main() {
     { data: propertyUnits },
     { data: taxMetrics },
   ] = await Promise.all([
-    sb.from("portfolio_snapshots").select("account_id, as_of, value_jpy, source").order("as_of", { ascending: false }).limit(200),
+    loadPortfolioSnapshots(sb),
     sb.from("securities_holdings").select("account_id, as_of, value_jpy, source").order("as_of", { ascending: false }).limit(40),
     loadLiquidityLatest(sb),
     sb.from("kurashift_mq_period_facts").select("id,business_line,entity,period_month,scenario_kind,plan_variant_id,q,pq,vq,f,f_annual,cash_in,cash_out,cash_end,depreciation_jpy").eq("scenario_kind", "actual").eq("business_line", "realestate").gte("period_month", `${year}-01-01`).lte("period_month", `${year}-12-31`).order("period_month", { ascending: false }).limit(80),
@@ -151,7 +151,7 @@ async function main() {
   const view = composeHouseholdBs({
     year,
     grain: "year",
-    portfolioSnaps: withoutPaperSnapshots(portfolioSnaps),
+    portfolioSnaps: portfolioSnaps,
     securitiesSnaps: securitiesSnaps ?? [],
     liquiditySnaps: liq.liquiditySnaps,
     liquidityLabels: liqLabels,

@@ -23,6 +23,9 @@ from jarvis_asset_618_runtime import (Run, Busy, Blocked, CURRENT, current_metad
                                       target_allowed, restricted, retry_targets)
 from jarvis_asset_618_report import PORTFOLIO_IDS, OPERATIONS
 from jarvis_asset_618_readback import verify_snapshot
+from jarvis_asset_618_retry import is_hours_skip, weekly_retry_targets
+from jarvis_asset_618_values import (LEGACY_MANUAL_SOURCES, MANUAL_PREFIX, MANUAL_SOURCE,
+                                     axa_value_kind, manual_value, value_note)
 from jarvis_supabase_errors import abort_on_quota
 from jarvis_trade_common import JST, REPO, sb_client, today_jst
 
@@ -182,6 +185,49 @@ def upsert_snapshot(
 
 
 
+def save_source(
+    sb, sources: dict[str, Any], account_id: str, *, source: str, cost_jpy: float | None = None
+) -> bool:
+    """sources の1件を保存する。1件の保存・読み戻しの失敗で、ほかの口座の収集を止めない。"""
+    rec = sources[account_id]
+    try:
+        upsert_snapshot(
+            sb,
+            account_id,
+            float(rec["value_jpy"]),
+            source=source,
+            note=rec.get("note"),
+            as_of=rec.get("value_as_of"),
+            cost_jpy=cost_jpy,
+        )
+        return True
+    except Exception as exc:
+        abort_on_quota(exc)
+        sources[account_id] = {"status": "error", "reason": f"save_failed: {type(exc).__name__}"}
+        print(f"# {account_id}: save_failed {type(exc).__name__}", file=sys.stderr)
+        return False
+
+
+def collect_manual(sb, account_id: str, *, dry_run: bool = False) -> dict[str, Any]:
+    """手入力の値を、値の基準日の行として保存する（週次の日付では保存しない）。"""
+    rec = manual_value(account_id, os.environ, today_jst())
+    if rec.get("status") != "ok" or dry_run:
+        return rec
+    try:
+        rows = (
+            sb.table("portfolio_snapshots").select("source")
+            .eq("account_id", account_id).eq("as_of", rec["value_as_of"]).limit(1).execute().data or []
+        )
+    except Exception as exc:
+        abort_on_quota(exc)
+        return {"status": "error", "reason": f"save_failed: {type(exc).__name__}"}
+    if rows and rows[0].get("source") not in (MANUAL_SOURCE, *LEGACY_MANUAL_SOURCES):
+        return {"status": "skipped", "reason": "同じ基準日に自動取得の値がある（手入力で上書きしない）"}
+    box = {account_id: rec}
+    save_source(sb, box, account_id, source=MANUAL_SOURCE)
+    return box[account_id]
+
+
 def upsert_akatsuki_holding(sb, rec: dict[str, Any], *, as_of: str | None = None) -> None:
     value = int(rec["value_jpy"])
     fund: dict[str, Any] = {
@@ -200,13 +246,21 @@ def upsert_akatsuki_holding(sb, rec: dict[str, Any], *, as_of: str | None = None
         fund["coupon_pct"] = float(rec["coupon_pct"])
     if rec.get("face_usd") is not None:
         fund["face_usd"] = int(rec["face_usd"])
+    fund["asset_class"] = "bond"
+    # 預り金は債券の評価額（value_jpy）に足さず、別に残す。取れなかった時は 0 ではなく None
+    deposit = rec.get("deposit_jpy")
+    payload = {
+        "funds": [fund],
+        "breakdown": {"bond_jpy": value, "deposit_jpy": int(deposit) if deposit is not None else None},
+        "deposits": rec.get("deposits") or [],
+    }
     sb.table("securities_holdings").upsert(
         {
             "account_id": "akatsuki_bond",
             "as_of": as_of or today_jst().isoformat(),
             "value_jpy": value,
             "source": "weekly_web",
-            "payload": {"funds": [fund]},
+            "payload": payload,
         },
         on_conflict="account_id,as_of",
     ).execute()
@@ -552,26 +606,8 @@ def _prudential_web_fetch_disabled() -> bool:
 
 
 def fetch_prudential_manual(account_id: str) -> dict[str, Any]:
-    """手登録フォールバック（Web 未設定・失敗時）。"""
-    env_key = {
-        "prudential_life": "PRUDENTIAL_VALUE_JPY",
-        "prudential_life_chikage": "PRUDENTIAL_CHIKAGE_VALUE_JPY",
-        "prudential_life_policy_loan": "PRUDENTIAL_LOAN_JPY",
-        "prudential_life_chikage_policy_loan": "PRUDENTIAL_CHIKAGE_LOAN_JPY",
-    }.get(account_id)
-    if not env_key:
-        return {"status": "skipped", "reason": f"unknown account {account_id}"}
-    raw = (os.environ.get(env_key) or "").strip().replace(",", "")
-    if not raw:
-        return {
-            "status": "skipped",
-            "reason": f"{env_key} 未設定",
-        }
-    try:
-        value = int(float(raw))
-    except ValueError:
-        return {"status": "error", "reason": f"{env_key} が数値ではありません"}
-    return {"status": "ok", "value_jpy": value, "note": f"env:{env_key}"}
+    """手登録フォールバック（Web 未設定・失敗時）。値の基準日が無い値は保存対象にしない。"""
+    return manual_value(account_id, os.environ, today_jst())
 
 
 def fetch_prudential_by_account() -> dict[str, Any]:
@@ -693,6 +729,8 @@ def fetch_akatsuki() -> dict[str, Any]:
             float(data["fx_jpy_per_usd"]) if data.get("fx_jpy_per_usd") is not None else None
         ),
         "category": data.get("category") or "外国債券",
+        "deposit_jpy": data.get("deposit_jpy"),
+        "deposits": data.get("deposits") or [],
     }
 
 
@@ -743,10 +781,13 @@ def fetch_axa() -> dict[str, Any]:
             mod.save_snap(snap)
     except Exception as exc:
         print(f"# axa allocation snap: {exc}", file=sys.stderr)
+    mode = data.get("parser_mode") or ""
+    kind = axa_value_kind(mode)
     return {
         "status": "ok",
         "value_jpy": int(data["value_jpy"]),
-        "note": data.get("parser_mode") or "",
+        "value_kind": kind,
+        "note": value_note(kind, "unknown", "web", mode),
     }
 
 
@@ -819,13 +860,7 @@ def collect_tachibana_and_paper(sb, sources: dict[str, Any]) -> None:
     sources["tachibana_trade"] = rec
     print(f"# tachibana_trade: {rec.get('status')} {rec.get('note') or rec.get('reason') or ''}")
     if rec.get("status") == "ok":
-        upsert_snapshot(
-            sb,
-            "tachibana_trade",
-            float(rec["value_jpy"]),
-            source="tachibana_api",
-            note=rec.get("note"),
-        )
+        save_source(sb, sources, "tachibana_trade", source="tachibana_api")
     try:
         sources["paper_trade"] = fetch_paper(sb)
     except Exception as exc:
@@ -839,7 +874,10 @@ def write_review(sb, sources: dict[str, Any]) -> None:
         if rec.get("status") == "ok" and rec.get("value_jpy") is not None:
             v = float(rec["value_jpy"])
             total += v
-            lines.append(f"- {acc}: {v:,.0f}円")
+            basis = ""
+            if rec.get("value_as_of"):
+                basis = f"（{rec['value_as_of']} 時点{'・古い' if rec.get('stale') else ''}）"
+            lines.append(f"- {acc}: {v:,.0f}円{basis}")
         else:
             lines.append(f"- {acc}: {rec.get('status')} {rec.get('reason') or rec.get('note') or ''}")
     summary = f"週次資産レビュー {iso_week()}\n" + "\n".join(lines)
@@ -867,6 +905,7 @@ def upsert_sync_meta(sb, payload: dict[str, Any]) -> None:
         sources_brief[str(aid)] = {
             "status": rec.get("status") or ("ok" if rec.get("ok") else "unknown"),
             "reason": str(rec.get("reason") or rec.get("error") or "")[:120],
+            **{k: rec[k] for k in ("value_as_of", "value_kind", "loan_basis", "stale") if k in rec},
         }
     meta = {
         "iso_week": payload.get("iso_week"),
@@ -926,12 +965,11 @@ def ingest_sony(sb, sources: dict[str, Any], *, dry_run: bool) -> None:
                 f"{rec.get('reason') or rec.get('note') or ''}"
             )
             if not dry_run and rec.get("status") == "ok":
-                upsert_snapshot(
+                save_source(
                     sb,
+                    sources,
                     aid,
-                    float(rec["value_jpy"]),
                     source="weekly_web",
-                    note=rec.get("note"),
                     cost_jpy=(
                         float(rec["cost_jpy"])
                         if rec.get("cost_jpy") is not None
@@ -946,13 +984,7 @@ def ingest_sony(sb, sources: dict[str, Any], *, dry_run: bool) -> None:
                 f"# {aid}: {rec.get('status')} {rec.get('reason') or rec.get('note') or ''}"
             )
             if not dry_run and rec.get("status") == "ok":
-                upsert_snapshot(
-                    sb,
-                    aid,
-                    float(rec["value_jpy"]),
-                    source="weekly_web_loan",
-                    note=rec.get("note"),
-                )
+                save_source(sb, sources, aid, source="weekly_web_loan")
         # 評価が取れなくても原価だけ入れたい口座（子どもSOVANI等）
         # value=0 で上書きしない。既存評価があるときだけ cost を更新。
         fetched = set((sony_multi.get("accounts") or {}).keys())
@@ -964,7 +996,7 @@ def ingest_sony(sb, sources: dict[str, Any], *, dry_run: bool) -> None:
             try:
                 prev = (
                     sb.table("portfolio_snapshots")
-                    .select("value_jpy,as_of")
+                    .select("value_jpy,as_of,source,note")
                     .eq("account_id", aid)
                     .order("as_of", desc=True)
                     .limit(1)
@@ -993,6 +1025,7 @@ def ingest_sony(sb, sources: dict[str, Any], *, dry_run: bool) -> None:
                 "status": "ok",
                 "value_jpy": val,
                 "cost_jpy": cost_rec["cost_jpy"],
+                "value_as_of": prev[0]["as_of"],
                 "note": f"cost-update {cost_rec.get('note')}",
             }
             print(
@@ -1000,14 +1033,16 @@ def ingest_sony(sb, sources: dict[str, Any], *, dry_run: bool) -> None:
                 f"({cost_rec.get('note')})"
             )
             if not dry_run:
-                upsert_snapshot(
+                # 評価は取り直していないので、元の行（元の日付・元の取得元）の原価だけを直す
+                box = {aid: {**sources[aid], "note": prev[0].get("note")}}
+                if not save_source(
                     sb,
+                    box,
                     aid,
-                    val,
-                    source="zaim_cost_estimate",
-                    note=cost_rec.get("note"),
+                    source=prev[0].get("source") or "zaim_cost_estimate",
                     cost_jpy=float(cost_rec["cost_jpy"]),
-                )
+                ):
+                    sources[aid] = box[aid]
         if target_allowed("sony_life_chikage") and "sony_life_chikage" not in (sony_multi.get("accounts") or {}):
             sources["sony_life_chikage"] = {
                 "status": "skipped",
@@ -1026,8 +1061,75 @@ def ingest_sony(sb, sources: dict[str, Any], *, dry_run: bool) -> None:
         return
     for aid in ("sony_life", "sony_life_chikage", "sony_life_sovani", "sony_life_policy_loan", "sony_life_chikage_policy_loan"):
         if target_allowed(aid):
-            sources[aid] = sony_multi
+            sources[aid] = dict(sony_multi)
+    # サイトから取れない間だけ、手入力の値（ハガキ等）を基準日つきで残す。
+    # 自動取得の結果（skipped／error）はそのまま残し、取れたことにはしない。
+    for aid in (x for x in MANUAL_PREFIX if x.startswith("sony_") and target_allowed(x)):
+        if not (os.environ.get(f"{MANUAL_PREFIX[aid]}_JPY") or "").strip():
+            continue
+        rec = collect_manual(sb, aid, dry_run=dry_run)
+        saved = rec.get("status") == "ok"
+        base = sources.get(aid) or {k: sony_multi.get(k) for k in ("status", "reason")}
+        sources[aid] = {
+            **base,
+            "manual": {"saved": saved, **({} if saved else {"reason": rec.get("reason")})},
+            **{k: rec[k] for k in ("value_as_of", "value_kind", "loan_basis", "stale") if k in rec},
+        }
+        print(f"# {aid}: manual {rec.get('status')} {rec.get('value_as_of') or rec.get('reason') or ''}")
     return
+
+
+def collected_week(state: dict[str, Any]) -> str | None:
+    """全体の回を済ませた ISO 週。手動の部分取り直しでは動かない。"""
+    if state.get("collected_iso_week"):
+        return str(state["collected_iso_week"])
+    if state.get("partial_scope") or state.get("cloud_only") or int(state.get("ok") or 0) <= 0:
+        return None
+    return state.get("iso_week")
+
+
+def week_plan(state: dict[str, Any]) -> tuple[str, list[str]]:
+    """今週の進め方: full＝全部／retry＝失敗した物だけ／skip＝何もしない。"""
+    if collected_week(state) != iso_week():
+        return "full", []
+    picked = weekly_retry_targets(state, ALL_TARGETS, today_jst().isoformat())
+    return ("retry", picked) if picked else ("skip", [])
+
+
+def mark_retry_attempt(state: dict[str, Any], targets: list[str]) -> None:
+    for aid in targets:
+        rec = (state.get("sources") or {}).get(aid)
+        if not isinstance(rec, dict):
+            continue
+        if rec.get("status") == "error" or aid in (state.get("holdings_failed") or []):
+            rec["auto_retries"] = int(rec.get("auto_retries") or 0) + 1
+        rec["attempted_on"] = today_jst().isoformat()
+
+
+def merge_week_context(previous: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+    """自動の取り直し後も、保存確認欄が今週の全対象を照合できるよう、読み戻しの記録を引き継ぐ。"""
+    checks = {t: dict(v) for t, v in (previous.get("numeric_readbacks") or {}).items()}
+    for table, rows in (current.get("numeric_readbacks") or {}).items():
+        checks.setdefault(table, {}).update(rows)
+    return {
+        **current,
+        "target_ids": sorted({*(previous.get("target_ids") or []), *current.get("target_ids", [])}),
+        "numeric_readbacks": checks,
+    }
+
+
+def holdings_failures(accounts: list[str]) -> list[str]:
+    """証券内訳を今日の分として残せなかった口座。"""
+    from jarvis_securities_holdings import load_snap
+
+    saved = load_snap().get("accounts") or {}
+    today = today_jst().isoformat()
+    bad = []
+    for aid in accounts:
+        rec = saved.get(aid) or {}
+        if rec.get("error") or not rec.get("funds") or rec.get("as_of") != today:
+            bad.append(aid)
+    return bad
 
 
 def parse_args():
@@ -1061,34 +1163,23 @@ def _collect_main(args, run) -> int:
         return 0
 
     prev = load_state()
-    if (
-        not args.force
-        and not restricted()
-        and not args.cloud_only
-        and not prev.get("partial_scope")
-        and prev.get("last_full_iso_week") == iso_week()
-        and prev.get("last_full_ok")
-    ):
-        print(f"# skip: full weekly already ok {iso_week()}")
-        return 0
-    # 同一 ISO 週の再実行ガード（2026-09-30）:
-    # 一度でも実収集が成功していれば、同じ週に何度もフル実行しない。
-    # ただし前回が営業時間外スキップ（hours_skip）を含むときは、後刻の再取得を許す。
-    if (
-        not args.force
-        and not restricted()
-        and not args.cloud_only
-        and not prev.get("partial_scope")
-        and not prev.get("cloud_only")
-        and prev.get("iso_week") == iso_week()
-        and int(prev.get("ok") or 0) > 0
-        and not prev.get("hours_skip")
-    ):
-        print(
-            f"# skip: already collected this ISO week {iso_week()} "
-            f"(ok={prev.get('ok')} err={prev.get('error')}・再実行は --force)"
-        )
-        return 0
+    auto_retry = bool(run.data.get("auto_retry"))
+    # 同一 ISO 週の再実行ガード（2026-09-30）: 今週の回が済んでいれば、全部は取り直さない。
+    # 失敗した物・時間外だった物だけを、次の回で取り直す（2027-01-02。認証の失敗は自動で取り直さない）。
+    explicit_scope = bool(run.data.get("explicit_scope", restricted()))
+    if not args.force and not args.cloud_only and not explicit_scope:
+        plan, planned = week_plan(prev)
+        if plan == "skip" or (auto_retry and not set(run.data["target_ids"]) <= set(planned)):
+            print(
+                f"# skip: already collected this ISO week {iso_week()} "
+                f"(ok={prev.get('ok')} err={prev.get('error')}・再実行は --force)"
+            )
+            return 0
+    if auto_retry:
+        print(f"# auto retry: {', '.join(run.allowed)}")
+        mark_retry_attempt(prev, run.allowed)
+        # 途中で落ちても、同じ日に同じログインを繰り返さないよう先に残す
+        save_state(prev)
 
     print(f"# portfolio_weekly start {now_iso()} cloud_only={args.cloud_only}")
     if args.dry_run and not args.cloud_only:
@@ -1180,13 +1271,7 @@ def _collect_main(args, run) -> int:
                     f"# {aid}: {rec.get('status')} {rec.get('reason') or rec.get('note') or ''}"
                 )
                 if not args.dry_run and rec.get("status") == "ok":
-                    upsert_snapshot(
-                        sb,
-                        aid,
-                        float(rec["value_jpy"]),
-                        source="weekly_web",
-                        note=rec.get("note"),
-                    )
+                    save_source(sb, sources, aid, source="weekly_web")
             for aid, rec in (pru_multi.get("loans") or {}).items():
                 if not target_allowed(aid):
                     continue
@@ -1195,13 +1280,7 @@ def _collect_main(args, run) -> int:
                     f"# {aid}: {rec.get('status')} {rec.get('reason') or rec.get('note') or ''}"
                 )
                 if not args.dry_run and rec.get("status") == "ok":
-                    upsert_snapshot(
-                        sb,
-                        aid,
-                        float(rec["value_jpy"]),
-                        source="weekly_web_loan",
-                        note=rec.get("note"),
-                    )
+                    save_source(sb, sources, aid, source="weekly_web_loan")
         else:
             print(
                 f"# prudential_web: {pru_multi.get('status')} "
@@ -1210,19 +1289,13 @@ def _collect_main(args, run) -> int:
             for aid in pru_ids:
                 if not target_allowed(aid):
                     continue
-                rec = fetch_prudential_manual(aid)
+                rec = collect_manual(sb, aid, dry_run=args.dry_run)
                 sources[aid] = rec
                 print(
                     f"# {aid}: {rec.get('status')} {rec.get('reason') or rec.get('note') or ''}"
+                    + (f" 基準日={rec['value_as_of']}{' 古い' if rec.get('stale') else ''}"
+                       if rec.get("value_as_of") else "")
                 )
-                if not args.dry_run and rec.get("status") == "ok":
-                    upsert_snapshot(
-                        sb,
-                        aid,
-                        float(rec["value_jpy"]),
-                        source="weekly_manual",
-                        note=rec.get("note"),
-                    )
 
     for account_id, fn in jobs:
         # 同週で一度成功済みの口座は再取得しない（あかつき OTP 連打・Bloomo 競合防止）
@@ -1244,19 +1317,7 @@ def _collect_main(args, run) -> int:
                     f"{int(prior['value_jpy']):,}円",
                     flush=True,
                 )
-                if not args.dry_run:
-                    upsert_snapshot(
-                        sb,
-                        account_id,
-                        float(prior["value_jpy"]),
-                        source="weekly_web",
-                        note=sources[account_id].get("note"),
-                        cost_jpy=(
-                            float(prior["cost_jpy"])
-                            if prior.get("cost_jpy") is not None
-                            else None
-                        ),
-                    )
+                # 取れた日の行が DB にある。前の値を今日の日付で書き直さない
                 continue
         try:
             rec = fn()
@@ -1267,24 +1328,23 @@ def _collect_main(args, run) -> int:
 
         if args.dry_run or rec.get("status") != "ok":
             continue
-        upsert_snapshot(
+        saved = save_source(
             sb,
+            sources,
             account_id,
-            float(rec["value_jpy"]),
             source=(
                 "zaim"
                 if account_id in ("mhi_stock", "sbi_index")
                 or rec.get("source") == "zaim"
                 else "weekly_web"
             ),
-            note=rec.get("note"),
             cost_jpy=(
                 float(rec["cost_jpy"])
                 if account_id == "akatsuki_bond" and rec.get("cost_jpy") is not None
                 else None
             ),
         )
-        if account_id == "akatsuki_bond":
+        if saved and account_id == "akatsuki_bond":
             try:
                 upsert_akatsuki_holding(sb, rec)
             except Exception as exc:
@@ -1313,11 +1373,14 @@ def _collect_main(args, run) -> int:
             print(f"# insurance_allocations: {exc}", file=sys.stderr)
 
     # 証券内訳（SBI=Zaim／Bloomo=MF。失敗しても週次本体は継続）
-    if not args.cloud_only and not args.dry_run and not restricted():
+    hold_ids = [a for a in ("sbi_index", "bloomo") if not restricted() or (auto_retry and a in run.allowed)]
+    holdings_failed = [a for a in (prev.get("holdings_failed") or []) if auto_retry and a not in hold_ids]
+    if not args.cloud_only and not args.dry_run and hold_ids:
+        only = {("sbi_index",): ["--sbi-only"], ("bloomo",): ["--bloomo-only"]}.get(tuple(hold_ids), [])
         try:
             hold_script = REPO / "scripts" / "jarvis_securities_holdings.py"
             out = subprocess.run(
-                [py_exe(), str(hold_script), "--push-db"],
+                [py_exe(), str(hold_script), "--push-db", *only],
                 capture_output=True,
                 text=True,
                 timeout=300,
@@ -1327,8 +1390,12 @@ def _collect_main(args, run) -> int:
                 print(out.stdout.rstrip())
             if out.stderr.strip():
                 print(out.stderr.rstrip(), file=sys.stderr)
+            holdings_failed += holdings_failures(hold_ids)
+            if "supabase FAIL" in (out.stderr or ""):
+                holdings_failed = sorted({*holdings_failed, *hold_ids})
         except Exception as exc:
             print(f"# securities_holdings: {exc}", file=sys.stderr)
+            holdings_failed = sorted({*holdings_failed, *hold_ids})
 
     # 流動性・週次家計（銀行残高＋収支要約）
     if not args.cloud_only and not args.dry_run and target_allowed("liquidity_weekly"):
@@ -1467,7 +1534,7 @@ def _collect_main(args, run) -> int:
 
     # 同週の並行再実行で、一度成功した口座を error で上書きしない
     # （あかつき OTP 競合など。--force 時は上書きする）
-    if not args.force and not restricted() and prev.get("iso_week") == iso_week():
+    if not args.force and (auto_retry or not restricted()) and prev.get("iso_week") == iso_week():
         for aid, old in (prev.get("sources") or {}).items():
             if not isinstance(old, dict):
                 continue
@@ -1501,27 +1568,41 @@ def _collect_main(args, run) -> int:
         sources[aid] = {"status": "skipped", "reason": "owner_decision_excluded"}
     if restricted():
         for aid, old in (prev.get('sources') or {}).items():
-            if aid not in sources and isinstance(old, dict):
+            if aid in run.data["target_ids"] or not isinstance(old, dict):
+                continue
+            same_week = prev.get("iso_week") == iso_week()
+            # 今週の失敗は、別の物だけを取り直しても失敗のまま残す（参考値に化けさせない）
+            if same_week and (auto_retry or old.get("status") in ("error", "skipped")):
+                sources[aid] = old
+            elif aid not in sources:
                 sources[aid] = {**old, "status": "reference", "reason": "not_requested_this_run"}
+    if not args.dry_run:
+        today = today_jst().isoformat()
+        for aid in run.allowed:
+            before = (prev.get("sources") or {}).get(aid) if auto_retry else None
+            sources[aid] = {**sources[aid], "attempted_on": today}
+            if isinstance(before, dict) and before.get("auto_retries"):
+                sources[aid]["auto_retries"] = before["auto_retries"]
     ok_n = sum(1 for r in sources.values() if r.get("status") == "ok")
     err_n = sum(1 for r in sources.values() if r.get("status") == "error")
     skip_n = sum(1 for r in sources.values() if r.get("status") == "skipped")
-    hours_skip = any(
-        r.get("status") == "skipped"
-        and any(
-            x in str(r.get("reason") or "")
-            for x in ("時間外", "メンテナンス", "9:00", "5:00–8:00")
-        )
-        for r in sources.values()
-    )
+    hours_skip = any(is_hours_skip(r) for r in sources.values())
     last_ok = err_n == 0 and ok_n > 0
     full_ok = (not args.cloud_only) and not restricted() and bool(run.data["results"]) and all(v == "ok" for v in run.data["results"].values())
 
     payload = {
         **prev,
         "iso_week": iso_week(),
-        "partial_scope": restricted(),
-        "asset_618": current_metadata(),
+        "partial_scope": bool(prev.get("partial_scope")) if auto_retry else restricted(),
+        "collected_iso_week": (
+            iso_week() if ok_n > 0 and not args.cloud_only
+            and not explicit_scope else collected_week(prev)
+        ),
+        "holdings_failed": holdings_failed if auto_retry or not restricted() else prev.get("holdings_failed", []),
+        "asset_618": (
+            merge_week_context(prev.get("asset_618") or {}, current_metadata())
+            if auto_retry else current_metadata()
+        ),
         "cloud_only": args.cloud_only,
         "ok": ok_n,
         "error": err_n,
@@ -1550,7 +1631,9 @@ def _collect_main(args, run) -> int:
         f"📎 資産週次: week={iso_week()} ok={ok_n} skipped={skip_n} error={err_n} "
         f"last_ok={last_ok} last_full_ok={full_ok}"
     )
-    return 0 if err_n == 0 else 1
+    # 部分の取り直しは、頼まれた物の成否で返す（前からの失敗は state と件数に残る）
+    failed = sum(1 for aid in run.allowed if sources[aid].get("status") == "error") if restricted() else err_n
+    return 0 if failed == 0 else 1
 
 
 ALL_TARGETS = tuple(dict.fromkeys((*PORTFOLIO_IDS, *OPERATIONS,
@@ -1575,9 +1658,16 @@ def main() -> int:
         load_private_env()
         if os.environ.get('JARVIS_PORTFOLIO_WEEKLY_DISABLE') == '1':
             print('# disabled'); return 0
+        auto_retry = False
+        if not (args.only or args.retry_run or args.sony_only or args.cloud_only or args.force or args.dry_run):
+            plan, picked = week_plan(load_state())
+            if plan == 'retry':
+                targets, auto_retry = picked, True
         client = None if args.dry_run else sb_client()
         with Run('weekly', targets, client, preview=args.dry_run, retry_of=args.retry_run, run_id=args.run_id) as run:
-            run.data['restricted'] = bool(args.only or args.retry_run or args.sony_only or
+            run.data['explicit_scope'] = bool(args.only or args.retry_run or args.sony_only)
+            run.data['auto_retry'] = auto_retry
+            run.data['restricted'] = bool(run.data['explicit_scope'] or auto_retry or
                 run.data['decision_context']['held_targets'] or run.data['decision_context']['excluded_targets'])
             if args.dry_run:
                 print(json.dumps({'preview': True, 'target_ids': run.allowed, **current_metadata()}))

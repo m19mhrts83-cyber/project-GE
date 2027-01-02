@@ -98,9 +98,14 @@ class Parse(Base):
         self.assertEqual([f["name"] for f in funds], ["架空ファンドA", "架空ファンドB"])
         self.assertEqual(funds[0], {
             "name": "架空ファンドA", "units": 1500, "cost_unit": 10, "nav": 12,
-            "value_jpy": 18000, "pnl_jpy": 1500,
+            "value_jpy": 18000, "pnl_jpy": 1500, "asset_class": "stock",
         })
         self.assertEqual(funds[1]["pnl_jpy"], -2000)  # 全角のマイナス
+
+    def test_fund_and_stock_are_told_apart_without_names(self) -> None:
+        body = "架空投信\t20,000\t¥10,000\t¥12,345\t¥24,690\t+¥1\n架空会社\t100\t¥400\t¥500\t¥50,000\t+¥1"
+        self.assertEqual({f["name"]: f["asset_class"] for f in sh.parse_zaim_funds(body)},
+                         {"架空投信": "fund", "架空会社": "stock"})
 
     def test_mf_rows(self) -> None:
         self.assertEqual(sh.parse_mf_etfs(MF_BODY), [
@@ -149,6 +154,15 @@ class Push(Base):
              "payload": {"funds": [{"code": "EXA"}], "url": SHOW}},
             on_conflict="account_id,as_of",
         )
+
+
+    def test_sbi_payload_has_fund_and_stock_subtotals(self) -> None:
+        sb = mock.Mock()
+        self.set_modules(jarvis_trade_common=types.SimpleNamespace(sb_client=lambda: sb))
+        funds = [{"asset_class": "fund", "value_jpy": 30}, {"asset_class": "stock", "value_jpy": 5}]
+        sh.push_supabase({"accounts": {"sbi_index": {"as_of": "2026-01-02", "value_jpy": 35, "funds": funds}}})
+        row = sb.table.return_value.upsert.call_args.args[0]
+        self.assertEqual(row["payload"]["breakdown"], {"fund_jpy": 30, "stock_jpy": 5, "unknown_jpy": 0})
 
 
 class Fetch(Base):

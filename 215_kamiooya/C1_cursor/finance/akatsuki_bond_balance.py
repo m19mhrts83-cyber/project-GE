@@ -14,7 +14,7 @@ import json
 import os
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 import time
@@ -47,6 +47,46 @@ class BalanceResult:
     coupon_pct: float | None = None
     face_usd: int | None = None
     fx_jpy_per_usd: float | None = None
+    # MRF/お預り金等。債券の評価額（total_jpy）には足さない。画面から読めなければ None
+    deposit_jpy: int | None = None
+    deposits: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _first_number(text: str) -> float | None:
+    m = re.search(r"[-+]?\d[\d,]*(?:\.\d+)?", text or "")
+    return float(m.group(0).replace(",", "")) if m else None
+
+
+def parse_deposits(
+    summary_rows: list[dict[str, str]], detail_rows: list[list[str]]
+) -> tuple[int | None, list[dict[str, Any]]]:
+    """「MRF/お預り金等」の円評価の合計と、通貨ごとの内訳を返す。読めなければ (None, [])。"""
+    deposits: list[dict[str, Any]] = []
+    for cells in detail_rows:
+        if len(cells) < 3 or "円" not in cells[2] or not ("預り金" in cells[0] or "MRF" in cells[0]):
+            continue
+        amount, value = _first_number(cells[1]), _first_number(cells[2])
+        if not amount and not value:
+            continue
+        currency = "USD" if "米ドル" in cells[0] else "JPY" if cells[0] in ("お預り金", "MRF（口）") else "other"
+        deposits.append({"name": cells[0], "currency": currency, "amount": amount, "value_jpy": int(value or 0)})
+    for row in summary_rows:
+        if "お預り金" in (row.get("category") or ""):
+            value = _first_number(row.get("eval") or "")
+            if value is not None:
+                return int(value), deposits
+    return None, deposits
+
+
+def _extract_deposit_rows(page) -> list[list[str]]:
+    """「MRF/お預り金等」の明細表（#mrf）の行。[商品分類, 残高, 評価額, 評価レート]"""
+    return page.evaluate(
+        r"""
+() => Array.from(document.querySelectorAll('#mrf .hidden-sd table tbody tr')).map((tr) =>
+  Array.from(tr.querySelectorAll('th,td')).map((c) => (c.innerText || '').replace(/\s+/g, ' ').trim())
+).filter((r) => r.length >= 3)
+"""
+    )
 
 
 def _extract_bond_detail_meta(page) -> dict[str, Any]:
@@ -466,6 +506,9 @@ def fetch_bond_balance(
     picked_cat = ""
     detail: dict[str, Any] = {}
     source_url = ""
+    deposit_jpy: int | None = None
+    deposits: list[dict[str, Any]] = []
+    still_login = False
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=headless)
@@ -522,6 +565,14 @@ def fetch_bond_balance(
                 amounts = [total]
                 mode = "bond-detail-value"
 
+        # 預り金は付け足しの情報。読めなくても債券の取得は続ける
+        try:
+            deposit_jpy, deposits = parse_deposits(summary_rows, _extract_deposit_rows(page))
+        except Exception as exc:
+            print(f"# 預り金を読めませんでした: {type(exc).__name__}", file=sys.stderr)
+        if not amounts:
+            still_login = page.locator("#passwd1").count() > 0
+
         if save_debug:
             DEFAULT_DEBUG_DIR.mkdir(parents=True, exist_ok=True)
             html_path = DEFAULT_DEBUG_DIR / "akatsuki_last_page.html"
@@ -533,6 +584,8 @@ def fetch_bond_balance(
         source_url = page.url
         browser.close()
 
+    if not amounts and still_login:
+        raise RuntimeError("あかつき証券: ログインできていません（ログイン画面のまま）。資格情報を確認してから再実行")
     if not amounts:
         raise RuntimeError(
             "債券金額を抽出できませんでした。AKATSUKI_BOND_PAGE_URL / AKATSUKI_BOND_NAV_SELECTOR / "
@@ -552,6 +605,8 @@ def fetch_bond_balance(
         coupon_pct=detail.get("coupon_pct"),
         face_usd=detail.get("face_usd"),
         fx_jpy_per_usd=detail.get("fx_jpy_per_usd"),
+        deposit_jpy=deposit_jpy,
+        deposits=deposits,
     )
 
 
@@ -605,6 +660,8 @@ def main() -> int:
                     "face_usd": result.face_usd,
                     "fx_jpy_per_usd": result.fx_jpy_per_usd,
                     "category": result.category,
+                    "deposit_jpy": result.deposit_jpy,
+                    "deposits": result.deposits,
                 },
                 ensure_ascii=False,
             )

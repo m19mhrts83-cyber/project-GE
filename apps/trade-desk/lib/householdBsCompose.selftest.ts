@@ -184,4 +184,32 @@ for (const [ai, insurance] of [["19.5 事業収入(AIコンサル)", "19.6_保�
   assert(buildHouseholdBsSummary(after).pocketIncomeJpy === buildHouseholdBsSummary(before).pocketIncomeJpy, "not pocket income");
 }
 
+// 618（2027-01-02）: 手入力の値の基準日と、貸付の引きすぎ防止。額はすべて架空
+{
+  const pair = cfg.insurance_pairs[0];
+  const compose = (gross: { as_of: string; source: string; note?: string }) =>
+    composeHouseholdBs({
+      year: "2026",
+      config: cfg,
+      portfolioSnaps: [
+        { account_id: pair.gross_id, value_jpy: 1000, ...gross },
+        { account_id: pair.loan_id, as_of: "2026-12-01", value_jpy: 300, source: "manual_value" },
+      ],
+      securitiesSnaps: [],
+      liquiditySnaps: [],
+      mqFacts: [],
+      loanTracker: [],
+      taxMetrics: [],
+      categoryYear: [],
+    }).rows.find((r) => r.id === `ins_net_${pair.gross_id}`)!;
+  const before = compose({ as_of: "2026-04-21", source: "manual_value", note: "kind=surrender;loan=before;via=manual" });
+  assert(before.amountJpy === 700, "loan deducted once");
+  assert(before.asOf === "2026-04-21", "manual basis date kept");
+  const after = compose({ as_of: "2026-04-21", source: "manual_value", note: "kind=surrender;loan=after;via=manual" });
+  assert(after.amountJpy === 1000, "already net: no second deduction"); // 控除後の額から貸付をもう一度引かない
+  const legacy = compose({ as_of: "2026-12-28", source: "weekly_manual" });
+  assert(legacy.asOf === null, "legacy weekly date is not a basis date"); // 旧い手入力の行の日付は基準日ではない
+  assert(legacy.hint?.includes("基準日不明"), "legacy hint");
+}
+
 console.log("householdBsCompose.selftest: ok");

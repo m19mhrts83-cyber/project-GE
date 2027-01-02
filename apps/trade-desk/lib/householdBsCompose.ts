@@ -4,6 +4,7 @@
  */
 
 import { fetchedDayJst, liquidityStamp } from "./liquidityLatest";
+import { valueBasis } from "./portfolioSnapshots";
 import { AI_CONSULT_INCOME_LABEL, isAiConsultIncome } from "./aiConsultIncome";
 import fs from "fs";
 import path from "path";
@@ -109,7 +110,7 @@ export type HouseholdConfig = {
   };
 };
 
-type Snap = { as_of: string; value_jpy: number; source?: string | null };
+type Snap = { as_of: string; value_jpy: number; source?: string | null; note?: string | null };
 type LiqSnap = {
   account_id: string;
   as_of: string;
@@ -205,6 +206,7 @@ function latestSnaps(
     as_of: string;
     value_jpy: number | string | null;
     source?: string | null;
+    note?: string | null;
   }[]
 ): Map<string, Snap> {
   const m = new Map<string, Snap>();
@@ -215,6 +217,7 @@ function latestSnaps(
       as_of: row.as_of,
       value_jpy: num(row.value_jpy),
       source: row.source ?? null,
+      note: row.note ?? null,
     });
   }
   return m;
@@ -367,6 +370,7 @@ export function composeHouseholdBs(args: {
     as_of: string;
     value_jpy: number | string;
     source?: string | null;
+    note?: string | null;
   }[];
   securitiesSnaps?: {
     account_id: string;
@@ -627,7 +631,13 @@ export function composeHouseholdBs(args: {
     const grossVal = gross?.value_jpy ?? 0;
     const loanVal = loan?.value_jpy ?? 0;
     policyLoanTotal += loanVal;
-    const net = grossVal - loanVal;
+    const basisOf = (id: string, s?: Snap) =>
+      s ? valueBasis({ account_id: id, as_of: s.as_of, value_jpy: s.value_jpy, source: s.source ?? null, note: s.note }) : null;
+    const grossBasis = basisOf(pair.gross_id, gross);
+    const loanBasis = basisOf(pair.loan_id, loan);
+    // 貸付を引いた後の額で入っている時は、もう一度引かない
+    const net = grossBasis?.loanDeducted ? grossVal : grossVal - loanVal;
+    const basis = grossBasis ?? loanBasis;
     if (gross || loan) {
       rows.push({
         id: `ins_net_${pair.gross_id}`,
@@ -639,8 +649,10 @@ export function composeHouseholdBs(args: {
             ? null
             : net,
         countsTowardTotal: true,
-        asOf: gross?.as_of ?? loan?.as_of ?? null,
+        // 旧い手入力は基準日が分からないので、行の日付を出さない
+        asOf: basis?.asOf ?? null,
         source: gross?.source ?? loan?.source ?? "portfolio",
+        ...(basis && (basis.manual || basis.stale) ? { hint: basis.text } : {}),
       });
       if (loanVal > 0 && loan) {
         rows.push({
@@ -651,7 +663,7 @@ export function composeHouseholdBs(args: {
           amountJpy: loanVal,
           countsTowardTotal: false,
           indent: true,
-          asOf: loan.as_of,
+          asOf: loanBasis?.asOf ?? null,
           source: loan.source ?? "portfolio",
           hint: "保険ネットに含む。合計には再加算しない",
         });
