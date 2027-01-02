@@ -1,5 +1,28 @@
 # TASK — 713 総務・DXコーチ材料係
 
+## 試運転版（2027-01-02・アイテム520）
+
+| 項目 | 値 |
+|---|---|
+| task_id | task_fa3434f54108 / item 520 |
+| agent_id | 713 |
+| executor | claude_code（Orca worker） |
+| status | PR レビュー待ち |
+| started_at | 2027-01-02 |
+
+依頼: 715・516 を型に、713 を試運転（dry-run）で動く状態にする。送信・削除・お金の操作・外部への書き込み・定時・DB の変更はしない。
+
+- [x] flow.json / CLAUDE.md に既存・未実装・未決・仮置きを記載
+- [x] 架空データのテスト10件（成功・部分・失敗・保留・除外・排他・入力不変・投稿や書き込みの口なし）
+- [x] 1回試運転: run_id `20270102T132545-bb784380f4b4`／成功（指示文3・道具2・判断が要る論点1・除外0）。結果は `~/git-repos/.jarvis_state/713/<run_id>/`
+- [x] PR（https://github.com/m19mhrts83-cyber/project-GE/pull/1757・マージは大佐）
+
+定時の案（有効にしていない）: 未決 Q4 の後、既存の週次の中で dry-run を呼ぶ。
+
+---
+
+以下は以前の記録（DX 講座の引き継ぎ・2026-11-04）。
+
 - task_id: dx-mobile-note-20261104-1205
 - agent_id: 713
 - executor: codex
