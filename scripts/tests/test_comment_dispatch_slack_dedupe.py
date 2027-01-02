@@ -231,6 +231,31 @@ class TestSlackTargets(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(reason, "noop")
 
+    def test_closure_word_with_question_remains(self):
+        for text in (
+            "了承です。次も進めますか",
+            "クローズしてもいいですか？",
+            "完了しました。来月分も続けるでしょうか。",
+            "確認済。どちらで進めるか教えて",
+            "対応済。残りは A/B",
+            "完了。次の案: 1) 続ける 2) 止める",
+            "了承。①今週 ②来週",
+        ):
+            notes, _ = cd.slack_targets([self._note(1, text)], [])
+            self.assertEqual(len(notes), 1, text)
+
+    def test_closure_only_stays_memo(self):
+        for text in (
+            "了承です",
+            "完了しました",
+            "確認済みです。問題ありません。",
+            "完了しますからお待ちください",
+            "完了しました https://example.com/x?a=1",
+            "1.5 から 2.5 に直して完了",
+        ):
+            notes, _ = cd.slack_targets([self._note(1, text)], [])
+            self.assertEqual(notes, [], text)
+
     def test_report_all_restores(self):
         with mock.patch.dict(os.environ, {"JARVIS_COMMENT_DISPATCH_REPORT_ALL": "1"}):
             notes, pb = cd.slack_targets(self._notes(), ["1:local_ok"])
