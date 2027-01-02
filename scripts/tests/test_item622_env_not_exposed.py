@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import os
+import shutil
 import stat
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -35,6 +38,7 @@ def test_notion_mcp_passes_only_notion_token(tmp_path: Path) -> None:
     assert "OTHER_SECRET" not in out
 
 
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh が無い環境")
 def test_op_agent_run_unsets_env_copy_and_hides_token(tmp_path: Path) -> None:
     env_file = tmp_path / "private.env"
     env_file.write_text("SLACK_WEBHOOK_AI_TEAM_CONSULT=old-from-env\n", encoding="utf-8")
