@@ -1,0 +1,49 @@
+name: item746 shadow watch
+run-name: item746 ${{ github.event_name == 'workflow_dispatch' && format('heartbeat {0}', inputs.health) || 'independent watch' }}
+on:
+  schedule:
+    # 07:15–23:15 JST: independent of the Mac and its launchd.
+    - cron: '15 0-14,22,23 * * *'
+  workflow_dispatch:
+    inputs:
+      health:
+        type: choice
+        options: [ok, failed]
+        required: true
+        default: failed
+  pull_request:
+    paths:
+      - scripts/jarvis_item746*.py
+      - scripts/tests/test_item746_shadow.py
+      - .github/workflows/item746-shadow-watch.yml
+      - launchd/*item746*
+permissions:
+  actions: read
+  contents: read
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest scripts/tests/test_item746_shadow.py
+  heartbeat:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check non-sensitive local health
+        env:
+          HEALTH: ${{ inputs.health }}
+        run: test "$HEALTH" = ok
+  watch:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require recent successful Mac evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/jarvis_item746_watch.py
