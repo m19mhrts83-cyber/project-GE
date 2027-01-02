@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
@@ -188,6 +190,52 @@ class TestReportShape(unittest.TestCase):
         notes = [self._note(1, "ダミー", "確認済み、了承です", kind="要判断")]
         out = cd.build_report(path="mac", fb_rc=0, wh_rc=0, notes=notes, phase_b=[])
         self.assertNotIn("次: 判断待ち", out)
+
+
+class TestSlackTargets(unittest.TestCase):
+    """#report は判断待ちだけ。受付・メモ・自分の受領返信の戻りは出さない（ダミー値）。"""
+
+    def _note(self, i, comment, uid="1"):
+        return {
+            "row_id": i,
+            "task_title": f"ダミー{i}",
+            "comment": comment,
+            "kind": cd.classify_todoist_comment(comment),
+            "posted_uid": uid,
+        }
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {"TODOIST_JARVIS_USER_IDS": "999"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("JARVIS_COMMENT_DISPATCH_REPORT_ALL", None)
+
+    def _notes(self):
+        return [
+            self._note(1, "【AIチーム】見たよ（受けた）\n引用: どちらにする？"),
+            self._note(2, "どちらにする？", uid="999"),
+            self._note(3, "了承です"),
+            self._note(4, "クローズして"),
+            self._note(5, "直して"),
+            self._note(6, "来週と再来週、どちらにする？"),
+        ]
+
+    def test_only_judgment_remains(self):
+        notes, pb = cd.slack_targets(self._notes(), ["1:local_ok", "2:cloud_fail:x"])
+        self.assertEqual([n["row_id"] for n in notes], [6])
+        self.assertEqual(pb, ["2:cloud_fail:x"])
+
+    def test_receipts_only_is_noop(self):
+        notes, pb = cd.slack_targets(self._notes()[:5], [])
+        ok, _fp, reason = cd.should_post_slack_report(path="mac", notes=notes, phase_b=pb, last_fp=None)
+        self.assertFalse(ok)
+        self.assertEqual(reason, "noop")
+
+    def test_report_all_restores(self):
+        with mock.patch.dict(os.environ, {"JARVIS_COMMENT_DISPATCH_REPORT_ALL": "1"}):
+            notes, pb = cd.slack_targets(self._notes(), ["1:local_ok"])
+        self.assertEqual(len(notes), 6)
+        self.assertEqual(pb, ["1:local_ok"])
 
 
 if __name__ == "__main__":

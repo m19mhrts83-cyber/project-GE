@@ -71,14 +71,15 @@ Slack FB スレ返信と Todoist タスクコメントを **チャット依頼�
 | 種別 | 行き先 |
 |---|---|
 | 完了・対応したよ（緑） | Slack `#ai-hub` |
-| 未処理・停止・人の確認が要る（黄・赤） | Slack `#report`（5行以内・2026-12-11） |
+| 判断待ちのコメント・Phase B の失敗・Mac停止（黄・赤） | Slack `#report`（5行以内・2026-12-11） |
+| 受付・メモ・確認のみ・実装依頼 | Slack に出さない。ログと Todoist の受領コメントに残す（2027-01-02） |
 | 要判断 | Slack `#consult` |
 | 障害・heartbeat 途絶 | Slack `#ops` |
 
 書き出し: `【報告】317 コメント起動｜…`  
 **同一未処理メモ集合は再掲しない**（fingerprint／`sync_meta.comment_dispatch_slack_fp`）。連投掃除は `jarvis_comment_dispatch_slack_cleanup.py`。
 
-- 判定色は呼び出し側で明示する（`report_signal`）: 未処理メモ・要判断・failover（Mac停止→GHA）= yellow／Phase B 失敗・Cloud枠なし・下流 rc≠0 = red／完了だけ = green。report は推定だと常に🟢になるため（2026-11-24）
+- 判定色は呼び出し側で明示する（`report_signal`）: 判断待ち・failover（Mac停止→GHA）= yellow／Phase B 失敗・Cloud枠なし・下流 rc≠0 = red／完了だけ = green。report は推定だと常に🟢になるため（2026-11-24）
 
 ## 5. 成果物の置き場
 
@@ -129,9 +130,12 @@ Slack FB スレ返信と Todoist タスクコメントを **チャット依頼�
 | 2026-12-12 | 58_ 段階4: `--reply` で返信して done にした人コメントのうち、317 の分類で要判断（締めの言葉は除く）かつ担当なし（担当者・題名の【NNN】・ラベル 要Jarvis連携／要ボス／要ホーク のどれも無い）のタスクに Todoist ラベル「要ホーク」を足す（同じタスクは一度だけ・`routed_to`／`routed_at`）。止める: `JARVIS_TODOIST_EVENT_HAWK_DISABLE=1`。migration `20261212_todoist_webhook_events_routed_cols.sql` の適用までは「読めない＝回さない」で止まる |
 | 2026-12-12 | 58_ 段階4の止まりの数え方: `jarvis_todoist_event_hawk.py stale` で「要ホーク」を付けて48時間ホークの返事が無いタスクを数える（読むだけ）。大佐の昼の定時が読む。本番 migration `20261212_…routed_cols` は同日適用、初回 0件 |
 
+| 2027-01-02 | #report への受付・メモ投稿をやめた（アイテム891）。投稿の大半は自分の受領返信が Webhook で戻り未処理に数えられた分だった。戻す: `JARVIS_COMMENT_DISPATCH_REPORT_ALL=1` |
 | 2026-11-25 | 報告を判断に集中できる形へ: 先頭が【300 ラス隊長 …】【3xx …】【Jarvis】など AI 署名ヘッダのコメントも `is_agent_comment` で除外（人コメントとして数えない）。報告の各件は「タイトル＋決めること1行」（見出し【…】・「判定:」を剥がし問いの文を優先）、同じ決めること＋同種別は「同じ内容の判断 N件 → 項目でまとめて」に畳む |
 
 ## 4. #report の形（2026-10-25 iPhone 見直し・2026-11-25 畳み込み）
+
+2027-01-02〜（アイテム891）: 通知は判断・答え・対応だけにする。#report に出すのは、分類が「判断待ち」の人コメント、Phase B の失敗、Mac停止（failover）だけ（`jarvis_comment_dispatch.slack_targets`）。受付・メモ・確認のみ・実装依頼・317 自身の受領返信（`【AIチーム】`・AI アカウントの投稿）は出さない。全件はログ（`launchd.out.log`）に出し、タスク側には受領コメントが残る。締めの言葉（了承・完了 等）を含む問いは「メモ」扱いになる。元に戻す: `JARVIS_COMMENT_DISPATCH_REPORT_ALL=1`（Mac は `.env.jarvis_private`、GHA は repository variable）。
 
 2026-12-11〜: #report に出すのは黄・赤だけで、`short_report` が「判定:」行込み5行（見出し＋項目2件まで＋次の一手）に縮める。緑は #ai-hub。下の全文の形はログと #ai-hub 向け。
 
