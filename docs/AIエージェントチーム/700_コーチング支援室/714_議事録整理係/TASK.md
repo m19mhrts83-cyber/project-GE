@@ -95,3 +95,11 @@ python3 scripts/jarvis_minutes_714_trial.py skipped
 - 書く時: `jarvis_meeting_minutes_curate.py apply --run <試運転の run_id> --select <番号>`（承認待ちの md に出る）。別の置き場は `--place <key>`。案の置き場が消えた・読めない時は書かずに止まる
 - 整理済み本文は本体 checkout の `.jarvis_state/meeting_minutes_prepared/` を読む（`prepare` で置く）
 - 確かめ: `apply --dry-run` は置き場・題・ブロックの形だけ出して何も書かない。データベースの置き場へ作る所は本番未確認
+
+## 2027-01-02 運用へ（アイテム520）
+
+- 答え: 「整理済み1件で通してから運用へ上げる」。通し（試運転 → 整理 → 承認待ち → 本番1件 → 読み戻し → 312 の承認カード）を確認した
+- 動き方は今の決まりのまま: 整理は頼まれた時だけ・本番の書き込みは1件ずつ本人の了承・定時は足さない
+- apply の報告 md は `~/.jarvis_state/714/<日付>_applied.md`（本体 checkout に残さない）
+- 未決: 二重の恐れが強い会議を本人の判断で書く手段は作っていない（要るかは未決）
+- 未確認: データベースの置き場へ実際に作れるか／置き場の見分けの語の見直し

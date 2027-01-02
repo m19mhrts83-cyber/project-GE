@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import stat
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import jarvis_meeting_minutes_curate as curate  # noqa: E402
 import jarvis_minutes_714_blocks as blocks  # noqa: E402
 import jarvis_minutes_714_dup as dup  # noqa: E402
+
+DEFAULT_REPORTS = curate.REPORTS_DIR  # setUp が差し替える前の値
 
 BODY = """# 架空の打ち合わせ 2030-01-10
 ## ひとことで
@@ -233,6 +236,17 @@ class ApplyTests(unittest.TestCase):
         (self.root / "skipped.json").write_text("{")
         self.assertEqual(self.apply(ids=["mid-a"])[0], 2)
         self.assertEqual(self.created, [])
+
+    def test_report_goes_to_private_state_and_keeps_earlier_lines(self):
+        self.apply(ids=["mid-a"])
+        self.apply(ids=["mid-b"])
+        (path,) = (self.root / "reports").iterdir()
+        self.assertEqual(path.read_text(encoding="utf-8").count("\n- "), 2)
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
+    def test_report_default_is_outside_the_checkout(self):
+        self.assertEqual(DEFAULT_REPORTS, Path.home() / ".jarvis_state" / "714")
+        self.assertFalse(DEFAULT_REPORTS.is_relative_to(curate.REPO))
 
     def test_dry_run_shows_plan_and_writes_nothing(self):
         rc, out = self.apply(select="1", dry_run=True)

@@ -1,5 +1,5 @@
 {
-  "updated": "2027-01-02T09:58:02+09:00",
+  "updated": "2027-01-02T10:29:03+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -13,9 +13,9 @@
   "counts": {
     "候補": 7,
     "設計中": 5,
-    "製作中": 5,
+    "製作中": 4,
     "運用確認": 10,
-    "運用": 14,
+    "運用": 15,
     "停止": 9
   },
   "genres": [
@@ -8029,17 +8029,17 @@
       "department_name": "コーチング支援室",
       "genre_id": "coaching",
       "genre_name": "コーチング",
-      "status": "製作中",
+      "status": "運用",
       "status_detail": "",
-      "status_icon": "🟠",
+      "status_icon": "🟢",
       "report": "report",
       "trigger": "人依頼",
       "schedule": "パートナー確認ついで／朝オープン（控えだけ・知らせない）／明示依頼（整理は頼まれた時だけ）",
       "tool_assigned": "jarvis",
       "tool_fit": "B",
       "tool_notes": "Genspark/JPR→Notion残し候補の提案（14日・5件・見送りは二度と出さない）。了承の時に内容別の置き場の案。了承後のみ作成。家族会議除外",
-      "note": "2027-01-01 松野さんの答え Q1〜Q5（アイテム520）で 設計中→製作中。試運転 scripts/jarvis_minutes_714_trial.py（dry-run・書き込み/送信なし）。flow.json が正。2026-10-17 新設。正本 jarvis_meeting_minutes_curate.py。config/notion_phone_meeting.yaml",
-      "summary": "2027-01-01 松野さんの答え Q1〜Q5（アイテム520）で 設計中→製作中。試運転 scripts/jarvis_minutes_714_trial.py（dry-run・書き込み/送信なし）。flow.json が正。2026-10-17 新設。正本 jarvis_meeting_minutes_curate.py。config/notion_phone_meeting.yaml",
+      "note": "2027-01-02 運用へ（アイテム520・松野さん「整理済み1件で通してから運用へ上げる」）。整理は頼まれた時だけ・本番の書き込みは1件ずつ本人の了承・定時は足さない。2027-01-01 松野さんの答え Q1〜Q5（アイテム520）で 設計中→製作中。試運転 scripts/jarvis_minutes_714_trial.py（dry-run・書き込み/送信なし）。flow.json が正。2026-10-17 新設。正本 jarvis_meeting_minutes_curate.py。config/notion_phone_meeting.yaml",
+      "summary": "2027-01-02 運用へ（アイテム520・松野さん「整理済み1件で通してから運用へ上げる」）。整理は頼まれた時だけ・本番の書き込みは1件ずつ本人の了承・定時は足さない。2027-01-01 松野さんの答え Q1〜Q5（アイテム520）で 設計中→製作中。試運転 scripts/jarvis_minutes_714_trial.py（dry-run・書き込み/送信なし）。flow.json が正。2026-10-17 新設。正本 jarvis_meeting_minutes_curate.py。config/notion_phone_meeting.yaml",
       "flow_summary": "スキャン → **候補提案のみ**（無言 Notion 作成なし）→ 了承後に Notion 電話面談 `_Inbox` ＋ Obsidian 索引1行。家族会議は除外（週次パスのまま）。",
       "builder_tag": "",
       "mixup_kind": "none",
@@ -8078,7 +8078,7 @@
           },
           {
             "name": "履歴",
-            "level": "`.jarvis_state/meeting_minutes_curate.json` ＋ `reports/`",
+            "level": "`.jarvis_state/meeting_minutes_curate.json` ＋ `~/.jarvis_state/714/`（試運転の記録・apply の報告 md）",
             "detail": ""
           },
           {
@@ -13366,7 +13366,7 @@
         "grok_ids": [],
         "grok_labels": [],
         "grok_department": "",
-        "role_split": "2027-01-01 松野さんの答え Q1〜Q5（アイテム520）で 設計中→製作中。試運転 scripts/jarvis_minutes_714_trial.py（dry-run・書き込み/送信なし）。flow.json が正。2026-10-17 新設。正本 jarvis_meeting_minutes_curate.py。config/notion_phone_meeting.yaml"
+        "role_split": "2027-01-02 運用へ（アイテム520・松野さん「整理済み1件で通してから運用へ上げる」）。整理は頼まれた時だけ・本番の書き込みは1件ずつ本人の了承・定時は足さない。2027-01-01 松野さんの答え Q1〜Q5（アイテム520）で 設計中→製作中。試運転 scripts/jarvis_minutes_714_trial.py（dry-run・書き込み/送信なし）。flow.json が正。2026-10-17 新設。正本 jarvis_meeting_minutes_curate.py。config/notion_phone_meeting.yaml"
       },
       {
         "side": "paired",
@@ -14422,7 +14422,7 @@
             {
               "id": "714",
               "name": "議事録整理係",
-              "status": "製作中"
+              "status": "運用"
             }
           ],
           "leads": [
