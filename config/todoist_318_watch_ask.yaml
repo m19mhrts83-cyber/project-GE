@@ -1,4 +1,5 @@
-# 318 Todoist消化係 — 答え待ちを1日 per_day 件ずつ（12/23〜1件）番号選択 DM で聞く（scripts/jarvis_todoist_318_watch_ask.py）
+# 318 Todoist消化係 — 答え待ちを番号で聞く（scripts/jarvis_todoist_318_watch_ask.py）
+# 2027-01-03〜 週1回、古い順に数件を1通にまとめて #consult で聞く（松野さん 1/3 決定「DMをやめ、週1回まとめて聞く」）
 # 2026-12-09 依頼（アイテム380）。形は大佐の watch-ask（~/.orca/bots/001/skills/watch-ask/SKILL.md）に合わせる。
 #
 # 【差し替え】の印の行が、家ごと・人ごとに変える所（パッケージ化する時はここだけ直す）。
@@ -41,15 +42,28 @@ dm_user: U0C7X79N4P7  # 【差し替え】
 # 返事を読むので im:history（と DM を開く im:write）が要る。無い時は送らない（読めない問いを増やさない）
 token_env: SLACK_BOT_TOKEN  # 【差し替え】
 
-# 1日に聞く件数（待ちの古い順）。1 の時は題に記号（A・B…）を付けない
+# 聞く間隔。weekly … 週1回、下の weekly の曜日に1通のまとめ（既定・2027-01-03〜）／daily … 毎日 per_day 件を1件ずつ（前のやり方）
+cadence: weekly  # 【差し替え】
+
+# 週1回のまとめ（cadence: weekly の時）
+#   weekday   … まとめを作る曜日（mon〜sun）。318 の朝の定時（launchd 10:30）がこの曜日だけ送る箱に入れる
+#   max_items … 1通に入れる件数の上限（答え待ちの古い順・ラベル「同時3件」の付いた物だけ。目安5〜10件、1〜20）
+#   to        … 送り先（orca slack post の宛先。#consult＝判断を聞く所）。返事は1通へのスレッド返信「1-残す 2-済み」
+weekly:
+  weekday: mon  # 【差し替え】
+  max_items: 8  # 【差し替え】
+  to: "#consult"  # 【差し替え】
+
+# （daily の時）1日に聞く件数（待ちの古い順）。1 の時は題に記号（A・B…）を付けない
 #   2026-12-23 松野さん決定「DMのまま1日1件に減らす」で 3 → 1
 per_day: 1  # 【差し替え】
 
-# 送信済み・未回答のDMがこの件数を超える日は新しく送らない
+# 送信済み・未回答の問いがこの件数を超える日は新しく送らない（weekly では max_items 以上にする）
 max_pending: 10  # 【差し替え】
 
-# 送信から何日（24時間単位）で週次の判断リストへ回すか。問いは残し、再DMしない
-hold_after_days: 3  # 【差し替え】
+# 送信から何日で週次の判断リストへ回すか（weekly の時は日付で数える）。問いは残し、次のまとめにも再DMにも出さない。
+# 遅れた返事はその後も取り込む。2027-01-03 週1回に合わせて 3 → 7（次のまとめの日に前の週の答えの無い物を回す）
+hold_after_days: 7  # 【差し替え】
 
 # 1行目に出すアイテム番号（Orca のアイテム。返事がどの件か分かるように）
 item_no: 380  # 【差し替え】
@@ -58,7 +72,9 @@ item_no: 380  # 【差し替え】
 agent_label: 318 Todoist消化係  # 【差し替え】
 
 # 選択肢（num＝番号 → 意味。YAML では no が「いいえ」になるので num）。action は owner_decisions（surface=todoist_313）に残す値
-#   close … 済み。GHA の cleanup reflect が Todoist を完了にする（削除しない）
+#   close … 済み。GHA の cleanup reflect が Todoist を完了にする（削除しない）。
+#           ただし config/todoist_318_slot.yaml の auto_close: false の間（2026-12-30〜）は閉じない:
+#           bulk を付けずに残し、Todoist に「【本人回答】済み」と【完了確認待ち】を書くだけ（閉じるのは寿限無）。やめるも同じ
 #   defer … 残す。14日は聞かない（/313/bulk の「残す」と同じ）
 #   drop  … やめる。完了扱い（削除しない・313 の週の整理と同じ）
 options:

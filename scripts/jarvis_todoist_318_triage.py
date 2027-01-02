@@ -1834,10 +1834,17 @@ def _run_watch_orca_bot(
             wa.pause_new_dm(cfg, hist_tasks, active_by_id, started, res, before.get("paused_on", ""))
             res["held"] = wa.hold_stale(cfg, hist_tasks, started)
             res["reasked"] = wa.reask_stale_links(cfg, hist_tasks, started)  # 週次へ回した問いは再DMしない
-    chosen = wa.choose(cfg, deps, hist_tasks, active_by_id, asked, started, res, live=live, eligible=slot_ids)
+    weekly = cfg.get("cadence") == "weekly"
+    if weekly and not wa.digest_day(cfg, started):
+        chosen: list[str] = []  # 週1回: まとめの曜日以外は新しく聞かない（答えの取り込み・保留は毎日）
+        res["why_off"] = res.get("why_off") or f"週1回のまとめは {cfg['weekly']['weekday']} だけ"
+    else:
+        ccfg = dict(cfg, per_day=cfg["weekly"]["max_items"]) if weekly else cfg
+        chosen = wa.choose(ccfg, deps, hist_tasks, active_by_id, asked, started, res, live=live, eligible=slot_ids)
     try:
-        items = wa.queue_cards(cfg, deps, hist_tasks, active_by_id, chosen, started, run["run_id"], res, live=live,
-                               new_ask_id=deps.new_ask_id or opts_new_ask_id())
+        queue = wa.queue_digest if weekly else wa.queue_cards
+        items = queue(cfg, deps, hist_tasks, active_by_id, chosen, started, run["run_id"], res, live=live,
+                      new_ask_id=deps.new_ask_id or opts_new_ask_id())
     except RuntimeError as e:
         items = []
         res["errors"].append({"where": "watch_card", "error": str(e)})

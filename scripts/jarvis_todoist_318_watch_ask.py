@@ -40,6 +40,7 @@ REPO = Path(__file__).resolve().parents[1]
 CONFIG_PATH = REPO / "config" / "todoist_318_watch_ask.yaml"
 STATE_NAME = "watch_ask.json"  # .jarvis_state/todoist_318/ の下（DM の場所と処理済みの返事。題は書かない）
 LABELS = "ABCDEFGH"
+WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")  # datetime.weekday() の順
 ACTIVE_STATES = ("queued", "asked", "hold", "weekly")  # weekly は週次へ渡す。再DM・通常bulkには出さない
 NEED_SCOPES = {"chat:write", "im:history"}
 ANSWER_SURFACE = "todoist_313"
@@ -88,6 +89,10 @@ def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
             "send_within_hours": int(d.get("send_within_hours", 20)),
             "reply_check_min_hours": int(d.get("reply_check_min_hours", 12)),
             "links_valid_from": str(d.get("links_valid_from") or "").strip(),
+            "cadence": str(d.get("cadence") or "daily"),
+            "weekly": {"weekday": str((d.get("weekly") or {}).get("weekday") or "mon").strip().lower(),
+                       "max_items": int((d.get("weekly") or {}).get("max_items", 8)),
+                       "to": str((d.get("weekly") or {}).get("to") or "").strip()},
         }
     except (TypeError, ValueError, KeyError) as e:
         raise ConfigError(f"値の形が想定外（{e}）") from e
@@ -105,6 +110,16 @@ def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
         raise ConfigError("bot_code は英数字・-・_ の20字まで")
     if sorted(o["no"] for o in opts) != list(range(1, len(opts) + 1)):
         raise ConfigError("options の num は 1 から順に")
+    if cfg["cadence"] not in ("daily", "weekly"):
+        raise ConfigError("cadence は daily か weekly")
+    if cfg["cadence"] == "weekly":
+        w = cfg["weekly"]
+        if w["weekday"] not in WEEKDAYS:
+            raise ConfigError("weekly.weekday は mon〜sun")
+        if not 1 <= w["max_items"] <= 20:
+            raise ConfigError("weekly.max_items は 1〜20")
+        if not w["to"]:
+            raise ConfigError("weekly.to（送り先）が空")
     if cfg["links_valid_from"]:
         at = _dt(cfg["links_valid_from"])
         if not at or not at.tzinfo:
@@ -345,6 +360,51 @@ def option_of(cfg: dict[str, Any], no: int | None) -> dict[str, Any] | None:
     return next((o for o in cfg["options"] if o["no"] == no), None)
 
 
+_PAIR_RE = re.compile(r"(?<!\d)(\d{1,2})\s*(?:番)?\s*[-ー－―—:：.．、,)）→=は]?\s*([^\s,、。/／・]+)")
+
+
+def parse_digest_reply(text: str, cfg: dict[str, Any], nums: list[int]) -> dict[int, int]:
+    """まとめの1通への返事「1-残す 2-済み」「1-2 3 やめる」→ {問いの番号: 選んだ番号}。分からない所は入れない。
+    問いが1件だけのまとめは「残す」「2」だけでもその問いへの答え。同じ問いは最初の答え。"""
+    s = normalize(text)
+    out: dict[int, int] = {}
+    for m in _PAIR_RE.finditer(s):
+        n = int(m.group(1))
+        if n not in nums or n in out:
+            continue
+        p = parse_reply(m.group(2), cfg, [])
+        if p["no"]:
+            out[n] = p["no"]
+    if not out and len(nums) == 1:
+        p = parse_reply(s, cfg, [])
+        if p["no"]:
+            out[nums[0]] = p["no"]
+    return out
+
+
+def short_label(o: dict[str, Any]) -> str:
+    """まとめに出す選択肢の言葉（「済み/閉じる」→「済み」。318 は閉じないので）。"""
+    return str(o["label"]).split("/")[0]
+
+
+def digest_text(cfg: dict[str, Any], lines: list[str], digest_id: str) -> str:
+    """週1回のまとめの1通（#consult）。lines は「題（関係｜待ちN日）」を番号順に。"""
+    item, n = str(cfg["item_no"]), len(lines)
+    words = "／".join(short_label(o) for o in cfg["options"])
+    ex = " ".join(f"{i}-{short_label(o)}" for i, o in zip((1, 2), (cfg["options"][1], cfg["options"][0])))
+    out = [f"【{cfg['agent_label']}：週のまとめ・アイテム{item}】答え待ち {n}件",
+           f"このスレッドに「番号-答え」で返信（例: {ex}）。答えは {words}（"
+           + "・".join(f"{o['no']}={short_label(o)}" for o in cfg["options"]) + " の番号でも可）"]
+    out += [f"{i}. {ln}" for i, ln in enumerate(lines, 1)]
+    out += [f"{cfg['hold_after_days']}日答えが無い物は週次のリストへ（次のまとめには出しません）。318 は閉じません",
+            f"まとめID {digest_id}"]
+    return "\n".join(out)
+
+
+def digest_day(cfg: dict[str, Any], now: datetime) -> bool:
+    return cfg["cadence"] == "weekly" and WEEKDAYS[now.weekday()] == cfg["weekly"]["weekday"]
+
+
 def answer_comment(q: dict[str, Any], at: str, *, words: str = "") -> str:
     """残す・言葉の返事を残す1行（済み・やめるは閉じる側の「【完了】本人回答…」なので作らない）。"""
     ref = str(q.get("ask_id") or q.get("ts") or "")
@@ -353,6 +413,15 @@ def answer_comment(q: dict[str, Any], at: str, *, words: str = "") -> str:
     if not words:
         return ao.answer_line("残す", at, ref)
     return ao.answer_line("言葉の返事", at, ref, redact(words, 200) or "（本文なし）")
+
+
+def done_wait_answer(q: dict[str, Any], o: dict[str, Any], at: str) -> str:
+    """本人が「済み・やめる」と答えたが 318 は閉じない時の1件のコメント（答えの1行＋完了確認待ちの印）。"""
+    ref = str(q.get("ask_id") or q.get("ts") or "")
+    if str(q.get("ref") or "").startswith("slack:"):
+        ref = f"{ref} {q['ref']}".strip()
+    return (f"{ao.answer_line(short_label(o), at, ref)}\n"
+            f"【318】{sl.DONE_WAIT_MARK}\n閉じていません。確かめて閉じるのは寿限無です")
 
 
 def post_answer_comment(deps: "Deps", tid: str, row: dict[str, Any], res: dict[str, Any]) -> None:
@@ -404,12 +473,23 @@ def load_state(path: Path) -> dict[str, Any]:
     return {"processed": {}}
 
 
-def _owner_row(cfg: dict[str, Any], tid: str, q: dict[str, Any], o: dict[str, Any], run_id: str, msg_ts: str) -> dict[str, Any]:
+def no_close(deps: "Deps") -> bool:
+    """枠の決まり（todoist_318_slot.yaml の auto_close: false・12/30〜）では、本人の「済み・やめる」でも 318 からは閉じない。"""
+    return deps.slot is not None and not deps.slot.get("auto_close")
+
+
+def _owner_row(cfg: dict[str, Any], tid: str, q: dict[str, Any], o: dict[str, Any], run_id: str, msg_ts: str,
+               *, keep_open: bool = False) -> dict[str, Any]:
     from jarvis_owner_decision_log import contract_row  # noqa: PLC0415
 
     payload: dict[str, Any] = {"origin": ORIGIN, "via": "slack_watch", "question": q.get("label"), "dm_ts": q.get("ts"),
                                "reply_ts": msg_ts, "run_id": run_id, "choice": o["no"]}
-    if o["action"] in ("close", "drop"):
+    if q.get("digest_id"):
+        payload["digest_id"] = q["digest_id"]
+    if o["action"] in ("close", "drop") and keep_open:
+        payload["close_pending"] = True  # bulk を付けない＝GHA reflect は閉じない。閉じるのは寿限無
+        payload.update({k: q[k] for k in ("ask_id", "ref") if q.get(k)})
+    elif o["action"] in ("close", "drop"):
         payload["bulk"] = True  # cleanup reflect が拾う印（/313/bulk と同じ経路で完了にする）
         payload.update({k: q[k] for k in ("ask_id", "ref") if q.get(k)})  # 閉じる前の【完了】の参照に使う
     return contract_row(surface=ANSWER_SURFACE, action=o["action"], source="script_todoist_318_watch",
@@ -432,7 +512,7 @@ def _apply_answer(
         if deps.sb is None:
             raise RuntimeError("owner_decisions の書き口が無い")
         deps.sb("owner_decisions", method="POST", prefer="return=minimal",
-                body=_owner_row(cfg, tid, q, o, run_id, str(msg.get("ts"))))
+                body=_owner_row(cfg, tid, q, o, run_id, str(msg.get("ts")), keep_open=no_close(deps)))
         res["writes_supabase"] += 1
         q.update(state="answered", answered_at=now.isoformat(timespec="seconds"), reply_ts=msg.get("ts"),
                  choice=o["no"], action=o["action"])
@@ -443,8 +523,12 @@ def _apply_answer(
         res["by_action"][o["action"]] = res["by_action"].get(o["action"], 0) + 1
         choice = f"{o['no']} {o['label']}"
     # 済み・やめるは閉じる側（GHA reflect）が「【完了】本人回答…」の1行を書くので、ここでは重ねない
-    if deps.comment and not (o and o["action"] in ("close", "drop")):
-        row["answer_comment"] = answer_comment(q, str(msg.get("at") or now.isoformat()), words=text if o is None else "")
+    # 閉じない決まりの時は reflect が動かないので、ここで「【本人回答】…」と【完了確認待ち】を残す
+    closing = bool(o and o["action"] in ("close", "drop"))
+    if deps.comment and (not closing or no_close(deps)):
+        at = str(msg.get("at") or now.isoformat())
+        row["answer_comment"] = (done_wait_answer(q, o, at) if closing
+                                 else answer_comment(q, at, words=text if o is None else ""))
         post_answer_comment(deps, tid, row, res)
     if deps.dm is None or not q.get("ts"):
         return  # ボタン（orca_bot）の答えは押した画面が「受けました」を出す
@@ -521,7 +605,10 @@ def hold_stale(cfg: dict[str, Any], hist_tasks: dict[str, Any], now: datetime) -
     for row in hist_tasks.values():
         q = row.get("watch_ask") or {}
         at = _dt(q.get("asked_at"))
-        if q.get("state") in ("asked", "hold") and at and now - at >= timedelta(days=cfg["hold_after_days"]):
+        # 週1回（cadence: weekly）は日付で数える（月曜10:45に送った物は、次の月曜10:30の回で7日）
+        age = (now.date() - at.date()).days if at and cfg.get("cadence") == "weekly" else None
+        if q.get("state") in ("asked", "hold") and at and (
+                age >= cfg["hold_after_days"] if age is not None else now - at >= timedelta(days=cfg["hold_after_days"])):
             q.update(state="weekly", weekly_at=now.isoformat(timespec="seconds"))
             n += 1
     return n
@@ -747,7 +834,8 @@ def report_line(res: dict[str, Any]) -> str:
 def count_send_skips(outbox: dict[str, Any], sent: dict[str, Any]) -> dict[str, int]:
     """前に作った送る箱のうち、送る直前の確認で送らなかった件（理由ごと）。"""
     out: dict[str, int] = {}
-    for it in outbox.get("items") or []:
+    flat = [a for it in outbox.get("items") or [] for a in (it.get("asks") or [it] if it.get("kind") == "digest" else [it])]
+    for it in flat:  # 週1回のまとめは1問ずつ数える
         if str(it.get("ask_id")) in sent:
             continue
         why = str((it.get("skipped_ask") or {}).get("why") or it.get("send_blocked") or "")
@@ -896,6 +984,36 @@ def queue_cards(
                     "created_at": now.isoformat(timespec="seconds"), "run_id": run_id})
         res["sent"] += 1  # orca_bot では「送る箱に入れた」数
     return out
+
+
+def queue_digest(
+    cfg: dict[str, Any], deps: Deps, hist_tasks: dict[str, Any], active_by_id: dict[str, dict], chosen: list[str],
+    now: datetime, run_id: str, res: dict[str, Any], *, live: bool, new_ask_id: Callable[[], str],
+) -> list[dict[str, Any]]:
+    """週1回のまとめ: 選んだ件を1通にする。問いID は1件ずつ（答えの表・取り込みは今のまま）。送る箱には1つだけ。"""
+    if not chosen:
+        return []
+    digest_id = "wd-" + new_ask_id().removeprefix("wa-")
+    asks, lines = [], []
+    for n, tid in enumerate(chosen, 1):
+        t, row = active_by_id[tid], hist_tasks[tid]
+        since = _dt(pending_since(row))
+        days = (now.date() - since.date()).days if since else 0
+        ctx = context_line(t, deps.projects, active_by_id, sl.marker_labels(deps.slot) if deps.slot else frozenset())
+        line = f"{redact(t.get('content') or '', 30)}（{ctx}｜待ち{days}日）" if ctx else f"{redact(t.get('content') or '', 30)}（待ち{days}日）"
+        aid = new_ask_id()
+        lines.append(line)
+        asks.append({"ask_id": aid, "task_id": tid, "num": n, "line": line})
+        if live:
+            row["watch_ask"] = {"state": "queued", "label": str(n), "ask_id": aid, "digest_id": digest_id,
+                                "created_at": now.isoformat(timespec="seconds"), "run_id": run_id}
+    text = digest_text(cfg, lines, digest_id)
+    res["drafts"].append({"task_id": ",".join(chosen), "label": "まとめ", "text": text})
+    if not live:
+        return []
+    res["sent"] += len(asks)  # 「送る箱に入れた」問いの数
+    return [{"kind": "digest", "digest_id": digest_id, "label": "まとめ", "to": cfg["weekly"]["to"], "asks": asks,
+             "created_at": now.isoformat(timespec="seconds"), "run_id": run_id}]
 
 
 def card_text(card: dict[str, Any]) -> str:
