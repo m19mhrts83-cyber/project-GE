@@ -49,6 +49,8 @@ export type DioProposal = {
   channel: string;
   thread_ts: string;
   external_thread: boolean;
+  /** 受信した箱と差出の箱が違い、元のメールのスレッドに付かない（確認の窓に一言出す） */
+  unthreaded: boolean;
 };
 
 export type DioState = {
@@ -102,6 +104,7 @@ export function dioStateOf(payload: unknown): DioState | null {
           channel: str(p.channel),
           thread_ts: str(p.thread_ts),
           external_thread: p.external_thread === true,
+          unthreaded: p.unthreaded === true,
         }
       : null,
   };
@@ -135,6 +138,94 @@ export function dioProposalBlocker(d: DioState | null, messageTs: string): strin
   if (!d.proposal.body.trim()) return "案の本文が空です";
   return "";
 }
+
+/** ［送る］の直前: 要対応そのものが閉じている時は送らない（見送った後に古い案を送らない）。 */
+export function dioSendRowBlocker(rowStatus: string): string {
+  const st = String(rowStatus || "");
+  if (st === "skipped") return "送っていません。この要対応は見送り済みです（見送った物は、ここからは送りません）";
+  if (st === "done") return "送っていません。この要対応は対応済みで閉じています";
+  return "";
+}
+
+const ADDR_RE = /[\w.+\-']+@[\w-]+(?:\.[\w-]+)+/g;
+
+function addrs(text: string | null | undefined): string[] {
+  return [...new Set((String(text || "").match(ADDR_RE) || []).map((a) => a.toLowerCase()))];
+}
+
+/** ［送る］の直前: 案の宛先が、元のメールの差出人と同じか。違う・確かめられない時は理由。 */
+export function dioRecipientBlocker(fromEmail: string | null | undefined, to: string): string {
+  const from = addrs(fromEmail);
+  const dest = addrs(to);
+  if (!dest.length) return "送っていません。案の宛先が読めません";
+  if (!from.length) return "送っていません。元のメールの差出人が記録に無く、宛先が合っているか確かめられません";
+  if (dest.length !== 1 || !from.includes(dest[0])) {
+    return `送っていません。案の宛先（${dest.join(", ")}）が、元のメールの差出人（${from.join(", ")}）と違います`;
+  }
+  return "";
+}
+
+/** だれでも使うメールのドメイン。ここはドメインでは見ず、アドレスだけで見る。 */
+const SHARED_MAIL_DOMAINS = new Set([
+  "gmail.com", "googlemail.com", "yahoo.co.jp", "yahoo.com", "ymail.ne.jp", "icloud.com", "me.com", "mac.com",
+  "outlook.com", "outlook.jp", "hotmail.com", "hotmail.co.jp", "live.jp", "live.com", "msn.com",
+  "docomo.ne.jp", "ezweb.ne.jp", "au.com", "softbank.ne.jp", "i.softbank.jp", "nifty.com", "ocn.ne.jp",
+  "biglobe.ne.jp", "so-net.ne.jp", "plala.or.jp", "aol.com", "proton.me", "protonmail.com",
+]);
+
+/** 同じ会社あての送信を見るためのドメイン（共用のメールは空＝アドレスだけで見る）。 */
+export function dioWatchDomain(address: string): string {
+  const dom = String(address || "").trim().toLowerCase().split("@")[1] || "";
+  return dom && !SHARED_MAIL_DOMAINS.has(dom) ? dom : "";
+}
+
+export type DioMailSeen = {
+  id: string;
+  threadId: string;
+  at: number;
+  from: string;
+  to: string;
+  labels: string[];
+  /** 見つけた箱（estate / admin） */
+  box: string;
+};
+
+export type DioActivityHit = { kind: "sent" | "received"; at: number; box: string; id: string };
+
+function touches(text: string, q: { addresses: string[]; domain: string }): boolean {
+  return addrs(text).some((a) => q.addresses.includes(a) || (!!q.domain && a.endsWith(`@${q.domain}`)));
+}
+
+/**
+ * 案を作った後の動き: 同じ宛先（アドレス・同じ会社のドメイン）へこちらから送った物、
+ * 相手から届いた物、元のスレッドに増えた物。下書きは数えない。いちばん古い1件を返す。
+ */
+export function dioActivityAfter(
+  seen: DioMailSeen[],
+  q: { since: number; addresses: string[]; domain: string; threadIds: string[] },
+): DioActivityHit | null {
+  const hits: DioActivityHit[] = [];
+  for (const m of seen) {
+    if (!(m.at >= q.since) || m.labels.includes("DRAFT")) continue;
+    const inThread = !!m.threadId && q.threadIds.includes(m.threadId);
+    if (m.labels.includes("SENT")) {
+      if (inThread || touches(m.to, q)) hits.push({ kind: "sent", at: m.at, box: m.box, id: m.id });
+    } else if (inThread || touches(m.from, q)) {
+      hits.push({ kind: "received", at: m.at, box: m.box, id: m.id });
+    }
+  }
+  return hits.sort((a, b) => a.at - b.at)[0] || null;
+}
+
+/** 止めた理由（Slack に出す・payload.dio.send_blocked に残す）。 */
+export function dioActivityReason(hit: DioActivityHit, whenLabel: string): string {
+  return hit.kind === "sent"
+    ? `案を作った後（${whenLabel}）に、同じ宛先へこちらからメールを送っています（${hit.box} の送信済み）`
+    : `案を作った後（${whenLabel}）に、相手から新しいメールが届いています（${hit.box} の受信）`;
+}
+
+/** 確認の窓に出す一言（スレッドに付かない時だけ）。Python の写し: scripts/jarvis_mail_action_dio.py の UNTHREADED_NOTE。 */
+export const DIO_UNTHREADED_NOTE = "※元のメールの続きには付かず、件名 Re: の新しいメールとして届きます（受信と差出の箱が違うため）";
 
 type Block = Record<string, unknown>;
 
@@ -177,9 +268,11 @@ export function dioProposalBlocks(input: {
   id: string;
   who: string;
   round: number;
-  proposal: Pick<DioProposal, "to" | "from" | "subject" | "body" | "draft_open" | "note">;
+  proposal: Pick<DioProposal, "to" | "from" | "subject" | "body" | "draft_open" | "note"> & { unthreaded?: boolean };
   /** 結果の1行（送信しました／見送りました／直しを依頼しました）。あればボタンを出さない */
   done?: string;
+  /** 送信を止めた理由。ボタンは残す（［直す］［見送る］で進められるように） */
+  notice?: string;
 }): Block[] {
   const p = input.proposal;
   const head =
@@ -199,7 +292,11 @@ export function dioProposalBlocks(input: {
     blocks.push({ type: "section", text: { type: "mrkdwn", text: input.done.slice(0, 2900) } });
     return blocks;
   }
+  if (input.notice) {
+    blocks.push({ type: "section", text: { type: "mrkdwn", text: input.notice.slice(0, 2900) } });
+  }
   const preview = p.body.trim().length > 200 ? `${p.body.trim().slice(0, 200)}…` : p.body.trim();
+  const lead = `${p.to} に、この文面をそのまま送ります。` + (p.unthreaded ? `\n${DIO_UNTHREADED_NOTE}` : "");
   const elements: Block[] = [
     {
       type: "button",
@@ -211,7 +308,7 @@ export function dioProposalBlocks(input: {
         title: { type: "plain_text", text: "この案を送信" },
         text: {
           type: "plain_text",
-          text: `${p.to} に、この文面をそのまま送ります。\n\n${preview}`.slice(0, 300),
+          text: `${lead}\n\n${preview}`.slice(0, 300),
         },
         confirm: { type: "plain_text", text: "送信する" },
         deny: { type: "plain_text", text: "やめる" },

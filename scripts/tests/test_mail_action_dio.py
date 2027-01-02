@@ -496,5 +496,30 @@ class RepostTest(unittest.TestCase):
         op.assert_not_called()
 
 
+
+class UnthreadedTest(unittest.TestCase):
+    """受信した箱と差出の箱が違う時は、止めずに確認の窓へ一言出す（文は架空）。"""
+
+    def test_unthreaded_when_boxes_differ_or_no_thread(self):
+        row = {"gmail_thread_id": "t1", "account": "admin", "payload": {"mailbox_account": "admin"}}
+        self.assertTrue(d.is_unthreaded(row, "estate"))
+        self.assertFalse(d.is_unthreaded(row, "admin"))
+        self.assertFalse(d.is_unthreaded({"gmail_thread_id": "t1", "account": "estate", "payload": {}}, "Estate"))
+        self.assertTrue(d.is_unthreaded({"gmail_thread_id": "", "account": "estate", "payload": {}}, "estate"))
+
+    def test_confirm_shows_note_only_when_unthreaded(self):
+        cfg = d.load_config()
+        base = {"to": "tanto@example.invalid", "from": "me@example.invalid", "subject": "Re: ご相談", "body": "架空の案です。"}
+
+        def confirm(p):
+            blocks = d.proposal_blocks(tid="gha-x", who="架空", round_no=1, proposal=p, cfg=cfg)
+            return [b for b in blocks if b["type"] == "actions"][0]["elements"][0]["confirm"]["text"]["text"]
+
+        self.assertNotIn(d.UNTHREADED_NOTE, confirm(base))
+        text = confirm({**base, "unthreaded": True})
+        self.assertIn(d.UNTHREADED_NOTE, text)
+        self.assertLessEqual(len(text), 300)
+
+
 if __name__ == "__main__":
     unittest.main()

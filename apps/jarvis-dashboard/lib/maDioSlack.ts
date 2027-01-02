@@ -4,21 +4,26 @@
  * ここからは Orca を呼べないので、依頼は triage_items.payload.dio に置き、Mac の係が拾う。
  */
 import { deleteGmailDraftViaEnv } from "@/lib/gmail/sendFromEnv";
-import { checkSentReply } from "@/lib/gmail/sentReplyFromEnv";
+import { checkActivityAfterProposal, checkSentReply } from "@/lib/gmail/sentReplyFromEnv";
 import { applyMailActionSlack, fetchMailActionTriage } from "@/lib/mailActionSlackAction";
 import {
   DIO_NICKNAME,
+  dioActivityReason,
   dioProposalBlocker,
   dioProposalBlocks,
   dioRequestBlocker,
+  dioRecipientBlocker,
   dioRequestedCardBlocks,
+  dioSendRowBlocker,
   dioSentLine,
+  dioWatchDomain,
   dioReviseView,
   dioStateOf,
   type DioState,
   type MaDioAction,
 } from "@/lib/maDioRequest";
 import { addressesOf, receivedAtMs } from "@/lib/maMgmtRoute";
+import { mailboxAccount } from "@/lib/mailbox";
 import { createServiceClient } from "@/lib/supabase/admin";
 
 type Block = Record<string, unknown>;
@@ -168,6 +173,10 @@ export async function handleMaDioAction(opts: {
     };
   }
 
+  // ［送る］の直前の守り（2027-01-03 松野さん）: 閉じた要対応は送らない・宛先は元の差出人だけ
+  const stop = dioSendRowBlocker(String(row.status || "")) || dioRecipientBlocker(row.from_email, p.to);
+  if (stop) return { kind: "ephemeral", text: `❌ ${stop}` };
+
   // ［送る］→ 確認ダイアログの「送信する」= この1通の了承。見せた文をそのまま、116 の返信と同じ経路で送る。
   // その前に、別の経路（ボットの直接の返信・Gmail）で返信済みでないかを estate・admin の両方で確かめる
   const since = receivedAtMs(row.received_at) ?? Date.parse(d!.requested_at);
@@ -196,6 +205,34 @@ export async function handleMaDioAction(opts: {
     const done = `✅ *送信済み*（${jstLabel(at)}・Gmail の別の経路）\nここからは送っていません`;
     await closeReceipt(d!, messageTs, done);
     return { kind: "replace", text: "もう返信済みです（送っていません）", blocks: dioProposalBlocks({ ...base, done }) };
+  }
+  // 案を作った後に、同じ宛先へ送った物・相手から届いた物が無いか（estate・admin の両方）。あれば案が古い
+  const after = await checkActivityAfterProposal({
+    addresses: addressesOf(p.to),
+    domain: dioWatchDomain(p.to),
+    since: Date.parse(p.at),
+    threadId: row.gmail_thread_id,
+    threadAccount: mailboxAccount(row),
+  });
+  if (after.state === "unknown") {
+    return {
+      kind: "ephemeral",
+      text: `❌ 送っていません。案を作った後の送信・新着を確かめられませんでした（${after.account}）。読めるようになってから、もう一度押してください`,
+    };
+  }
+  if (after.state === "hit") {
+    const reason = dioActivityReason(after.hit, jstLabel(new Date(after.hit.at)));
+    await patchDio(id, {
+      send_blocked: { at: new Date().toISOString(), reason, kind: after.hit.kind, box: after.hit.box, message_id: after.hit.id },
+    });
+    return {
+      kind: "replace",
+      text: "送信を止めました（送っていません）",
+      blocks: dioProposalBlocks({
+        ...base,
+        notice: `⛔ *送信を止めました*（送っていません・${jstLabel()}）\n${reason}。\nこの案は古い可能性があります。［直す］で作り直すか、［見送る］を選んでください`,
+      }),
+    };
   }
   const result = await applyMailActionSlack(id, "reply", {
     body: p.body,
