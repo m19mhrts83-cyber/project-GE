@@ -66,6 +66,8 @@ test('プロンプト集の中身: 3本とも8つの欄と見本（入れた例�
   for (const e of shaped) {
     assert.match(e.version, /^v\d/, e.id);
     assert.match(e.updated_on, /^\d{4}-\d{2}-\d{2}$/, e.id);
+    // 版の欄は返事で300字に切られるので、その中に収める
+    assert.ok(!e.version_note || e.version_note.length < 300, e.id + ' version_note');
     for (const k of ['benefit', 'suitable_ai']) assert.ok(e[k], e.id + ' ' + k);
     for (const k of ['prepare', 'prompts', 'follow_ups', 'checks', 'forbidden']) assert.ok(e[k].length > 0, e.id + ' ' + k);
     assert.ok(e.example && e.example.input && e.example.output && e.example.checked, e.id + ' example');
@@ -78,6 +80,11 @@ test('プロンプト集の中身: 3本とも8つの欄と見本（入れた例�
   assert.match(shaped.find(e => e.id === 'area_research').version_note, /実物/);
   assert.match(shaped.find(e => e.id === 'area_map').version_note, /実物/);
   assert.match(shaped.find(e => e.id === 'listing_copy').version_note, /下書き.*差し替え/);
+  // 1/2 松野さん: 確かめられない時は「不明」と書いて止まって聞く（エリア調査・周辺MAP Step1.1/1.2）。募集の文面は「確認が必要な表現」を言い回しだけに
+  const txt = id => shaped.find(e => e.id === id).prompts.map(p => p.text);
+  assert.match(txt('area_research')[0], /不明.*止まって/);
+  assert.ok(txt('area_map').every(s => /不明.*止まって/.test(s)));
+  assert.match(txt('listing_copy')[0], /確認が必要な表現」には、本文の中の言い回し/);
   // 周辺MAPは「調べる→確かめる」の2段
   assert.equal(shaped.find(e => e.id === 'area_map').prompts.length, 2);
   // 見本・本文に、メール・電話番号・金額（円）の形を入れない（実例は伏せ字）
