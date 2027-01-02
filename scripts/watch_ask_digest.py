@@ -208,19 +208,31 @@ def send(ledger: lib.Ledger | None = None, queue: lib.Queue | None = None, runne
 
 
 def precheck(ledger: lib.Ledger | None = None, queue: lib.Queue | None = None, now: float | None = None, out=print) -> int:
-    """送る物がある時だけ 0（大佐の回を起こす）。夜は 1（7:00 の回で拾う）。"""
+    """送る物がある時だけ 0（大佐の回を起こす）。夜は 1（7:00 の回で拾う）。
+    send と同じ条件を、読み取りだけで見る（アイテム882・2027-01-02）: 閉じた問い・同じアイテムの古い問いは数えず、
+    まとめの文字（A〜Z）が空いていなければ 1（返事待ちの間、毎回 AI を起こして空振りしていた）。
+    待ち行列・台帳は書き換えない（外す作業は send の collect が行う）。"""
     ledger = ledger or lib.Ledger()
     queue = queue or lib.Queue(ledger.path.parent / "queue.jsonl")
     if lib.in_quiet_hours(now):
         out("夜は送らない")
         return 1
     asks = ledger.asks()
-    n = sum(1 for q in queue.pending() if asks.get(q["ask_id"], {}).get("state") == "open")
-    out(f"まとめ待ち {n} 件")
+    live = []
+    for q in queue.pending():
+        a = asks.get(q["ask_id"])
+        if a and a.get("state") == "open" and not a.get("digest_id"):
+            live.append(a)
+    newest: dict[tuple[Any, Any], str] = {}
+    for a in live:
+        newest[(a.get("bot"), a.get("item"))] = a["ask_id"]
+    n = sum(1 for a in live if a.get("item") == "test" or newest[(a.get("bot"), a.get("item"))] == a["ask_id"])
+    free = len(lib.LETTERS) - len(open_digested(ledger))
+    out(f"まとめ待ち {n} 件・空き文字 {free}")
+    if n and free <= 0:
+        out("文字の空きが無い。返事を待つ（AI は起こさない）")
+        return 1
     return 0 if n else 1
-
-
-# ---------------------------------------------------------------- 返事を受ける
 
 
 def _note_double(ledger: lib.Ledger, ask: dict[str, Any], kind: str, n: int, runner: Any) -> None:
