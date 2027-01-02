@@ -301,6 +301,33 @@ class OnedriveHeadOnlyTest(unittest.TestCase):
     def test_other_heads_keep_their_text(self):
         self.assertEqual(R.norm_head("Drive 同期が失敗: 3 件"), "Drive 同期が失敗:件")
 
+
+class SupabaseBackupHeadOnlyTest(unittest.TestCase):
+    """Supabase予備の失敗と、戻った回の 🟢 は1枚（2027-01-02 アイテム589・red:9ac83b77ed64）"""
+
+    HEAD = "Supabase予備の取り込みが失敗"
+    LOG = "（記録: ~/Library/Logs/supabase_mac_backup/backup.log）"
+
+    def test_red_variants_share_one_key(self):
+        long_red = R.parse_message(f"【ops】{self.HEAD}: Storage: 取れなかった物が 1件（次の回に取り直す）{self.LOG}\n判定: :red_circle: 要対応")
+        short_red = R.parse_message(f"【ops】{self.HEAD}: Drive が見えない\n判定: :red_circle: 要対応")
+        self.assertEqual([(o.key, o.color) for o in long_red + short_red], [(self.HEAD, "red")] * 2)
+        self.assertEqual(R.signal_id(self.HEAD), "9ac83b77ed64")
+
+    def test_recovery_green_closes_same_card(self):
+        o = R.parse_message(f"【ops】{self.HEAD}から戻った: 全部 ok{self.LOG}\n判定: :large_green_circle: 回っています")
+        self.assertEqual([(x.key, x.color) for x in o], [(self.HEAD, "green")])
+        # 同じ日の 15:54 の 🔴 と 18:00 の 🟢（実際の投稿の時刻）
+        evs = [ev(self.HEAD, date(2027, 1, 2), "red", "1798872873.482699"),
+               ev(self.HEAD, date(2027, 1, 2), "green", "1798880406.679869")]
+        r = R.runs_of(evs, date(2027, 1, 2))[-1]
+        self.assertEqual((r.closed_on, r.closed_why), (date(2027, 1, 2), "green"))
+
+    def test_size_warning_stays_separate(self):
+        o = R.parse_message("🟡【ops】Supabase予備の大きさのずれ: Storage の全部の大きさが前の全部から+40%\n判定: 🟡 遅れ気味")
+        # 🟡 の大きさのずれは失敗の赤とは別の信号のまま（🟢 で閉じる対象にしない）
+        self.assertTrue(all(not x.key.startswith(self.HEAD) for x in o))
+
     def test_old_stored_keys_merge_into_head(self):
         old = [self.HEAD + ": orca-bots=失敗(rc1) agent-handoff=ok(1)", self.HEAD + ": jarvis-state=失敗(rc1)"]
         self.assertTrue(all(R.rekey(k) == self.HEAD for k in old))
