@@ -544,6 +544,7 @@ def apply_slack_reports(*, dry_run: bool = False) -> dict[str, Any]:
         "ok": r.returncode == 0,
         "returncode": r.returncode,
         "count": parsed.get("count"),
+        "quiet": parsed.get("quiet") or 0,  # #report に出さず実行ログへ回した正常の定型報告（アイテム885）
         "stdout_tail": out[-500:] if out else "",
         "stderr_tail": err[-300:] or _fail_reason(parsed)[-300:],
         "stale": parsed.get("stale") or [],
