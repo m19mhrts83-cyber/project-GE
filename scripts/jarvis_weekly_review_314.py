@@ -49,6 +49,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -488,20 +489,104 @@ def _hard_import(text: str, mod: str) -> bool:
 PATHS_ITEM = re.compile(r"""^\s*-\s*(["']?)scripts/[\w./*-]+\1\s*(?:#.*)?$""", re.M)
 
 
+def _import_sites(text: str) -> list[tuple[str, tuple[str, ...] | None, bool, bool]] | None:
+    """import の (先頭のモジュール名, from で取る名前（import X は None）, 関数の中か, try の直後か)。
+
+    try の直後の1文の import は、無くても続ける任意の読み込みとして印を付ける（2026-12-19）。
+    構文を読めない時は None（呼ぶ側が前の正規表現の数え方に戻す）。
+    """
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+    out: list[tuple[str, tuple[str, ...] | None, bool, bool]] = []
+
+    def visit(nodes: list[ast.AST], in_func: bool) -> None:
+        for node in nodes:
+            if isinstance(node, ast.Import):
+                out.extend((a.name.split(".")[0], None, in_func, False) for a in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                if node.module and not node.level:
+                    out.append((node.module.split(".")[0], tuple(a.name for a in node.names), in_func, False))
+            elif isinstance(node, ast.Try) or type(node).__name__ == "TryStar":
+                body = list(node.body)
+                if body and isinstance(body[0], (ast.Import, ast.ImportFrom)):
+                    n0 = len(out)
+                    visit([body.pop(0)], in_func)
+                    out[n0:] = [(m, names, f, True) for m, names, f, _ in out[n0:]]
+                visit(body, in_func)
+                visit([*node.handlers, *node.orelse, *node.finalbody], in_func)
+            else:
+                inner = in_func or isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+                visit(list(ast.iter_child_nodes(node)), inner)
+
+    visit(list(tree.body), False)
+    return out
+
+
+def _constant_names(text: str) -> set[str]:
+    """モジュールの直下で値を代入しただけの名前（関数・クラスでない物）。"""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return set()
+    assigned: set[str] = set()
+    defs: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            defs.add(node.name)
+        elif isinstance(node, ast.Assign):
+            assigned.update(t.id for t in node.targets if isinstance(t, ast.Name))
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            assigned.add(node.target.id)
+    return assigned - defs
+
+
+def _needed_pkgs(entries: list[Path]) -> set[str]:
+    """workflow が呼ぶ scripts（entries）を動かすと要る pip の名前。
+
+    たどり方（2027-01-02 アイテム589）:
+      - 呼ぶ scripts と、その関数・クラスを借りる scripts は「呼ばれうる」として、関数の中の import もたどり・数える
+        （318 の handoff の遅延 import・2026-12-12 todoist-cleanup-bulk、路線価の遅延 requests・2026-12-19）。
+      - `from X import 定数, 定数` のように値だけを借りる X は、読み込み時（関数の外）の import だけをたどる。
+        関数は呼ばれないので、その中の import は動かない。red-streaks が申込同期の runner から文言の定数だけを
+        借りる道を、その先の関数の中の import yaml まで数えて「依存不足: red-streaks.yml: pyyaml」＝314 の赤にしていた。
+      - try の直後の import は数えない。構文を読めないファイルは前の正規表現の数え方（全部たどる）に戻す。
+    """
+    pkgs = {"yaml": "pyyaml", "requests": "requests"}
+    need: set[str] = set()
+    done: dict[Path, bool] = {}  # path → 呼ばれうる（True）か読み込みだけ（False）か
+    queue: list[tuple[Path, bool]] = [(f, True) for f in entries]
+    while queue:
+        f, callable_ = queue.pop(0)
+        if not f.exists() or done.get(f) is True or (f in done and not callable_):
+            continue
+        done[f] = callable_
+        text = f.read_text(errors="ignore")
+        sites = _import_sites(text)
+        if sites is None:  # 構文を読めない時は前と同じ正規表現で全部たどる
+            for m in re.finditer(r"^\s*(?:from|import)\s+([A-Za-z_]\w*)", text, re.M):
+                cand = REPO / "scripts" / f"{m.group(1)}.py"
+                if cand.exists():
+                    queue.append((cand, True))
+            need.update(pkg for mod, pkg in pkgs.items() if _hard_import(text, mod))
+            continue
+        for mod, names, in_func, in_try in sites:
+            if in_func and not callable_:
+                continue
+            if mod in pkgs and not in_try:
+                need.add(pkgs[mod])
+            cand = REPO / "scripts" / f"{mod}.py"
+            if not cand.exists():
+                continue
+            only_values = bool(names) and "*" not in names and set(names) <= _constant_names(
+                cand.read_text(errors="ignore"))
+            queue.append((cand, not only_values))
+    return need
+
+
 def collect_workflow_deps() -> list[str]:
     """workflow が呼ぶ scripts の import に対して pip 導入が足りないもの。"""
-
-    def local_imports(f: Path, seen: set[Path]) -> None:
-        if f in seen or not f.exists():
-            return
-        seen.add(f)
-        for m in re.finditer(
-            r"^\s*(?:from|import)\s+([A-Za-z_]\w*)", f.read_text(errors="ignore"), re.M
-        ):
-            cand = REPO / "scripts" / f"{m.group(1)}.py"
-            if cand.exists():
-                local_imports(cand, seen)
-
     missing = []
     for wf in sorted((REPO / ".github" / "workflows").glob("*.yml")):
         s = wf.read_text(encoding="utf-8")
@@ -513,16 +598,7 @@ def collect_workflow_deps() -> list[str]:
         scripts = set(re.findall(r"scripts/(\w+\.py)", s))
         if not scripts:
             continue
-        seen: set[Path] = set()
-        for sc in scripts:
-            local_imports(REPO / "scripts" / sc, seen)
-        need = set()
-        for f in seen:
-            t = f.read_text(errors="ignore")
-            if _hard_import(t, "yaml"):
-                need.add("pyyaml")
-            if _hard_import(t, "requests"):
-                need.add("requests")
+        need = _needed_pkgs([REPO / "scripts" / sc for sc in sorted(scripts)])
         have = set()
         if re.search(r"pyyaml|PyYAML|requirements", s):
             have.add("pyyaml")
