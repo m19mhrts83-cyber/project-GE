@@ -25,6 +25,9 @@
   ~/selenium_env/venv/bin/python scripts/friday_family_meeting_weekly.py --dry-run
   ~/selenium_env/venv/bin/python scripts/friday_family_meeting_weekly.py --date 2026-10-18
   ~/selenium_env/venv/bin/python scripts/friday_family_meeting_weekly.py --retry
+  ~/selenium_env/venv/bin/python scripts/friday_family_meeting_weekly.py --check-config  # 設定の有無だけ
+
+launchd からは launchd/friday_family_meeting_weekly_runner.sh 経由で呼ぶ（設定・秘密の読み方・--check はそちらの先頭）。
 """
 from __future__ import annotations
 
@@ -1083,6 +1086,83 @@ def run(args: argparse.Namespace) -> int:
         return 1
 
 
+# --------------------------------------------------------------------------
+# 設定の確かめ（--check-config。通信・送信・ブラウザ・記録の書き込みなし）
+# --------------------------------------------------------------------------
+def _studio_profile_dir() -> Path:
+    raw = (os.environ.get("NOTEBOOKLM_STUDIO_PROFILE") or "").strip() or str(
+        load_yaml(STUDIO_YAML).get("profile_dir") or ""
+    ).strip()
+    if raw:
+        return Path(raw).expanduser()
+    return Path.home() / "Library/Application Support/notebooklm-studio/chrome_profile"
+
+
+def _has_module(name: str) -> bool:
+    """import せずに入っているかだけ見る（仮の物が sys.modules にあると find_spec が ValueError を出す）。"""
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return name in sys.modules
+
+
+def check_config() -> dict[str, Any]:
+    """設定・秘密・道具がそろっているかだけを見る。値・ID・パスは出さず「あり／無い」で返す。
+
+    NotebookLM のログインが生きているか・Notion の当日ページがあるかは、ブラウザや通信が要るので見ない。
+    """
+    items: dict[str, str] = {}
+    ng: list[str] = []
+
+    def put(key: str, ok: bool, yes: str = "あり", no: str = "無い", *, required: bool = True) -> None:
+        items[key] = yes if ok else no
+        if required and not ok:
+            ng.append(key)
+
+    put("config/notion_family_coaching.yaml", FAMILY_YAML.is_file())
+    put("config/notebooklm_studio.yaml", STUDIO_YAML.is_file())
+    s = settings()
+    put("Notion の親ページ（root_page_id）", bool(s["hub_page_id"]), "設定あり", "未設定")
+    put(f"ノート（notebooks.{s['notebook_key']}.url）", bool(s["notebook_url"]), "設定あり", "未設定")
+    # 既定のプロンプトは .gitignore 対象（本番の checkout にだけある）。子ワークツリーでは「無い」になる
+    put("Studio のプロンプト", (REPO / s["prompt_file"]).is_file(), no="無い（リポに入らない手元の資料。本番の checkout に置く）")
+    family = load_yaml(FAMILY_YAML)
+    auto = family.get("automation") if isinstance(family.get("automation"), dict) else {}
+    items["止める設定"] = (
+        "止めてある（FRIDAY_FAMILY_MEETING_WEEKLY_DISABLE=1）"
+        if (os.environ.get("FRIDAY_FAMILY_MEETING_WEEKLY_DISABLE") or "").strip() == "1"
+        else "止めてある（automation.enabled=false）"
+        if auto.get("enabled") is False
+        else "動かす"
+    )
+    put(
+        "NOTION_API_TOKEN",
+        bool((os.environ.get("NOTION_API_TOKEN") or os.environ.get("NOTION_TOKEN") or "").strip()),
+        "設定あり",
+        "未設定",
+    )
+    gsk.ensure_env()
+    put("GSK_API_KEY", bool((os.environ.get("GSK_API_KEY") or "").strip()), "設定あり", "未設定")
+    try:
+        gsk.find_gsk()
+        put("gsk コマンド", True)
+    except SystemExit:
+        put("gsk コマンド", False)
+    for name in ("SLACK_WEBHOOK_AI_TEAM_REPORT", "SLACK_WEBHOOK_AI_TEAM_OPS", "SLACK_WEBHOOK_AI_TEAM_HUB"):
+        # 無くても本体は止まらない（短報が出ないだけ）
+        put(name, bool((os.environ.get(name) or "").strip()), "設定あり", "未設定（短報が出ない）", required=False)
+    try:
+        put("Drive の根（議事録・インフォの置き場）", fmw.minutes_drive_root().is_dir() and fmw.studio_drive_root().is_dir())
+    except Exception:  # noqa: BLE001 - 設定の誤りも「無い」として返す
+        put("Drive の根（議事録・インフォの置き場）", False, no="未設定")
+    put("Python の playwright（NotebookLM の2工程）", _has_module("playwright"))
+    put("NotebookLM 専用プロファイル（ログインの中身は見ない）", _studio_profile_dir().is_dir())
+    items["ブラウザの出し方"] = (os.environ.get("NOTEBOOKLM_BROWSER_DISPLAY") or "").strip() or "headless（既定）"
+    return {"ok": not ng, "ng": ng, "items": items}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="家族会議・週次（FRIDAY/715）")
     ap.add_argument("--date", default=None, help="YYYY-MM-DD（既定: 直近の日曜）")
@@ -1091,7 +1171,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--retry", action="store_true", help="未完了の直近日曜のみ実行")
     ap.add_argument("--skip-source", action="store_true")
     ap.add_argument("--skip-infographic", action="store_true")
+    ap.add_argument(
+        "--check-config",
+        action="store_true",
+        help="設定・秘密の有無・道具だけ確かめる（通信・送信・ブラウザ・記録の書き込みなし。足りなければ 2）",
+    )
     args = ap.parse_args(argv)
+
+    if args.check_config:
+        # 本番が走っていても確かめられるよう lock は取らない
+        res = check_config()
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res["ok"] else 2
 
     with lock(LOCK_PATH):
         try:
