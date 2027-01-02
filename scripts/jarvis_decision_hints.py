@@ -16,7 +16,11 @@
      - --comment に「前回の判断」1行（理由は本人が述べた時だけ。AI で補作しない）
      - 選択肢は多くても4つ（iPhone で1画面）。おすすめは1つ、ほかは自由記述で受ける。
        --options が無ければ、過去に選ばれた答え（多い順）とボタン外の答えから最大4つを出す
-  3. 読めなかった時は status=read_error（0件＝no_match と区別する）。基準なしとして扱わない。
+  3. 置き換え済みの答え（ミッションは論点ごとの古い版、ほかは同じ問いの前の答え）は、取り消しを見る前に候補から外す。
+     今の版を取り消しても、古い答えは戻らない。
+  4. 同じアイテムに後から別の問いの答えがある判断は「確かめてから使う」。「聞かずに進める」には使わない。
+     おすすめ・並べ替え・回数には使い、おすすめになった時は option_notes で「同じ件で後から別の答えあり」を添える。
+  5. 読めなかった時は status=read_error（0件＝no_match と区別する）。基準なしとして扱わない。
 
 終了コード: 0 = 読めた（0件を含む）・2 = 判断ログを読めなかった。
 """
@@ -26,6 +30,7 @@ import argparse
 import json
 import re
 import sys
+import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -41,6 +46,8 @@ OWNER_SURFACES = (
     "orca_item", "orca_chat", "slack", "slack_feedback", "slide_rule", "rule_review",
     "uiux_rule", "uiux_plan", "voice_correction", "zaim_category", "loopware_review",
 )
+# 候補には出さず、前の答えが置き換わったかを見るためだけに読む入口
+JUDGE_SURFACES = ("slack_watch", "slack_dm", "commute_voice")
 # 取消・失効・未判断として除く印
 REVOKE_ACTIONS = {"revoke", "revoked", "cancel", "withdraw", "retract", "unseen", "hesitated"}
 REVOKE_KEYS = ("revoked", "revoked_at", "withdrawn", "superseded_by", "cancelled", "canceled", "invalid")
@@ -129,6 +136,7 @@ class Unit:
     scope: str | None       # standing / once / None
     reason: str | None      # 本人が述べた理由（note）。アイテムの自由記述は答えと同じなので持たない
     target: str | None
+    confirm_first: bool = False  # 同じアイテムに、後から別の問いの答えがある。「聞かずに進める」には使わない
     score: float = 0.0
     topic: float = 0.0      # 問い・事項との重なり（選択肢の分析に使うのはここが高い物だけ）
     why: list[str] = field(default_factory=list)
@@ -136,7 +144,7 @@ class Unit:
     def as_dict(self) -> dict[str, Any]:
         d = {k: getattr(self, k) for k in (
             "row_id", "decided_at", "surface", "employee", "subject", "question", "options",
-            "recommended", "answer", "kind", "scope", "reason", "target")}
+            "recommended", "answer", "kind", "scope", "reason", "target", "confirm_first")}
         d["score"] = round(self.score, 3)
         return d
 
@@ -196,12 +204,15 @@ def revoked_ids(rows: list[dict[str, Any]]) -> set[int]:
 
 
 def is_dead(row: dict[str, Any], now: datetime) -> bool:
-    """取消・失効・未判断の行なら True。"""
+    """取消・失効・開始前・未判断の行なら True。"""
     pl = row.get("payload") or {}
     if str(row.get("action") or "") in REVOKE_ACTIONS or pl.get("outcome") == "none":
         return True
     if any(pl.get(k) for k in REVOKE_KEYS):
         return True
+    start = parse_time(str(pl["valid_from"])) if pl.get("valid_from") else None
+    if start is not None and start > now:
+        return True  # 使い始める日の前
     for k in EXPIRE_KEYS:
         v = pl.get(k)
         if v:
@@ -209,6 +220,87 @@ def is_dead(row: dict[str, Any], now: datetime) -> bool:
             if t is not None and t < now:
                 return True
     return False
+
+
+# ここから「置き換え済み」「確かめてから使う」の決め方は、寿限無の照会の SQL（jugemu_private.v_decision_state・アイテム865）と同じにする
+_ANSWER_ACTIONS = {"answer", "decide", "decision", "approval", "rejection", "correction", "standing_rule", "adopt", "rule_accept", "rule_once", "rule_reject"}
+_TAKE_BACK_ACTIONS = {"revoke", "revoked", "cancel", "withdraw", "retract", "undone", "rule_revert"}
+_NO_ANSWER_ACTIONS = {"unseen", "skip", "hesitated", "snoozed", "defer", "reschedule"}
+
+
+def _norm_text(text: Any) -> str:
+    """おすすめの印・記号・空白・全角半角の違いを無くす。"""
+    bare = "\n".join(_REC_RE.sub("", ln) for ln in str(text or "").splitlines())
+    return "".join(c for c in unicodedata.normalize("NFKC", bare).lower() if c.isalnum())
+
+
+def _target(row: dict[str, Any]) -> tuple[str, str]:
+    default = "item" if row.get("surface") == "orca_item" else ""
+    return str(row.get("target_type") or default), str(row.get("target_id") or "-")
+
+
+def _case_key(row: dict[str, Any]) -> tuple[Any, ...]:
+    """同じ件の印。ミッションは論点の鍵だけで決める。アイテムは問いの文まで見る。"""
+    kind, target = _target(row)
+    if kind == "mission" and target != "-":
+        return ("mission", target)
+    return (kind, target, _norm_text(row.get("subject")) or f"id{row.get('id')}",
+            _norm_text(row.get("ai_proposal")) if row.get("surface") == "orca_item" else None)
+
+
+def _answer_kind(row: dict[str, Any]) -> str | None:
+    from jarvis_owner_decision_log import answer_kind
+    if _target(row)[0] == "mission":
+        return None
+    return (row.get("payload") or {}).get("answer_kind") or answer_kind(row.get("final_text"))
+
+
+def _replaces_older(row: dict[str, Any]) -> bool:
+    """同じ件の前の答えを打ち消す行か。取り消し・保留・未回答も打ち消す。提案・コメント・「もう一回出して」は打ち消さない。"""
+    action, pl = str(row.get("action") or ""), row.get("payload") or {}
+    if action in _TAKE_BACK_ACTIONS or any(pl.get(k) for k in REVOKE_KEYS):
+        return True
+    if str(pl.get("scope_raw") or "").startswith(("提案", "検討中", "見送り", "未判断")):
+        return False
+    if action in _NO_ANSWER_ACTIONS or pl.get("outcome") == "none":
+        return True
+    return action in _ANSWER_ACTIONS and pl.get("decided_by") != "bot" and _answer_kind(row) != "show_again"
+
+
+def _order(row: dict[str, Any]) -> tuple[float, int]:
+    return (-_neg_time(str(row.get("decided_at") or "")), int(row.get("id") or 0))
+
+
+def superseded_ids(rows: list[dict[str, Any]]) -> set[int]:
+    """置き換え済みの行の ID。取り消しの判定より先に外す（今の版を取り消しても、古い版を戻さない）。"""
+    newest: dict[tuple[Any, ...], tuple[float, int]] = {}
+    for r in rows:
+        if _replaces_older(r):
+            k = _case_key(r)
+            newest[k] = max(newest.get(k, _order(r)), _order(r))
+    out = {int(r.get("id") or 0) for r in rows if _order(r) < newest.get(_case_key(r), _order(r))}
+    # 後の行が「前の版はこれ」と ID で指した行
+    for r in rows:
+        if r.get("action") in ("comment", "revoke"):
+            continue
+        pl = r.get("payload") or {}
+        m = re.search(r"直した行=(\d+)", str(pl.get("origin") or ""))
+        old = str(pl.get("prev_id") or (m.group(1) if m else ""))
+        if old.isdigit() and int(old) != int(r.get("id") or 0):
+            out.add(int(old))
+    return out
+
+
+def confirm_first_ids(rows: list[dict[str, Any]]) -> set[int]:
+    """同じアイテムに、後から別の問いの答え（か取り消し）がある行の ID。
+
+    「マージしてよい」のような操作の答え・コメント・提案は、後の答えに数えない。"""
+    by_item: dict[str, list[tuple[tuple[float, int], tuple[Any, ...]]]] = defaultdict(list)
+    for r in rows:
+        kind, target = _target(r)
+        if kind == "item" and target != "-" and _replaces_older(r) and not _answer_kind(r):
+            by_item[target].append((_order(r), _case_key(r)))
+    return {at[1] for g in by_item.values() for at, q in g if any(at2 > at and q2 != q for at2, q2 in g)}
 
 
 def units_of(row: dict[str, Any]) -> list[Unit]:
@@ -273,8 +365,13 @@ def find_similar(rows: list[dict[str, Any]], subject: str, keywords: list[str], 
                  now: datetime | None = None) -> list[Unit]:
     now = now or datetime.now(JST)
     sg = grams(subject)
-    gone = revoked_ids(rows)
-    live = [u for r in rows if int(r.get("id") or 0) not in gone and not is_dead(r, now) for u in units_of(r)]
+    # 先に今の版を決めて置き換え済みを外し、それから取り消し・失効を見る
+    gone = superseded_ids(rows) | revoked_ids(rows)
+    unsure = confirm_first_ids(rows)
+    live = [u for r in rows
+            if not r.get("judge_only") and int(r.get("id") or 0) not in gone and not is_dead(r, now) for u in units_of(r)]
+    for u in live:
+        u.confirm_first = u.row_id in unsure
     idf = idf_of([grams(_unit_text(u)) | grams(u.answer) for u in live])
     found: list[Unit] = []
     for u in live:
@@ -290,7 +387,10 @@ def find_similar(rows: list[dict[str, Any]], subject: str, keywords: list[str], 
             best[key] = u
             continue
         keep, drop = (u, cur) if (bool(u.options), u.score) > (bool(cur.options), cur.score) else (cur, u)
-        keep.scope = keep.scope or drop.scope
+        if drop.scope == "standing" and not drop.confirm_first:
+            keep.scope, keep.confirm_first = "standing", False  # そのまま使える「次回も」の行がある
+        elif drop.scope != "standing" or keep.confirm_first:
+            keep.scope = keep.scope or drop.scope
         keep.reason = keep.reason or drop.reason
         best[key] = keep
     found = list(best.values())
@@ -333,12 +433,15 @@ def comment_line(u: Unit) -> str:
         line = f"前回の判断: {_md(u.decided_at)}『{_clip(u.answer, 60)}』"
     if u.scope == "standing":
         line += "（次回も）"
+    if u.confirm_first:
+        line += f"。{LATER_NOTE}"
     if u.reason:
         line += f"。理由（本人）:『{_clip(u.reason, 50)}』"
     return line
 
 
 STRONG_SCORE = 0.55
+LATER_NOTE = "同じ件で後から別の答えあり"
 MAX_OPTIONS = 4  # 選択肢は2〜3個が基本、多くても4個（2026-12-08 松野さん）
 
 
@@ -346,12 +449,17 @@ def build_hints(units: list[Unit], *, options: list[str] | None = None,
                 strong_score: float = STRONG_SCORE) -> dict[str, Any]:
     out: dict[str, Any] = {"standing": None, "recommended": None, "add_options": [],
                            "demote_options": [], "ordered_options": None, "dropped_options": [],
-                           "recommended_label": None, "comment": None, "advice": []}
+                           "recommended_label": None, "comment": None, "confirm_first": None, "option_notes": {}, "advice": []}
     if not units:
         return out
     # 「聞かずに進める」「おすすめ」「外す」は、同じ種類と言えるほど重なる物だけで決める
     strong = [u for u in units if u.score >= strong_score]
-    standing = [u for u in strong if u.scope == "standing"]
+    standing = [u for u in strong if u.scope == "standing" and not u.confirm_first]
+    unsure = [u for u in strong if u.scope == "standing" and u.confirm_first]
+    if unsure and not standing:
+        u = unsure[0]
+        out["confirm_first"] = u.as_dict()
+        out["advice"].append(f"前に「次回も」と決めている（{_md(u.decided_at)}『{_clip(u.answer, 50)}』）が、{LATER_NOTE}。聞かずに進めず、今も有効か確かめる。")
     if standing:
         s = standing[0]
         out["standing"] = s.as_dict()
@@ -415,6 +523,11 @@ def build_hints(units: list[Unit], *, options: list[str] | None = None,
         out["ordered_options"] = seen[:MAX_OPTIONS] or None
     if out["ordered_options"]:
         out["recommended_label"] = rec or out["ordered_options"][0]
+        top = norm_label(out["recommended_label"])
+        # おすすめの元になった答えに「確かめてから使う」が混ざる時は、選択肢の説明に添える
+        if any(u.confirm_first and norm_label(u.answer) == top for u in strong):
+            out["option_notes"][out["recommended_label"]] = LATER_NOTE
+            out["advice"].append(f"おすすめ「{out['recommended_label']}」の説明に「{LATER_NOTE}」と添える。")
 
     out["comment"] = comment_line(strong[0] if strong else units[0])
     return out
@@ -434,15 +547,15 @@ def fetch_rows(days: int, all_surfaces: bool) -> list[dict[str, Any]]:
     if sb is None:
         raise RuntimeError("supabase の接続設定が無い")
     since = (datetime.now(JST) - timedelta(days=days)).isoformat()
-    cols = "id,decided_at,surface,action,employee,subject,ai_proposal,final_text,note,target_id,payload"
+    cols = "id,decided_at,surface,action,employee,subject,ai_proposal,final_text,note,target_type,target_id,payload"
     rows: list[dict[str, Any]] = []
     start = 0
     while True:
         q = sb.table("owner_decisions").select(cols).gte("decided_at", since)
         if not all_surfaces:
-            q = q.in_("surface", list(OWNER_SURFACES))
+            q = q.in_("surface", list(OWNER_SURFACES + JUDGE_SURFACES))
         part = q.order("id", desc=True).range(start, start + 999).execute().data or []
-        rows.extend(part)
+        rows.extend(part if all_surfaces else [{**r, "judge_only": True} if r.get("surface") in JUDGE_SURFACES else r for r in part])
         if len(part) < 1000:
             # 取り消された押下と、その取り消しの行は手がかりに使わない（KPI ボード・アイテム592）
             return without_undone(rows)
@@ -474,7 +587,8 @@ def render_text(units: list[Unit], hints: dict[str, Any], n_rows: int) -> str:
     lines += [f"案: {a}" for a in hints.get("advice") or []]
     if hints.get("ordered_options"):
         rec = hints.get("recommended_label")
-        opts = [f"{o}（おすすめ）" if norm_label(o) == rec else o for o in hints["ordered_options"]]
+        notes = hints.get("option_notes") or {}
+        opts = [f"{o}（おすすめ{'・' + notes[rec] if rec in notes else ''}）" if norm_label(o) == rec else o for o in hints["ordered_options"]]
         lines.append(f"選択肢（最大{MAX_OPTIONS}・おすすめは1つ・ほかは自由記述で受ける）: " + " / ".join(opts))
         if hints.get("dropped_options"):
             lines.append("4つを超えたので外す: " + " / ".join(hints["dropped_options"]))

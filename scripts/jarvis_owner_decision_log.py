@@ -276,26 +276,88 @@ def valid_until_iso(raw: str) -> str:
     return datetime.fromisoformat(f"{m.group(1)}T{m.group(2)}{m.group(3) or ':00'}{tz}").isoformat()
 
 
+MISSION_KIND = "mission_conclusion"
+# 論点の鍵＝親スレッドの ts:アイテム番号:論点（例 1700000000.000001:11:p1）
+_MISSION_KEY = re.compile(r"\d{10}\.\d{6}:\d+:[a-z]\d+")
+
+
+# その場の操作への了承（マージ・本番への適用など）。今の決定を選ぶ時に外すための印（payload.answer_kind）を付ける
+_OP_VERB = r"(?:再?デプロイ|マージ|適用|反映|再起動|SQL|表の反映)(?:し|する)?|当て(?:る)?"
+_OPERATION = re.compile(
+    rf"(?:(?:[0-9]+[本件つ]とも|2つとも|全部|今すぐ|大佐が)\s*)?(?:{_OP_VERB})(?:(?:て|と|、|まで|進める|\s)*(?:{_OP_VERB}|登録し|登録する|実行))*(?:まで進める|てよい|てください|て)?")
+_SHOW_AGAIN = re.compile(r"(?:もう一回|もう一度|再度|改めて|ブロックコードで).*(?:出|見せ|表示|出力|送っ|貼っ).*")
+_KEEPS_RULE = re.compile(r"今後|以後|次回|毎回|いつも|次から|この種|同じ型")
+
+
+def answer_kind(text: str | None) -> str | None:
+    """中身の判断でない答えの印。operation＝マージしてよい、など／show_again＝もう一回出して、など。判断なら None。
+
+    答えが2つ以上ある時は、全部が同じ種類の時だけ付ける（判断が混ざる行を落とさない）。今後の決まりが添えてあれば付けない。"""
+    parts = [ln.rsplit("→", 1)[-1].strip() for ln in (text or "").splitlines() if ln.strip()]
+    if not parts or any(_KEEPS_RULE.search(p) for p in parts):
+        return None
+    bare = [re.sub(r"\s*[（(][^（()）]*[)）]$", "", p).rstrip("。") for p in parts]
+    if all(_OPERATION.fullmatch(p) for p in bare):
+        return "operation"
+    return "show_again" if all(len(p) <= 40 and _SHOW_AGAIN.fullmatch(p) for p in bare) else None
+
+
+def valid_from_iso(raw: str) -> str:
+    """使い始める日。日付だけなら、その日の始まり（日本時間）から。"""
+    s = (raw or "").strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        d = date.fromisoformat(s)
+        return datetime(d.year, d.month, d.day, tzinfo=JST).isoformat()
+    return valid_until_iso(s)
+
+
+def conclusion_problem(args: argparse.Namespace) -> str | None:
+    """ミッションの結論として足す時に足りない物。無ければ None（アイテム865）。"""
+    if args.kind != MISSION_KIND:
+        used = [n for n, v in (("--relayed-by", args.relayed_by), ("--prev-id", args.prev_id)) if v]
+        return f"{'・'.join(used)} は --kind {MISSION_KIND} と一緒に使う" if used else None
+    if args.target_type != "mission" or not _MISSION_KEY.fullmatch(args.target_id or ""):
+        return "結論は --target-type mission --target-id <親スレッドのts>:<アイテム番号>:<論点 p1 など>"
+    if cli_scope(args.scope)[0]["scope"] == "unknown":
+        return "結論には --scope once か standing が要る"
+    if not (args.relayed_by or "").strip():
+        return "結論には --relayed-by（伝えた人。本人から直接なら なし）が要る"
+    if (args.version > 1) != (args.prev_id is not None):
+        return "2つ目からの版は --version 2（以上）と --prev-id <前の版の判断 ID> を一緒に渡す"
+    return None
+
+
 def cli_row(args: argparse.Namespace, *, now: float | None = None) -> dict[str, Any]:
     payload: dict[str, Any] = {"entry": "cli", **cli_scope(args.scope)[0]}
     if getattr(args, "valid_until", None):
         payload["valid_until"] = valid_until_iso(args.valid_until)
     if _blank(getattr(args, "condition", None)):
         payload["condition"] = args.condition.strip()[:500]
+    if getattr(args, "valid_from", None):
+        payload["valid_from"] = valid_from_iso(args.valid_from)
     if args.origin:
         payload["origin"] = args.origin[:300]
     idem = args.idem_key or None
+    if getattr(args, "kind", None) == MISSION_KIND:
+        payload["kind"] = MISSION_KIND
+        payload["relayed_by"] = args.relayed_by.strip()[:60]
+        if args.prev_id:
+            payload["prev_id"] = args.prev_id
+        idem = idem or f"mission:{args.target_id}:v{args.version}"
     if not idem:
         digest = hashlib.sha1(f"{args.subject}\n{args.final_text}".encode("utf-8")).hexdigest()[:12]
         day = (datetime.fromtimestamp(now or time.time(), JST)).date().isoformat()
         idem = f"{args.surface}:{args.employee or '-'}:{day}:{digest}"
-    return contract_row(
+    row = contract_row(
         surface=args.surface, action=args.action, source=args.source,
         target_type=args.target_type, target_id=args.target_id or "-",
         employee=args.employee, subject=args.subject, note=_blank(args.reason),
         ai_proposal=_blank(args.ai_proposal), final_text=args.final_text,
         payload=payload, idem_key=idem, decided_at=args.decided_at, now=now,
     )
+    if getattr(args, "review_on", None):
+        row["review_on"] = args.review_on  # 見直し日の既存の列（jarvis_decisions_review_due.py が拾う）
+    return row
 
 
 # ---------------------------------------------------------------------------
@@ -365,6 +427,17 @@ def revoke_row(args: argparse.Namespace, original: dict[str, Any], same_case: li
     # 同じ件と分かるよう、切り詰めずにそのまま写す
     row["subject"], row["ai_proposal"] = original.get("subject"), original.get("ai_proposal")
     return row
+
+
+def check_prev_version(sb, row: dict[str, Any], prev_id: int) -> None:
+    """前の版と題目・対象が同じで、時刻が前でないか（同じ時刻は、記録だけを直す版。ID が後の方が今の版）。違うと上書きにならず、2つとも「今の決定」に見える。"""
+    old, _ = fetch_revoke_target(sb, prev_id)
+    if (old["target_type"], old["target_id"]) != (row["target_type"], row["target_id"]):
+        raise RevokeError(f"ID {prev_id} は別の論点の行")
+    if old.get("subject") != row["subject"]:
+        raise RevokeError(f"題目が前の版と違う。同じ文にする: {old.get('subject')}")
+    if row.get("decided_at") and _when(row["decided_at"]) < _when(old.get("decided_at")):
+        raise RevokeError("決めた時刻が、前の版より前")
 
 
 # ボット memory の判断表（markdown のテーブル）を読む
@@ -529,6 +602,12 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--valid-until", default=None,
                    help="期限。YYYY-MM-DD（その日の終わりまで・日本時間）か時差つき ISO 時刻。本人が言った時だけ")
     a.add_argument("--condition", default=None, help="条件。本人が言った時だけ（補作しない）")
+    a.add_argument("--valid-from", default=None, help="使い始める日。書き方は --valid-until と同じ（日付だけなら、その日の始まりから）")
+    a.add_argument("--review-on", default=None, help="見直し日 YYYY-MM-DD")
+    a.add_argument("--kind", default=None, choices=[MISSION_KIND], help="ミッションを締める時の結論の行")
+    a.add_argument("--relayed-by", default=None, help="結論を伝えた人（寿限無など）。本人から直接なら なし")
+    a.add_argument("--version", type=int, default=1, help="結論の版。言葉が変わったら 2 から")
+    a.add_argument("--prev-id", type=int, default=None, help="前の版の判断 ID（題目は前の版と同じにする）")
     a.add_argument("--revoke-id", type=int, default=None, help="取り消す判断の ID（--action revoke と一緒に）")
     a.add_argument("--target-type", default="chat")
     a.add_argument("--target-id", default=None, help="アイテム番号など")
@@ -552,11 +631,20 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("取り消しは --action revoke と --revoke-id <判断の ID> を一緒に渡す")
         if revoking and (args.valid_until or args.condition):
             ap.error("取り消しの行に --valid-until・--condition は付けられない")
+        if revoking and (args.valid_from or args.review_on or args.kind):
+            ap.error("取り消しの行に --valid-from・--review-on・--kind は付けられない")
+        problem = None if revoking else conclusion_problem(args)
+        if problem:
+            ap.error(problem)
         if not revoking and not _blank(args.subject):
             ap.error("--subject（事項）が要る")
         try:
             if args.valid_until:
                 valid_until_iso(args.valid_until)
+            if args.valid_from:
+                valid_from_iso(args.valid_from)
+            if args.review_on:
+                args.review_on = date.fromisoformat(args.review_on).isoformat()
         except ValueError as e:
             ap.error(str(e))
     _load_env_file()
@@ -587,6 +675,12 @@ def main(argv: list[str] | None = None) -> int:
         if sb is None:
             print("owner_decisions: supabase env missing", file=sys.stderr)
             return 2
+        if not revoking and args.prev_id:
+            try:
+                check_prev_version(sb, row, args.prev_id)
+            except RevokeError as e:
+                print(f"owner_decisions: 新しい版を足していない: {e}", file=sys.stderr)
+                return 2
         r = insert_new_rows(sb, [row], apply=True)
         print("owner_decisions: 足した" if r["inserted"] else "owner_decisions: 同じ行が既にある（足さない）")
         return 0

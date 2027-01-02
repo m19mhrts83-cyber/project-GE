@@ -34,7 +34,7 @@ from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from jarvis_owner_decision_log import (  # noqa: E402
-    _load_env_file, contract_row, existing_idem_keys, insert_new_rows, supabase_client,
+    _load_env_file, answer_kind, contract_row, existing_idem_keys, insert_new_rows, supabase_client,
 )
 import watch_ask_lib  # noqa: E402
 import watch_ask_triage  # noqa: E402
@@ -172,6 +172,8 @@ def owner_answer_rows(item: dict, events: list[dict], since_ms: int) -> list[dic
             payload["asked_in_conversation"] = True
         if data.get("skipped"):
             payload["unanswered" if partial else "skipped"] = data.get("skipped")
+        if action == "answer" and answer_kind(text):
+            payload["answer_kind"] = answer_kind(text)
         if data.get("images"):
             payload["images"] = len(data.get("images") or [])
         rows.append(contract_row(

@@ -7462,3 +7462,28 @@ main:has(.hs-page) { max-width: 1400px; }
   .kpi-red-table.is-compact.prop-event-table tbody td.kr-first { white-space: nowrap; }
   .kpi-red-table.is-compact :is(.kr-next, .kr-link).is-empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
+
+/* ミッションの結論（アイテム865） */
+.mission-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.mission-tab {
+  padding: 8px 14px;
+  border: 1px solid var(--border, #e7e5e4);
+  border-radius: 999px;
+  color: inherit;
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+.mission-tab.on { border-color: currentColor; font-weight: 650; }
+.mission-issue { padding: 12px 0; border-top: 1px solid var(--border, #e7e5e4); }
+.mission-issue h3 { margin: 0; font-size: 1rem; }
+.mission-issue .meta { margin: 4px 0; }
+.mission-issue summary { cursor: pointer; list-style: none; font-size: 0.85rem; padding: 4px 0; }
+.mission-issue summary::before { content: "▸ "; }
+.mission-issue details[open] > summary::before { content: "▾ "; }
+.mission-issue summary::-webkit-details-marker { display: none; }
+.mission-jump { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; }
+.mission-jump a { min-width: 44px; padding: 10px 6px; text-align: center; font-size: 0.9rem; }
+.mission-card { scroll-margin-top: 72px; }
+.mission-text { margin: 4px 0; overflow-wrap: anywhere; }
+.mission-open { margin: 8px 0; }
+.mission-links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
