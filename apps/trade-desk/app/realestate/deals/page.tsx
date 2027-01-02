@@ -55,6 +55,9 @@ import {
   scoreCellStyle,
   scoreHitsPreview,
 } from "@/lib/reDealScoreUi";
+import PropertyNoTags from "@/components/PropertyNoTags";
+import { loadPropertyNumbers } from "@/lib/propertyNumberLoad";
+import { rowNumbers, tagMatches, tagView, type TagView } from "@/lib/propertyNumberTags";
 import Link from "next/link";
 import { Suspense } from "react";
 
@@ -100,6 +103,7 @@ export default async function RealEstateDealsPage({
     tab?: string;
     vendor?: string;
     inquiry?: string;
+    no?: string;
   }>;
 }) {
   const sp = (await searchParams) || {};
@@ -107,11 +111,29 @@ export default async function RealEstateDealsPage({
   const tab = parseDealsTab(sp.tab);
   const vendorFilter = (sp.vendor || "").trim();
   const inquiryFilter = (sp.inquiry || "").trim();
+  const noQuery = (sp.no || "").slice(0, 40).trim();
 
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  // 物件の番号（読むだけ・サーバーの鍵。ログインした人の画面の裏でだけ読む）。読めなければ null＝「番号を読めませんでした」
+  const numbers = user ? await loadPropertyNumbers() : null;
+  const tags = numbers?.tags ?? null;
+  const numberView = (id: string): TagView => tagView(tags, [id]);
+  // 番号で探す（一覧に出ない見送りの行も、番号で当たれば出す）。当たる行は番号の表にある行だけ
+  let noHits: { id: string; title: string | null; status: string }[] = [];
+  let noHitsError = "";
+  if (noQuery && tags) {
+    const ids = [...tags.keys()].filter((id) => tagMatches(noQuery, null, [id], numberView(id)));
+    for (let i = 0; i < ids.length && !noHitsError; i += 150) {
+      const { data, error } = await supabase.from("kurashift_re_deals").select("id,title,status").in("id", ids.slice(i, i + 150));
+      if (error) noHitsError = error.message;
+      noHits.push(...((data || []) as typeof noHits));
+    }
+    const order = new Map(ids.map((id, i) => [id, i]));
+    noHits = noHits.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+  }
   // 物件ページの星取1行（判定は lib/hoshitori.ts。読めなければ undefined＝「読めませんでした」と出す）
   let hoshitoriRow: StarRow | null | undefined = null;
   if (highlightDeal) {
@@ -448,6 +470,7 @@ export default async function RealEstateDealsPage({
         buyPushDeals.some((p) => p.id === d.id) ||
         detailedInvestigatedDeals.some((p) => p.id === d.id),
       highlighted: highlightDeal === d.id,
+      numbers: numberView(d.id),
       badges: evalInq.badges,
       openHref: openDealHref(d.id),
       review: {
@@ -499,6 +522,62 @@ export default async function RealEstateDealsPage({
       <p className="meta" style={{ marginBottom: 12 }}>
         {watch.label} · <a href="/jobs">ジョブ一覧</a>
       </p>
+
+      <div className="card" id="no-search">
+        <form method="get" className="pn-search" role="search" action="/realestate/deals#no-search">
+          <input type="hidden" name="tab" value={tab} />
+          <label className="meta">
+            番号で探す（物件の番号 KD-0076・元の番号 No.336・行の頭8桁・「保留」）。見送りの行も出ます
+            <br />
+            <input name="no" defaultValue={noQuery} inputMode="search" aria-label="番号で探す" />
+          </label>
+          <button type="submit" className="btn">
+            探す
+          </button>
+          {noQuery ? (
+            <Link href={`/realestate/deals?tab=${tab}`} className="meta">
+              解除
+            </Link>
+          ) : null}
+        </form>
+        {!tags ? <p className="hs-error">番号の表を読めませんでした（番号が無いのではありません）。</p> : null}
+        {noQuery && tags ? (
+          noHitsError ? (
+            <p className="hs-error">行を読めませんでした（0件ではありません）: {noHitsError}</p>
+          ) : noHits.length ? (
+            <div style={{ overflowX: "auto" }}>
+              <p className="pn-count">「{noQuery}」で当たった行 {noHits.length} 件</p>
+              <table>
+                <thead>
+                  <tr>
+                    <th className="rowno">#</th>
+                    <th>番号・状態・物件</th>
+                    <th>詳細</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rowNumbers(noHits).map(({ n, row: d }) => (
+                    <tr key={d.id}>
+                      <td className="rowno">{n}</td>
+                      <td>
+                        <PropertyNoTags view={numberView(d.id)} status={DEAL_STATUS_LABEL[d.status] || d.status} />
+                        {d.title || d.id.slice(0, 8)}
+                      </td>
+                      <td>
+                        <Link href={`${openDealHref(d.id)}&no=${encodeURIComponent(noQuery)}`} className="btn">
+                          開く
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="meta">「{noQuery}」に当たる行はありませんでした。</p>
+          )
+        ) : null}
+      </div>
 
       <Suspense fallback={<div className="card mv-card">動いている物件を読んでいます…</div>}>
         <MovingDealsSection />
@@ -657,6 +736,7 @@ export default async function RealEstateDealsPage({
             <table>
               <thead>
                 <tr>
+                  <th className="rowno">#</th>
                   <th>段階</th>
                   <th>問合せ</th>
                   <th>評価スコア</th>
@@ -669,7 +749,7 @@ export default async function RealEstateDealsPage({
                 </tr>
               </thead>
               <tbody>
-                {buyPushDeals.map((d) => {
+                {buyPushDeals.map((d, i) => {
                   const sj =
                     d.summary_json && typeof d.summary_json === "object"
                       ? (d.summary_json as Record<string, unknown>)
@@ -688,6 +768,7 @@ export default async function RealEstateDealsPage({
                   const hits = scoreHitsPreview(sj.hits);
                   return (
                     <tr key={`buy-${d.id}`} id={`buy-${d.id}`}>
+                      <td className="rowno">{i + 1}</td>
                       <td>
                         <strong>
                           {DEAL_STATUS_LABEL[d.status] || d.status}
@@ -725,7 +806,10 @@ export default async function RealEstateDealsPage({
                           </div>
                         ) : null}
                       </td>
-                      <td>{d.title}</td>
+                      <td>
+                        <PropertyNoTags view={numberView(d.id)} />
+                        {d.title}
+                      </td>
                       <td className="meta">{d.area || "—"}</td>
                       <td className="meta">
                         {d.price_man != null
@@ -798,6 +882,17 @@ export default async function RealEstateDealsPage({
             <table style={{ margin: 0 }}>
               <thead>
                 <tr>
+                  <th
+                    className="rowno"
+                    style={{
+                      position: "sticky",
+                      top: 0,
+                      background: "var(--info-soft)",
+                      zIndex: 1,
+                    }}
+                  >
+                    #
+                  </th>
                   <th
                     style={{
                       position: "sticky",
@@ -901,7 +996,7 @@ export default async function RealEstateDealsPage({
                 </tr>
               </thead>
               <tbody>
-                {inProgressDeals.map((d) => {
+                {inProgressDeals.map((d, i) => {
                   const sj =
                     d.summary_json && typeof d.summary_json === "object"
                       ? (d.summary_json as Record<string, unknown>)
@@ -920,6 +1015,7 @@ export default async function RealEstateDealsPage({
                   const hits = scoreHitsPreview(sj.hits);
                   return (
                     <tr key={`prog-${d.id}`} id={`prog-${d.id}`}>
+                      <td className="rowno">{i + 1}</td>
                       <td>
                         <strong>
                           {DEAL_STATUS_LABEL[d.status] || d.status}
@@ -945,7 +1041,10 @@ export default async function RealEstateDealsPage({
                           </div>
                         ) : null}
                       </td>
-                      <td>{d.title}</td>
+                      <td>
+                        <PropertyNoTags view={numberView(d.id)} />
+                        {d.title}
+                      </td>
                       <td className="meta">{d.area || "—"}</td>
                       <td className="meta">
                         {d.price_man != null
@@ -1222,7 +1321,7 @@ export default async function RealEstateDealsPage({
       </div>
 
       <Suspense fallback={null}>
-        <DealsDrawerHost dealId={highlightDeal || null} hoshitori={hoshitoriRow} />
+        <DealsDrawerHost dealId={highlightDeal || null} hoshitori={hoshitoriRow} numbers={highlightDeal ? numberView(highlightDeal) : null} />
       </Suspense>
     </Shell>
   );

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { groupHolds, groupNumbers, matches } from '../lib/propertyNumbers.ts';
+import { countLabel, groupHolds, groupNumbers, matches, rowNumbers } from '../lib/propertyNumbers.ts';
 
 const deals = [
   { id: 'd1', title: 'テスト No.1', status: 'passed', stage: 'passed' },
@@ -49,4 +49,27 @@ test('探す：番号は桁や小文字でも同じ番号だけ。ほかは題�
 test('画面は読むだけ（書く呼び出しを持たない）', () => {
   const src = readFileSync(new URL('../app/property-numbers/page.tsx', import.meta.url), 'utf8') + readFileSync(new URL('../lib/propertyNumbers.ts', import.meta.url), 'utf8');
   for (const w of ['.insert(', '.update(', '.delete(', '.upsert(', '.rpc(']) assert.equal(src.includes(w), false, w);
+});
+
+test('行の番号（#）：表ごとに1から。見出しの件数と最後の行の番号が同じ', () => {
+  const nums = Array.from({ length: 69 }, (_, i) => ({ property_no: `KD-${String(i + 1).padStart(4, '0')}`, property_id: `p${i}`, property_type: 'other', open_links: 0 }));
+  const rows = rowNumbers(groupNumbers(nums, [], []));
+  assert.equal(rows[0].n, 1);
+  assert.equal(rows.at(-1).n, 69);
+  assert.equal(countLabel(rows.length, 69, false), '全 69 件');
+  assert.equal(countLabel(rows.length, 69, false).includes(String(rows.at(-1).n)), true);
+  const holds = rowNumbers(groupHolds([{ deal_id: 'h1', reason: 'not_property', resend_hold: true }, { deal_id: 'd3', reason: 'twin_unverified', resend_hold: false }], deals));
+  assert.deepEqual(holds.map((x) => x.n), [1, 2]);
+});
+
+test('絞り込んだ時は、その中で1から振り直し、見出しは「69 件中 3 件」', () => {
+  const nums = Array.from({ length: 69 }, (_, i) => ({ property_no: `KD-${String(i + 1).padStart(4, '0')}`, property_id: `p${i}`, property_type: 'other', open_links: 0 }));
+  const hit = rowNumbers(groupNumbers(nums, [], []).filter((g) => ['KD-0010', 'KD-0020', 'KD-0030'].includes(g.no)));
+  assert.deepEqual(hit.map((x) => x.n), [1, 2, 3]);
+  assert.equal(countLabel(hit.length, 69, true), '69 件中 3 件');
+});
+
+test('見出しの合計は元の表の件数。行が抜けていたら合わないと出す（隠さない）', () => {
+  assert.equal(countLabel(68, 69, false), '全 69 件（出せたのは 68 件・合いません）');
+  assert.equal(countLabel(5, null, false), '5 件（全体の件数を読めませんでした）');
 });
