@@ -27,7 +27,8 @@ AppleScript 経由で JavaScript を実行して入力欄へ文を入れる。
   python scripts/jarvis_flowforge_assistant_paste.py --queue-list
   python scripts/jarvis_flowforge_assistant_paste.py --queue-once     # 1件拾って送信し、結果を書き戻す
   python scripts/jarvis_flowforge_assistant_paste.py --queue-watch    # 見張り続ける（launchd/install_flowforge_edit_queue_launchd.sh）
-  （JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY は環境変数か .env.jarvis_private）
+  （JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY は環境変数か .env.jarvis_private。
+    .env の場所は JARVIS_ENV_FILE で変えられる。常駐の使い方・設定は launchd/flowforge_edit_queue_runner.sh の先頭）
 """
 from __future__ import annotations
 
@@ -733,12 +734,32 @@ def direct_patch(fid: str, ops: list[dict[str, Any]], dry_run: bool = False,
 
 # ---------- 待ち箱 ----------
 
+SECRET_ENV = ("JARVIS_SUPABASE_URL", "JARVIS_SUPABASE_SERVICE_ROLE_KEY")
+
+
+def env_file_candidates() -> list[Path]:
+    """秘密の .env の候補。JARVIS_ENV_FILE（無ければ JARVIS_PRIVATE_ENV_FILE）を指定した時はそれだけ。
+
+    省略時は従来どおり <リポ>/.env.jarvis_private → ~/git-repos/.env.jarvis_private（最初にある1つを読む）。
+    """
+    explicit = os.environ.get("JARVIS_ENV_FILE") or os.environ.get("JARVIS_PRIVATE_ENV_FILE")
+    if explicit:
+        return [Path(explicit).expanduser()]
+    return [REPO / ".env.jarvis_private", Path.home() / "git-repos" / ".env.jarvis_private"]
+
+
+def redact(text: str) -> str:
+    """ログへ出す文から鍵の値を伏せる（Supabase のエラー文などに混ざった時の備え）。"""
+    key = (os.environ.get("JARVIS_SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+    return text.replace(key, "***") if len(key) >= 8 else text
+
+
 def load_env() -> None:
     """.env.jarvis_private から Supabase の2項目だけ読む（値は表示しない）。"""
-    need = ("JARVIS_SUPABASE_URL", "JARVIS_SUPABASE_SERVICE_ROLE_KEY")
+    need = SECRET_ENV
     if all(os.environ.get(k) for k in need):
         return
-    for env in (REPO / ".env.jarvis_private", Path.home() / "git-repos" / ".env.jarvis_private"):
+    for env in env_file_candidates():
         if not env.exists():
             continue
         for line in env.read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -814,7 +835,7 @@ def queue_watch() -> int:
         except Exception as e:
             fails += 1
             sb = None
-            print("見張りの失敗:", str(e)[:200], flush=True)
+            print("見張りの失敗:", redact(str(e))[:200], flush=True)
         time.sleep(WATCH_POLL_SEC if fails == 0 else min(300, 10 * fails))
 
 

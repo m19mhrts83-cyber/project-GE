@@ -171,6 +171,8 @@ https://flowforge-259747770348.asia-northeast1.run.app/share/tn9-F4fhdIgHVpRl
 
 - 5 は AI を呼ばない。Mac が起きていて、Chrome が開いている時だけ動く
 - 5 を自動で回す見張り（launchd 常駐・5秒ごと）: `launchd/install_flowforge_edit_queue_launchd.sh` で登録する
+  - ランナーは `launchd/flowforge_edit_queue_runner.sh`。確かめるだけなら `--check`（通信・更新・Chrome 操作なし）、待ち箱を読むだけなら `--dry-run`。設定（Python・秘密の .env の場所・置き場のプロフィール・ロック）と使い方は先頭のコメント（2027-01-02）
+  - 画面なし（headless）にはできない。フローは既定プロフィールの localStorage にあり、AppleScript は画面の Chrome にしか届かないため。Mac にログインして Chrome を開いておく（理由の詳細はランナーの先頭）
   - 置かれてから60分を過ぎた依頼は送らない（了承が古い）。`cancelled` になる
   - 持ち主のタブが無ければ、置き場のプロフィール（`FLOWFORGE_CHROME_PROFILE`、既定 `Default`）で FlowForge のトップを開いて探し直す
   - 初回は macOS が「Google Chrome の制御を許可しますか」と聞く。許可が要る
