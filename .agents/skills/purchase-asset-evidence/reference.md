@@ -4,7 +4,7 @@
 
 | 役割 | パス |
 |---|---|
-| 借入 JSON | OneDrive `240_融資/loan_tracker_export/loans.json` |
+| 借入 JSON | OneDrive `240_融資/loan_tracker_export/loans.json`（旧版。2027-01-02〜 正本はイマザン＝Drive の元データ。KURASHIFT の借入の表はイマザンから同期） |
 | ローン同期 | `scripts/jarvis_kurashift_loan_tracker_sync.py` |
 | オーケストレータ | `scripts/jarvis_purchase_asset_evidence.py` |
 | アクサ | `scripts/jarvis_axa_balance.py` |

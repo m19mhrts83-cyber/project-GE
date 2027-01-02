@@ -22,6 +22,7 @@
 - 証拠撮影: `scripts/jarvis_purchase_asset_evidence.py`。`--only` で部分実行可能。loan / paypay / sbi_net / axa / sbi_sec / bloomo / akatsuki / sony / prudential の9ステップ。
 - 撮影出力: PNG、`_capture_summary.json`、`_提出用一覧.txt`。資料にある `_一覧.txt` は現在の実装名と違う。
 - 借入一覧: `loan_tracker_export/loans.json`から生成する画像。銀行サイトの残債証明そのものとは区別する。
+  - 2027-01-02〜 借入の正本はイマザン（Drive の元データ）。loans.json は旧版で、KURASHIFT の借入の表はイマザンから同期する（アイテム862）。画像の元を表かイマザンへ替えるかは 618 で決める（未決）
 - 再利用候補: 317のSlackスレ返信・Todoistコメント分類、既存の通知経路。618ではSlackを出口専用とするため、承認・対象指定再実行への起動連携は採用しない。
 - 対象定義候補: `nextAction.ts` の `SOURCE_LABEL`、`portfolio_snapshots`、`liquidity_accounts(active=true)`。表示ラベルにはZaim反映等の処理名もあるため、そのまま「撮影すべき金融口座一覧」にしない。名義・契約単位の対応表が必要。
 

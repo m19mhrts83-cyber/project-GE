@@ -590,6 +590,213 @@ def to_table_rows(payload: Mapping[str, Any], id_map: list, *, on: Optional[date
     return rows
 
 
+def snapshot_fetched_at(path: Path) -> Optional[str]:
+    """写しのファイル名（YYYYmmddTHHMMSSZ_<sha>.json）から取った時刻を読む。読めなければ None。"""
+    stamp = path.name.split("_", 1)[0]
+    try:
+        return datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return None
+
+
+# ---- 同期の計画（本番表へ書く値を作る。ここでは書かない） -------------------------------------------
+# イマザンが持ち主の列。category_major・tags・balance_jpy などは KURASHIFT の持ち物なので書かない
+IMAZAN_OWNED_COLUMNS = (
+    "name",
+    "lender",
+    "principal_jpy",
+    "rate_pct",
+    "rate_type",
+    "start_date",
+    "payoff_date",
+    "monthly_payment_jpy",
+    "annual_payment_jpy",
+)
+# payload の中でイマザン由来の鍵（列と同じ中身の写し・回数・金利の履歴）。note・source・borrower などは残す
+IMAZAN_OWNED_PAYLOAD_KEYS = (
+    "name",
+    "lender",
+    "principal",
+    "rate",
+    "rateType",
+    "startDate",
+    "payoffDate",
+    "monthlyPayment",
+    "annualPayment",
+    "firstPaymentDate",
+    "paymentDay",
+    "termMonths",
+    "rateHistory",
+)
+RATE_TYPE_JA = {"fixed": "固定", "variable": "変動"}
+
+
+def last_payment_date(loan: Mapping[str, Any]) -> Optional[str]:
+    try:
+        first = date.fromisoformat(str(loan["firstPaymentDate"])[:10])
+        n = int(loan["totalPayments"])
+        day = int(loan.get("paymentDay") or first.day)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return _payment_date(first, n - 1, day).isoformat()
+
+
+def _num(v: Any) -> Optional[float]:
+    try:
+        return None if v is None or v == "" or isinstance(v, bool) else float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _norm(v: Any) -> Any:
+    """整数の float は int に（1000000.0 と 1000000 を同じに扱い、payload にも整数で書く）。"""
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    if isinstance(v, list):
+        return [_norm(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _norm(x) for k, x in v.items()}
+    return v
+
+
+def _same_json(a: Any, b: Any) -> bool:
+    return json.dumps(_norm(a), ensure_ascii=False, sort_keys=True) == json.dumps(_norm(b), ensure_ascii=False, sort_keys=True)
+
+
+def _changed(before: Any, after: Any) -> bool:
+    if isinstance(before, (int, float)) and isinstance(after, (int, float)) and not isinstance(before, bool):
+        return abs(float(before) - float(after)) >= 0.005
+    if before is None or after is None:
+        return before is not after
+    return str(before) != str(after)
+
+
+def merged_rate_history(loan: Mapping[str, Any], old: Any) -> list:
+    """イマザンの金利の期間から rateHistory を作り直す。同じ from の古い行にある他の鍵（根拠など）は残す。"""
+    old_by_from = {}
+    for h in old if isinstance(old, list) else []:
+        if isinstance(h, dict) and h.get("from"):
+            old_by_from[str(h["from"])[:10]] = h
+    out = []
+    for p in sorted((p for p in loan.get("ratePeriods") or [] if isinstance(p, dict)), key=lambda p: str(p.get("effectiveFrom"))):
+        start = str(p.get("effectiveFrom"))[:10]
+        row = dict(old_by_from.get(start) or {})
+        row["from"] = start
+        row["rate"] = p.get("annualRatePercent")
+        out.append(row)
+    return out
+
+
+def planned_values(loan: Mapping[str, Any], current: Mapping[str, Any], on: date) -> dict:
+    """イマザンの借入から、本番表のイマザン持ちの列の「後」の値を作る。出せない列は今の値のまま。"""
+    v = imazan_view(loan, on)
+    after: dict = {
+        "name": v["name"] if v["name"] else current.get("name"),
+        "lender": v["lender"] if v["lender"] else current.get("lender"),
+        "principal_jpy": v["principal_jpy"] if v["principal_jpy"] is not None else current.get("principal_jpy"),
+        "rate_pct": v["rate_pct"] if v["rate_pct"] is not None else current.get("rate_pct"),
+        "start_date": v["start_date"] or current.get("start_date"),
+        "payoff_date": last_payment_date(loan) or current.get("payoff_date"),
+    }
+    # 金利の種類: 今の書き方が同じ種類なら書き方ごと残す（「変動（半年見直し）」など）。違う・読めない時だけ書き替える
+    word = v["rate_type"] if v["rate_type"] in RATE_TYPE_JA else None
+    cur_rt = current.get("rate_type")
+    if word is None or (cur_rt is not None and rate_type_word(cur_rt) == word):
+        after["rate_type"] = cur_rt
+    else:
+        after["rate_type"] = RATE_TYPE_JA[word]
+    # 月額は次に来る回の額。出せない借入（ボーナス併用・元金均等）は今の値のまま
+    monthly = v["monthly_payment_jpy"]
+    cur_m, cur_a = _num(current.get("monthly_payment_jpy")), _num(current.get("annual_payment_jpy"))
+    after["monthly_payment_jpy"] = monthly if monthly is not None else current.get("monthly_payment_jpy")
+    # 年額は、今の年額が月額×12 で作られている時だけ一緒に替える（ボーナス込みの年額は残す）
+    derived = cur_a is None or (cur_m is not None and abs(cur_a - cur_m * 12) < 1)
+    after["annual_payment_jpy"] = monthly * 12 if (monthly is not None and derived) else current.get("annual_payment_jpy")
+    return after
+
+
+def build_sync_plan(
+    payload: Mapping[str, Any],
+    table_rows: list,
+    id_map: list,
+    *,
+    sha256: str,
+    fetched_at: Optional[str],
+    on: Optional[date] = None,
+    synced_at: Optional[str] = None,
+) -> dict:
+    """対応表で結んだ行だけ、イマザン持ちの列と payload の鍵を差し替えた「後」の行を作る（書かない）。
+
+    対応表に無い本番表の行・scope=asset_side の行は触らない。イマザンにだけある借入は new_in_imazan に出すだけ。
+    残高は書かず、イマザンに実績の行がある借入だけ balance_checks で比べる。
+    """
+    on = on or date.today()
+    synced_at = synced_at or datetime.now(timezone.utc).isoformat()
+    imazan = {str(l.get("id")): l for l in payload.get("loans") or [] if isinstance(l, dict)}
+    table = {str(r.get("id")): r for r in table_rows if isinstance(r, dict)}
+    mapped_imazan = {str(e["imazan_id"]) for e in id_map if e.get("imazan_id")}
+    plan: dict = {"updates": [], "balance_checks": [], "new_in_imazan": [], "untouched": [], "missing": []}
+    for e in id_map:
+        tid, iid = e.get("table_id"), e.get("imazan_id")
+        if e["scope"] != "imazan":
+            plan["untouched"].append({"table_id": tid, "reason": "asset_side（イマザンの外・資産の側）"})
+            continue
+        cur, loan = table.get(str(tid)), imazan.get(str(iid))
+        if cur is None or loan is None:
+            plan["missing"].append({"table_id": tid, "imazan_id": iid, "missing": "本番表" if cur is None else "イマザン"})
+            continue
+        after = planned_values(loan, cur, on)
+        changes = {k: {"before": cur.get(k), "after": after[k]} for k in IMAZAN_OWNED_COLUMNS if _changed(cur.get(k), after[k])}
+        old_payload = cur.get("payload") if isinstance(cur.get("payload"), dict) else {}
+        new_payload = dict(old_payload)
+        new_payload.update(_norm({
+            "name": after["name"],
+            "lender": after["lender"],
+            "principal": after["principal_jpy"],
+            "rate": after["rate_pct"],
+            "rateType": after["rate_type"],
+            "startDate": after["start_date"],
+            "payoffDate": after["payoff_date"],
+            "monthlyPayment": after["monthly_payment_jpy"],
+            "annualPayment": after["annual_payment_jpy"],
+            "firstPaymentDate": str(loan.get("firstPaymentDate"))[:10] if loan.get("firstPaymentDate") else old_payload.get("firstPaymentDate"),
+            "paymentDay": loan.get("paymentDay", old_payload.get("paymentDay")),
+            "termMonths": loan.get("totalPayments", old_payload.get("termMonths")),
+            "rateHistory": merged_rate_history(loan, old_payload.get("rateHistory")),
+        }))
+        payload_changes = {
+            k: {"before": old_payload.get(k), "after": new_payload[k]}
+            for k in IMAZAN_OWNED_PAYLOAD_KEYS
+            if not _same_json(old_payload.get(k), new_payload[k])
+        }
+        # 同期の印（payload.source は KURASHIFT の根拠に使われている行があるので、別の鍵 sync に入れる）
+        new_payload["sync"] = {"source": "imazan", "sha256": sha256, "fetched_at": fetched_at, "imazan_id": iid}
+        values = {k: _norm(after[k]) for k in IMAZAN_OWNED_COLUMNS}
+        values["payload"] = new_payload
+        values["synced_at"] = synced_at
+        plan["updates"].append({
+            "table_id": tid,
+            "imazan_id": iid,
+            "changes": changes,
+            "payload_changes": payload_changes,
+            "values": values,
+        })
+        bal = latest_actual_balance(loan)
+        if bal is not None:
+            cur_bal = _num(cur.get("balance_jpy"))
+            plan["balance_checks"].append({
+                "table_id": tid,
+                "imazan": bal,
+                "table": cur_bal,
+                "same": cur_bal is not None and abs(cur_bal - bal) < 0.005,
+            })
+    for tid in sorted(set(table) - {str(e.get("table_id")) for e in id_map}):
+        plan["untouched"].append({"table_id": tid, "reason": "対応表に無い"})
+    for iid in sorted(set(imazan) - mapped_imazan):
+        plan["new_in_imazan"].append({"imazan_id": iid, "name": imazan[iid].get("name")})
+    return plan
+
+
 def read_table_rows(path: Optional[Path]) -> list:
     if path:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -617,7 +824,13 @@ def load_payload(args: argparse.Namespace, env: Optional[Mapping[str, str]] = No
             payload, errs = None, ["JSON として読めない"]
         if errs:
             return stop_notice(errs, read_last_good(sdir)), None, 3
-        return {"ok": True, "stale": False, "sha256": sha256_hex(raw), "source": "snapshot"}, payload, 0
+        return {
+            "ok": True,
+            "stale": False,
+            "sha256": sha256_hex(raw),
+            "source": "snapshot",
+            "fetched_at": snapshot_fetched_at(Path(args.snapshot)),
+        }, payload, 0
     file_id = _get(env, FILE_ID_ENV)
     tpath = token_path(env)
     if not file_id:
@@ -646,6 +859,7 @@ def load_payload(args: argparse.Namespace, env: Optional[Mapping[str, str]] = No
         "ok": True,
         "stale": False,
         "sha256": entry["sha256"],
+        "fetched_at": entry["fetched_at"],
         "snapshot": entry["path"],
         "data_version": entry["data_version"],
         "drive_modified_time": entry["drive_modified_time"],

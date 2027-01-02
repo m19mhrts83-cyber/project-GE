@@ -376,5 +376,69 @@ class NextPaymentTest(unittest.TestCase):
         self.assertEqual(m2["fields"]["rate_type"], {"imazan": "variable", "table": "固定（10年）"})
 
 
+class SyncPlanTest(unittest.TestCase):
+    def plan(self, loan: dict, row: dict) -> dict:
+        base = {"id": "fixed-d", "name": "旧い架空の名前", "lender": "架空銀行", "principal_jpy": 600_000, "rate_pct": 2.0,
+                "rate_type": "変動（半年見直し）", "start_date": "2029-12-15", "payoff_date": None,
+                "monthly_payment_jpy": 25_524, "annual_payment_jpy": 25_524 * 12, "balance_jpy": 1,
+                "category_major": "架空", "payload": {"note": "架空の根拠", "rateHistory": [{"from": "2029-12-15", "rate": 2.0, "memo": "m"}]}}
+        base.update(row)
+        p = im.build_sync_plan({"version": 1, "loans": [loan]}, [base],
+                               [{"table_id": "fixed-d", "imazan_id": loan["id"], "scope": "imazan"}],
+                               sha256="f" * 64, fetched_at="2030-10-01T00:00:00Z", on=ON, synced_at="2030-10-01T01:00:00Z")
+        return p["updates"][0]
+
+    def test_columns_and_payload(self) -> None:
+        u = self.plan(rate_up_loan(), {})
+        v = u["values"]
+        self.assertEqual(v["name"], "架空ローンD")
+        self.assertEqual(v["rate_pct"], 3.0)
+        self.assertEqual(v["monthly_payment_jpy"], 25_725)  # 次に来る回の額
+        self.assertEqual(v["annual_payment_jpy"], 25_725 * 12)  # 年額は月額×12 で作られていたので一緒に替える
+        self.assertEqual(v["payoff_date"], "2031-12-15")
+        self.assertEqual(v["rate_type"], "変動（半年見直し）")  # 同じ種類なら書き方を残す
+        self.assertEqual(u["changes"]["monthly_payment_jpy"], {"before": 25_524, "after": 25_725})
+        self.assertNotIn("rate_type", u["changes"])
+        pl = v["payload"]
+        self.assertEqual(pl["note"], "架空の根拠")
+        self.assertEqual(pl["rateHistory"], [{"from": "2029-12-15", "rate": 2.0, "memo": "m"}, {"from": "2030-07-15", "rate": 3.0}])
+        self.assertEqual(pl["termMonths"], 24)
+        self.assertEqual(pl["sync"], {"source": "imazan", "sha256": "f" * 64, "fetched_at": "2030-10-01T00:00:00Z", "imazan_id": "dddd-4444"})
+        self.assertEqual(v["synced_at"], "2030-10-01T01:00:00Z")
+        self.assertNotIn("balance_jpy", v)
+        self.assertNotIn("category_major", v)
+
+    def test_rate_type_rewritten_when_type_differs_or_unreadable(self) -> None:
+        self.assertEqual(self.plan(rate_up_loan(), {"rate_type": "固定（10年）"})["values"]["rate_type"], "変動")
+        self.assertEqual(self.plan(rate_up_loan(), {"rate_type": "年2.0%（契約書）"})["values"]["rate_type"], "変動")
+
+    def test_amount_not_derivable_keeps_current(self) -> None:
+        u = self.plan(rate_up_loan(bonusEnabled=True), {"annual_payment_jpy": 400_000})
+        self.assertEqual(u["values"]["monthly_payment_jpy"], 25_524)
+        self.assertEqual(u["values"]["annual_payment_jpy"], 400_000)
+        self.assertNotIn("monthly_payment_jpy", u["changes"])
+
+    def test_bonus_style_annual_is_kept(self) -> None:
+        # 年額が月額×12 でない（ボーナス込みなど）時は年額を残す
+        u = self.plan(rate_up_loan(), {"annual_payment_jpy": 400_000})
+        self.assertEqual(u["values"]["annual_payment_jpy"], 400_000)
+
+    def test_whole_float_and_int_are_the_same(self) -> None:
+        u = self.plan(rate_up_loan(), {"principal_jpy": 600_000.0, "payload": {"principal": 600_000.0}})
+        self.assertNotIn("principal_jpy", u["changes"])
+        self.assertNotIn("principal", u["payload_changes"])
+        self.assertIsInstance(u["values"]["payload"]["principal"], int)
+
+    def test_balance_checked_only_with_actual_rows(self) -> None:
+        p = im.build_sync_plan(fake_payload(), fake_table(), ID_MAP, sha256="0" * 64, fetched_at=None, on=ON)
+        self.assertEqual([b["table_id"] for b in p["balance_checks"]], ["bbbb-2222"])
+        self.assertTrue(p["balance_checks"][0]["same"])
+        self.assertEqual(p["untouched"], [{"table_id": "policy-loan-x", "reason": "asset_side（イマザンの外・資産の側）"}])
+
+    def test_snapshot_fetched_at_from_name(self) -> None:
+        self.assertEqual(im.snapshot_fetched_at(Path("20300105T010203Z_abc.json")), "2030-01-05T01:02:03Z")
+        self.assertIsNone(im.snapshot_fetched_at(Path("copy.json")))
+
+
 if __name__ == "__main__":
     unittest.main()
