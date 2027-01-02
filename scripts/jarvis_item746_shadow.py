@@ -282,8 +282,7 @@ def collect_old(root: Path, day: date, config: dict) -> list[str]:
 
 
 def read_events(root: Path, side: str, day: date, target: int) -> list[dict]:
-    return [json.loads(p.read_text()) for p in sorted((root / side / day.isoformat() / str(target)).glob('*.json'))
-            if not p.stem.endswith('-failed')]
+    return [json.loads(p.read_text()) for p in sorted((root / side / day.isoformat() / str(target)).glob('*.json'))]
 
 
 def expected(day: date, target: int) -> int | None:
@@ -315,6 +314,8 @@ def judge(root: Path, day: date, target: int) -> dict:
                new_at=';'.join(r['at'] for r in new_ok) or UNKNOWN,
                verdict=UNKNOWN, timing=UNKNOWN, content=UNKNOWN, reason='内容・対応する同一IDの照合が必要',
                criteria=CRITERIA[target], duplicate=UNKNOWN, usage=UNKNOWN, rework=UNKNOWN)
+    if new and not new_ok:
+        row['reason'] = '出力失敗: ' + ';'.join(','.join(r.get('errors', ['理由未確認'])) for r in new)
     if expected(day, target) == 0 and not old and not new:
         row.update(verdict='予定なし', reason='曜日に基づく予定。旧の停止や欠け0を意味しない')
     if target == 2:

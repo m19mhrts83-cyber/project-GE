@@ -110,7 +110,9 @@ class ShadowTest(unittest.TestCase):
              patch.object(transit, 'build_transit_section', return_value='対象なし'), \
              patch.object(s, 'stamp', return_value=self.now.isoformat()):
             self.assertEqual(s.weather(self.root, self.now), 1)
-        self.assertEqual(s.read_events(self.root, 'new', self.day, 2), [])
+        self.assertFalse(any(r.get('status') == 'ok' for r in s.read_events(self.root, 'new', self.day, 2)))
+        self.assertEqual(s.judge(self.root, self.day, 2)['new_present'], '失敗')
+        self.assertIn('TimeoutError', s.judge(self.root, self.day, 2)['reason'])
         self.assertIn('2:output missing/failed', s.watch(self.root, self.now))
 
     def test_weather_snow_and_idempotency(self):
