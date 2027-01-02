@@ -16,8 +16,9 @@
   prepare --file <json>
     入力: AI が整理した本文と ToDo 候補の JSON（非公開）。
     出力: .jarvis_state/meeting_minutes_prepared/<sha256>.json。外部への書き込みなし。
-  apply --select N|all [--dry-run] [--no-voice-fix]
-    入力: state の proposals と prepare 済みの本文、config の Notion 設定。
+  apply (--run <run_id> --select N|all | --id <会議ID>) [--place key] [--dry-run] [--no-voice-fix]
+    番号は試運転（承認待ち）の番号。見送り分と二重の恐れが強い物は外す。置き場は承認した回の案（消えた・読めない時は書かない）。
+    入力: state の proposals と prepare 済みの本文、config の Notion 設定と置き場の一覧。
     出力: Notion ページ作成、Obsidian 索引の追記、312 への受け渡し、
       docs/…/714_議事録整理係/reports/<日付>_applied.md。--dry-run は何も書かない。
   recover
@@ -50,7 +51,7 @@
   "$PY" scripts/jarvis_meeting_minutes_curate.py scan --mark-prompted
   "$PY" scripts/jarvis_meeting_minutes_curate.py prepare --file .jarvis_state/approved_minutes.json
   "$PY" scripts/jarvis_meeting_minutes_curate.py apply --select 1 --dry-run
-  "$PY" scripts/jarvis_meeting_minutes_curate.py apply --select 1
+  "$PY" scripts/jarvis_meeting_minutes_curate.py apply --run <run_id> --select 1
   "$PY" scripts/jarvis_meeting_minutes_curate.py recover
 """
 from __future__ import annotations
@@ -70,6 +71,7 @@ from typing import Any, Mapping
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jarvis_meeting_todo as mt  # noqa: E402
 import voice_fix  # noqa: E402
+import jarvis_minutes_714_blocks as blocks714  # noqa: E402
 from jarvis_personal_config import personal_value  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
@@ -195,6 +197,16 @@ def _load_state() -> dict[str, Any]:
         }
     try:
         return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError("714 state is unreadable; stopping to preserve saved history") from exc
+
+
+def _load_state_from(path: Path | None) -> dict[str, Any]:
+    """dry-run で別の checkout の控えを読む時だけ path を使う。"""
+    if path is None:
+        return _load_state()
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError("714 state is unreadable; stopping to preserve saved history") from exc
 
@@ -407,27 +419,36 @@ def cmd_scan(args: argparse.Namespace) -> int:
             f"  id={p['meeting_id']} reasons={', '.join(p['reasons'])}\n"
             f"  preview: {(p.get('summary_preview') or '')[:120]}"
         )
-    print("了承なら: jarvis_meeting_minutes_curate.py apply --select N（または all）")
+    print("この一覧の番号は apply で使わない。残すかは試運転の番号で決める:")
+    print("  jarvis_minutes_714_trial.py trial → apply --run <run_id> --select N")
     print("※家族会議は除外済。無言作成はしない。")
     return 0
 
 
-def _page_children(body: str, meeting_id: str, project_url: str) -> list[dict[str, Any]]:
+def _page_children(body: str, meeting_id: str, project_url: str,
+                   recording_title: str = "") -> list[dict[str, Any]]:
     """承認済みの本文を Notion のブロックにする（通信なし。apply と 714 試運転で同じ形）。"""
-    children: list[dict[str, Any]] = []
-    # Keep all approved content; Notion rich text has a 2000-character limit per item.
     meta = f"meeting_id: {meeting_id}" + (f"\nurl: {project_url}" if project_url else "")
-    for line in [meta, *body.splitlines()]:
-        if not line.strip(): continue
-        heading = re.match(r"^(#{1,3})\s+(.+)$", line)
-        kind = f"heading_{len(heading[1])}" if heading else "paragraph"
-        text = heading[2] if heading else line
-        for offset in range(0,len(text),1900):
-            children.append({"object":"block","type":kind,
-                kind:{"rich_text":[{"type":"text","text":{"content":text[offset:offset+1900]}}]}})
-    if len(children)>100:
+    if recording_title:
+        meta += f"\n録音の題: {recording_title}"
+    children = [{"object": "block", "type": "paragraph",
+                 "paragraph": {"rich_text": [{"type": "text", "text": {"content": meta[:1900]}}]}}]
+    children += blocks714.to_blocks(body)
+    if len(children) > 100:
         raise ValueError("approved minutes exceed 100 blocks; reduce before saving")
+    total = blocks714.count(children)
+    if total > blocks714.TOTAL_MAX:
+        raise ValueError(f"approved minutes have {total} blocks with children (limit {blocks714.TOTAL_MAX}); "
+                         "reduce before saving")
     return children
+
+
+def page_plan(body: str, meeting_id: str, project_url: str, recording_title: str,
+              day: str) -> tuple[str, list[dict[str, Any]]]:
+    """題とブロック。題は本文の見出し（無ければ録音の題）。録音の題は本文の先頭に残す。"""
+    title, rest = blocks714.split_title(body)
+    title = (title or f"[SB] {day} {recording_title}")[:200]
+    return title, _page_children(rest, meeting_id, project_url, recording_title)
 
 
 def _create_notion_page(
@@ -437,27 +458,27 @@ def _create_notion_page(
     meeting_id: str,
     project_url: str,
     cfg: dict[str, Any],
+    children: list[dict[str, Any]] | None = None,
+    parent: dict[str, str] | None = None,
+    title_prop: str = "title",
 ) -> dict[str, Any]:
     token = _notion_token(cfg)
-    parent = _normalize_page_id(str(cfg.get("inbox_page_id") or ""))
-    if not parent:
-        raise SystemExit("config/notion_phone_meeting.yaml の inbox_page_id が空")
-    children = _page_children(body, meeting_id, project_url)
-    page = _notion_req(
+    if parent is None:
+        parent = {"page_id": _normalize_page_id(str(cfg.get("inbox_page_id") or ""))}
+    if not all(parent.values()):
+        raise SystemExit("書き先の id が空（config/notion_phone_meeting.yaml の inbox_page_id か置き場の一覧）")
+    if children is None:
+        children = _page_children(body, meeting_id, project_url)
+    return _notion_req(
         "POST",
         "/pages",
         {
-            "parent": {"page_id": parent},
-            "properties": {
-                "title": {
-                    "title": [{"type": "text", "text": {"content": title[:2000]}}]
-                }
-            },
+            "parent": parent,
+            "properties": {title_prop: {"title": [{"type": "text", "text": {"content": title[:2000]}}]}},
             "children": children,
         },
         token,
     )
-    return page
 
 
 def _append_obsidian_index(line: str) -> Path | None:
@@ -534,63 +555,127 @@ def _voice_fix_line(v: dict[str, Any]) -> str:
     return "・".join(parts)
 
 
+def _plan_apply(args: argparse.Namespace, state: dict[str, Any], prepared_dir: Path | None) -> list[dict[str, Any]]:
+    """書く予定を全部そろえてから書く（途中の指定違いで半端に残さない）。"""
+    import jarvis_minutes_714_apply as plan714
+
+    state_dir = getattr(args, "state_dir", None) or plan714.trial.DEFAULT_STATE_DIR
+    chosen = getattr(args, "place", None)
+    ids, approved = plan714.select_ids(args.select, getattr(args, "ids", None) or [], getattr(args, "run", None),
+                                       state_dir, args.dry_run, chosen)
+    if chosen and len(ids) != 1:
+        raise plan714.SelectionError("--place は1件だけ指定した時に使う")
+    if not ids:
+        return []
+    ctx = plan714.Context(state_dir, getattr(args, "places", None), getattr(args, "reader", None))
+    proposals = {p["meeting_id"]: p for p in state.get("proposals") or []}
+    saved = state.get("saved") or {}
+    plans: list[dict[str, Any]] = []
+    for mid in ids:
+        short = mid[:8]
+        if mid in saved:
+            print(f"skip already saved: {mid}")
+            continue
+        if mid in ctx.skipped:
+            print(f"対象外（見送りの控えにある）: {short}")
+            continue
+        p = proposals.get(mid)
+        if p is None:
+            raise plan714.SelectionError(f"控えに無い会議: {short}。scan と試運転をやり直す")
+        dup = ctx.duplicates(p)
+        if any(h["level"] == "strong" for h in dup["hits"]):
+            print(f"対象外（二重の恐れが強い）: {short} {dup['hits'][0]['url']}")
+            continue
+        if dup["status"] != "none":
+            print(f"⚠️ {short}: 二重の確かめ {dup['status']}（弱い当たり {len(dup['hits'])}・未確認 {dup['gaps']}）")
+        path = (prepared_dir / _prepared_path(mid).name) if prepared_dir else _prepared_path(mid)
+        artifact = mt.prepared(mt.load_json(path), mid)
+        day = (p.get("created") or _now_iso())[:10]
+        # 音声入力の読み替え辞書を、Notion/Obsidian に載せる直前に当てる（原文の prepared は書き換えない）
+        body, recording, vfix = _voice_fix(artifact["body"], str(p.get("title") or ""), count=not args.dry_run,
+                                           enabled=not getattr(args, "no_voice_fix", False))
+        title, children = page_plan(body, mid, str(p.get("project_url") or ""), recording, day)
+        if chosen:
+            key, why = chosen, "本人の指定"
+        elif approved is not None:
+            key, why = approved.get(mid), "承認した回の案"
+        else:
+            key, why = ctx.proposed_key(f"{p.get('title', '')}\n{p.get('summary_preview', '')}\n{body}"), "dry-run の案"
+        place = ctx.place(key)
+        parent, title_prop = ctx.parent(place)
+        plans.append({"p": p, "artifact": artifact, "body": body, "title": title, "children": children,
+                      "vfix": vfix, "place": place, "why": why, "parent": parent, "title_prop": title_prop})
+    return plans
+
+
+def _rejected_reason(message: str) -> str | None:
+    """作られていないと言える失敗なら理由を返す（送る前の停止・Notion の 4xx）。分からなければ None。"""
+    m = re.match(r"Notion HTTP (\d+)", message)
+    if m and not 400 <= int(m[1]) < 500:
+        return None
+    return message[:300]
+
+
 def cmd_apply(args: argparse.Namespace) -> int:
-    state = _load_state()
+    state = _load_state_from(getattr(args, "state", None))
     if _disabled(state):
         print("📎 714: disabled — skip")
         return 0
-    proposals = list(state.get("proposals") or [])
-    if not proposals:
+    if not state.get("proposals"):
         print("候補がありません。先に scan してください。", file=sys.stderr)
         return 2
-
-    select = (args.select or "").strip().lower()
-    indices: list[int] = []
-    if select == "all":
-        indices = list(range(len(proposals)))
-    else:
-        try:
-            n = int(select)
-        except ValueError:
-            print("--select は番号または all", file=sys.stderr)
-            return 2
-        if n < 1 or n > len(proposals):
-            print(f"--select 範囲外: 1..{len(proposals)}", file=sys.stderr)
-            return 2
-        indices = [n - 1]
+    prepared_dir = getattr(args, "prepared_dir", None)
+    if (getattr(args, "state", None) or prepared_dir) and not args.dry_run:
+        print("--state・--prepared-dir は --dry-run の時だけ", file=sys.stderr)
+        return 2
+    try:
+        plans = _plan_apply(args, state, prepared_dir)
+    except ValueError as e:
+        print(f"714 apply を止めた: {e}", file=sys.stderr)
+        return 2
+    if not plans:
+        print("書く対象はありません。")
+        return 2
 
     cfg = _load_yaml()
     saved = dict(state.get("saved") or {})
     created: list[dict[str, Any]] = []
     attempts = state.setdefault("notion_attempts", {})
 
-    for i in indices:
-        p = proposals[i]
+    failed = 0
+    for plan in plans:
+        p, artifact, title, vfix = plan["p"], plan["artifact"], plan["title"], plan["vfix"]
         mid = p["meeting_id"]
-        if mid in saved:
-            print(f"skip already saved: {mid}")
-            continue
-        artifact = mt.prepared(mt.load_json(_prepared_path(mid)),mid)
-        day = (p.get("created") or _now_iso())[:10]
-        # 音声入力の読み替え辞書を、Notion/Obsidian に載せる直前に当てる（原文の prepared は書き換えない）
-        body, title, vfix = _voice_fix(artifact["body"], f"[SB] {day} {p['title']}", count=not args.dry_run,
-                                      enabled=not getattr(args, "no_voice_fix", False))
-        title = title[:200]
         if args.dry_run:
             print(f"DRY-RUN would create: {title}")
+            print(f"   place: {plan['place']['key']}（{plan['why']}）")
+            print(f"   blocks:\n{blocks714.shape(plan['children'])}")
             print(f"   voice_fix: {_voice_fix_line(vfix)}")
             continue
-        if mid in attempts:
+        if mid in attempts and attempts[mid].get("status") != "failed":
             raise RuntimeError("prior Notion attempt unresolved; reconcile page_id before retry (no automatic re-create)")
         attempts[mid] = {"at":_now_iso(),"status":"saving"}
         _save_state(state)
-        page = _create_notion_page(
-            title=title,
-            body=body,
-            meeting_id=mid,
-            project_url=str(p.get("project_url") or ""),
-            cfg=cfg,
-        )
+        try:
+            page = _create_notion_page(
+                title=title,
+                body=plan["body"],
+                meeting_id=mid,
+                project_url=str(p.get("project_url") or ""),
+                cfg=cfg,
+                children=plan["children"],
+                parent=plan["parent"],
+                title_prop=plan["title_prop"],
+            )
+        except SystemExit as e:
+            reason = _rejected_reason(str(e))
+            if reason is None:
+                raise  # 結果が分からない（5xx など）。saving のまま残して人が照合する
+            attempts[mid] = {"at": _now_iso(), "status": "failed", "reason": reason}
+            _save_state(state)
+            print(f"714 Notion に書けなかった: {mid[:8]} {reason}", file=sys.stderr)
+            failed += 1
+            continue
         url = page.get("url") or ""
         saved[mid] = {
             "notion_url": url,
@@ -599,6 +684,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
             "at": _now_iso(),
             "prepared": True,
             "voice_fix": vfix,
+            "place": plan["place"]["key"],
         }
         state["saved"] = saved
         attempts[mid] = {"status":"saved","page_id":page.get("id")}
@@ -606,7 +692,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
         mt.enqueue(artifact,saved[mid])
         idx = _append_obsidian_index(f"{title} — {url} (id={mid})")
         created.append({"title": title, "url": url, "index": str(idx) if idx else ""})
-        print(f"✅ Notion: {title}\n   {url}\n   voice_fix: {_voice_fix_line(vfix)}")
+        print(f"✅ Notion: {title}\n   {url}\n   place: {plan['place']['key']}（{plan['why']}）\n   voice_fix: {_voice_fix_line(vfix)}")
         # Dispatch is now mandatory after a saved prepared meeting. A failure leaves the outbox.
         try:
             mt.dispatch(limit=3)
@@ -641,7 +727,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
                     )
                 except Exception:
                     pass
-    return 0
+    return 1 if failed else 0
 
 
 def _main() -> int:
@@ -653,7 +739,12 @@ def _main() -> int:
     sc.add_argument("--mark-prompted", action="store_true")
 
     ap_apply = sub.add_parser("apply", help="了承後に Notion 作成")
-    ap_apply.add_argument("--select", required=True, help="番号 or all")
+    ap_apply.add_argument("--select", default="", help="試運転（承認待ち）の番号 or all")
+    ap_apply.add_argument("--id", action="append", default=[], dest="ids", help="会議 ID（何回でも）")
+    ap_apply.add_argument("--run", help="承認した試運転の run_id（書き込みで --select を使う時は必須）")
+    ap_apply.add_argument("--place", help="本人が選んだ置き場の key（inbox も可。省くと案）")
+    ap_apply.add_argument("--state", type=Path, help="scan の控え（dry-run だけ）")
+    ap_apply.add_argument("--prepared-dir", type=Path, help="整理済み本文の置き場（dry-run だけ）")
     ap_apply.add_argument("--dry-run", action="store_true")
     ap_apply.add_argument("--no-voice-fix", action="store_true", help="音声入力の読み替え辞書を当てない")
     ap_apply.add_argument(

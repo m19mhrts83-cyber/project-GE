@@ -87,8 +87,9 @@ export PATH="$HOME/.local/bin:$HOME/.genspark-tool-cli/bin:$PATH"
 cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 export PATH="$HOME/.local/bin:$HOME/.genspark-tool-cli/bin:$PATH"
 ~/selenium_env/venv/bin/python scripts/jarvis_meeting_minutes_curate.py scan --mark-prompted
-# 了承後のみ
-~/selenium_env/venv/bin/python scripts/jarvis_meeting_minutes_curate.py apply --select 1
+# 整理のあと試運転で番号を出し、了承後のみ（番号は試運転の番号）
+~/selenium_env/venv/bin/python scripts/jarvis_minutes_714_trial.py trial
+~/selenium_env/venv/bin/python scripts/jarvis_meeting_minutes_curate.py apply --run <run_id> --select 1
 ```
 
 - 親 Inbox 正本: `config/notion_phone_meeting.yaml`
