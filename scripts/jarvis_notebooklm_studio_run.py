@@ -227,6 +227,26 @@ def _save_playwright_download(download, dest_dir: Path, stem: str) -> str:
     return str(out)
 
 
+def _wait_size_stable(p: Path, deadline: float, stable_polls: int = 2, poll_sec: float = 1.0) -> bool:
+    """書き込み中のファイルを拾わないよう、サイズが 0 でなく、続けて変わらなくなるまで待つ。"""
+    last = -1
+    same = 0
+    while time.time() < deadline:
+        try:
+            size = p.stat().st_size
+        except OSError:
+            return False
+        if size > 0 and size == last:
+            same += 1
+            if same >= stable_polls:
+                return True
+        else:
+            same = 0
+        last = size
+        time.sleep(poll_sec)
+    return False
+
+
 def _watch_new_download(watch_dirs: list[Path], before: set[str], timeout_sec: int = 90) -> Path | None:
     deadline = time.time() + timeout_sec
     while time.time() < deadline:
@@ -241,6 +261,8 @@ def _watch_new_download(watch_dirs: list[Path], before: set[str], timeout_sec: i
                 if str(p) in before:
                     continue
                 if p.name.endswith(".crdownload") or p.name.endswith(".tmp"):
+                    continue
+                if not _wait_size_stable(p, deadline):
                     continue
                 return p
         time.sleep(1)
