@@ -70,10 +70,10 @@ def fake_table() -> list:
     return [
         {"id": "fixed-a", "name": "架空ローンA", "lender": "架空銀行", "principal_jpy": 1_000_000, "rate_pct": 1.5,
          "rate_type": "固定", "start_date": "2030-01-10", "payoff_date": "2032-01-10", "monthly_payment_jpy": 42_320,
-         "balance_jpy": 900_000},
+         "balance_jpy": 669_996},
         {"id": "bbbb-2222", "name": "架空ローンB", "lender": "架空信金", "principal_jpy": 500_000, "rate_pct": 2.5,
          "rate_type": "変動（半年見直し）", "start_date": "2030-03-01", "payoff_date": "2031-03-20",
-         "monthly_payment_jpy": None, "balance_jpy": 420_000},
+         "monthly_payment_jpy": None, "balance_jpy": 252_000},
         {"id": "policy-loan-x", "name": "架空の契約者貸付", "principal_jpy": 300_000, "balance_jpy": 300_000},
     ]
 
@@ -224,9 +224,12 @@ class DiffTest(unittest.TestCase):
         self.assertEqual(d["counts"]["warnings"], 0)
         self.assertEqual(d["counts"]["asset_side"], 1)
         self.assertEqual(d["asset_side"][0]["table_id"], "policy-loan-x")
-        # 元利均等で実績の行が無いイマザンの残高は比べない
+        # 残高は画面と同じ計算の「比べる日までの残高」。実績の行があればそこから続ける
         a = next(m for m in d["matched"] if m["table_id"] == "fixed-a")
-        self.assertIn("balance_jpy", a["not_compared"])
+        self.assertEqual(a["imazan_info"]["balance_last_payment_date"], "2030-09-10")
+        self.assertIsNone(a["imazan_info"]["balance_last_actual_date"])
+        b = next(m for m in d["matched"] if m["table_id"] == "bbbb-2222")
+        self.assertEqual(b["imazan_info"]["balance_last_actual_date"], "2030-05-20")
 
     def test_changed_value_gets_diff_mark(self) -> None:
         p = copy.deepcopy(fake_payload())
@@ -283,7 +286,7 @@ class DiffTest(unittest.TestCase):
         rows = im.to_table_rows(fake_payload(), ID_MAP, on=ON)
         self.assertEqual([r["id"] for r in rows], ["fixed-a", "bbbb-2222"])
         self.assertEqual(rows[0]["payoff_date"], "2032-01-01")
-        self.assertEqual(rows[1]["balance_jpy"], 420_000.0)
+        self.assertEqual(rows[1]["balance_jpy"], 252_000.0)
         self.assertEqual(rows[1]["rate_pct"], 2.5)
         unmapped = im.to_table_rows(fake_payload(), [], on=ON)
         self.assertTrue(all(r["payload"].get("_imazan_unmapped") for r in unmapped))
@@ -318,7 +321,7 @@ def one_loan_diff(loan: dict, table_row: dict) -> dict:
     payload = {"version": 1, "loans": [loan]}
     row = {"id": "fixed-d", "name": loan["name"], "lender": loan["bankName"], "principal_jpy": loan["principal"],
            "rate_pct": 3.0, "rate_type": "変動", "start_date": loan["startDate"], "payoff_date": "2031-12-15",
-           "balance_jpy": None}
+           "balance_jpy": im.computed_balance(loan, ON)["balance"]}
     row.update(table_row)
     d = im.diff_rows(payload, [row], [{"table_id": "fixed-d", "imazan_id": loan["id"], "scope": "imazan"}], on=ON)
     return d["matched"][0]
@@ -348,14 +351,18 @@ class NextPaymentTest(unittest.TestCase):
         self.assertEqual(m["fields"]["monthly_payment_jpy"], {"imazan": 25_725.0, "table": 25_524.0})
 
     def test_continues_from_last_actual_row(self) -> None:
-        loan = rate_up_loan(actualPayments=[
-            {"paymentNumber": 8, "paymentDate": "2030-08-15", "totalPayment": 25_800, "balanceAfter": 410_000},
-        ])
-        # 実績の後に金利が変わらなければ、実績の額が続く
-        self.assertEqual(im.next_payment(loan, ON)["amount"], 25_800)
-        # 実績の後に金利が変われば、実績の残高から計算し直す
-        loan["ratePeriods"].append({"effectiveFrom": "2030-09-15", "annualRatePercent": 4.0})
-        self.assertEqual(im.next_payment(loan, ON)["amount"], im._annuity(410_000, 4.0, 16))
+        actual = [{"paymentNumber": 8, "paymentDate": "2030-08-15", "totalPayment": 25_800, "balanceAfter": 410_000}]
+        # none で金利が当初と違う時は、実績の残高と残りの回数で計算し直す（画面と同じ）
+        loan = rate_up_loan(actualPayments=actual)
+        self.assertEqual(im.next_payment(loan, ON)["amount"], im._annuity(410_000, 3.0, 16))
+        # ルールがある時（5年・125%）は、実績の次の回は当初の額に戻る（画面と同じ）
+        both = rate_up_loan(actualPayments=actual, paymentRecalcRule="both")
+        self.assertEqual(im.next_payment(both, ON)["amount"], 25_524)
+        # 残高は実績の残高から続く
+        bal = im.computed_balance(loan, ON)
+        self.assertEqual(bal["last_actual_date"], "2030-08-15")
+        self.assertEqual(bal["last_payment_number"], 9)
+        self.assertLess(bal["balance"], 410_000)
 
     def test_amount_not_derivable_goes_to_not_compared(self) -> None:
         bonus = one_loan_diff(rate_up_loan(bonusEnabled=True), {"monthly_payment_jpy": 1})
@@ -403,9 +410,16 @@ class SyncPlanTest(unittest.TestCase):
         self.assertEqual(pl["note"], "架空の根拠")
         self.assertEqual(pl["rateHistory"], [{"from": "2029-12-15", "rate": 2.0, "memo": "m"}, {"from": "2030-07-15", "rate": 3.0}])
         self.assertEqual(pl["termMonths"], 24)
-        self.assertEqual(pl["sync"], {"source": "imazan", "sha256": "f" * 64, "fetched_at": "2030-10-01T00:00:00Z", "imazan_id": "dddd-4444"})
+        bal = im.computed_balance(rate_up_loan(), ON)
+        self.assertEqual(pl["sync"], {
+            "source": "imazan", "sha256": "f" * 64, "fetched_at": "2030-10-01T00:00:00Z", "imazan_id": "dddd-4444",
+            "balance": {"source": "imazan_calc", "as_of": "2030-10-01", "last_payment_number": 9,
+                        "last_payment_date": "2030-09-15", "last_actual_date": None},
+        })
         self.assertEqual(v["synced_at"], "2030-10-01T01:00:00Z")
-        self.assertNotIn("balance_jpy", v)
+        self.assertEqual(v["balance_jpy"], bal["balance"])  # 画面と同じ「比べる日までの残高」
+        self.assertEqual((pl["balance"], pl["asOf"]), (bal["balance"], "2030-10-01"))
+        self.assertEqual(u["changes"]["balance_jpy"], {"before": 1, "after": bal["balance"]})
         self.assertNotIn("category_major", v)
 
     def test_rate_type_rewritten_when_type_differs_or_unreadable(self) -> None:
@@ -429,15 +443,136 @@ class SyncPlanTest(unittest.TestCase):
         self.assertNotIn("principal", u["payload_changes"])
         self.assertIsInstance(u["values"]["payload"]["principal"], int)
 
-    def test_balance_checked_only_with_actual_rows(self) -> None:
+    def test_balance_written_for_every_computable_loan(self) -> None:
         p = im.build_sync_plan(fake_payload(), fake_table(), ID_MAP, sha256="0" * 64, fetched_at=None, on=ON)
-        self.assertEqual([b["table_id"] for b in p["balance_checks"]], ["bbbb-2222"])
-        self.assertTrue(p["balance_checks"][0]["same"])
+        self.assertEqual([b["table_id"] for b in p["balance_checks"]], ["fixed-a", "bbbb-2222"])
+        self.assertTrue(all(b["same"] for b in p["balance_checks"]))
+        self.assertEqual(p["not_computed"], [])
+        self.assertEqual(p["balance_as_of"], "2030-10-01")
         self.assertEqual(p["untouched"], [{"table_id": "policy-loan-x", "reason": "asset_side（イマザンの外・資産の側）"}])
+
+    def test_hold_list_keeps_balance(self) -> None:
+        held_map = [dict(e) for e in ID_MAP]
+        held_map[0]["balance_hold"] = "架空: 金利の扱いを確認中"
+        table = fake_table()
+        table[0]["balance_jpy"] = 123
+        p = im.build_sync_plan(fake_payload(), table, held_map, sha256="0" * 64, fetched_at=None, on=ON,
+                               hold_balance={"bbbb-2222"})
+        self.assertEqual([n["table_id"] for n in p["not_computed"]], ["fixed-a", "bbbb-2222"])
+        self.assertTrue(all(n["hold"] for n in p["not_computed"]))
+        self.assertEqual(p["not_computed"][0]["reason"], "架空: 金利の扱いを確認中")
+        self.assertEqual(p["balance_checks"], [])
+        for u in p["updates"]:
+            self.assertNotIn("balance_jpy", u["values"])
+            self.assertNotIn("balance_jpy", u["changes"])
+            self.assertEqual(u["values"]["payload"]["sync"]["balance"]["source"], "kurashift_kept")
+        # 対応表の印は load_id_map を通しても残る
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "map.json"
+            f.write_text(json.dumps({"entries": [{"table_id": "x", "imazan_id": "y", "balance_hold": True}]}), encoding="utf-8")
+            self.assertEqual(im.load_id_map(f)[0]["balance_hold"], "止める一覧にある")
+
+    def test_not_computable_goes_to_list(self) -> None:
+        loan = rate_up_loan(rounding={"monthlyRate": "floor", "interest": "banker", "principal": "floor", "payment": "floor"})
+        p = im.build_sync_plan({"version": 1, "loans": [loan]}, [{"id": "fixed-d", "balance_jpy": 5}],
+                               [{"table_id": "fixed-d", "imazan_id": loan["id"], "scope": "imazan"}],
+                               sha256="0" * 64, fetched_at=None, on=ON)
+        self.assertEqual(p["not_computed"][0]["reason"], "丸め方が知らない値")
+        self.assertFalse(p["not_computed"][0]["hold"])
+        self.assertNotIn("balance_jpy", p["updates"][0]["values"])
 
     def test_snapshot_fetched_at_from_name(self) -> None:
         self.assertEqual(im.snapshot_fetched_at(Path("20300105T010203Z_abc.json")), "2030-01-05T01:02:03Z")
         self.assertIsNone(im.snapshot_fetched_at(Path("copy.json")))
+
+
+def base_loan(**extra) -> dict:
+    """架空: 120万円・120回・元利均等・年2.4%・毎月10日。全部の欄を画面の形で持つ。"""
+    loan = {
+        "id": "eeee-5555", "name": "架空ローンE", "principal": 1_200_000, "startDate": "2030-01-10",
+        "firstPaymentDate": "2030-02-10", "paymentDay": 10, "totalPayments": 120, "repaymentType": "equal_payment",
+        "rateType": "variable", "ratePeriods": [{"effectiveFrom": "2030-02-10", "annualRatePercent": 2.4}],
+        "rounding": {"monthlyRate": "floor", "interest": "floor", "principal": "floor", "payment": "floor"},
+        "dayCountBasis": 365, "holidayShift": "none", "paymentRecalcRule": "none",
+        "accrueInterestToFirstPayment": False, "roundPrincipalSeparately": False, "standardMonthlyPayment": 0,
+        "bonusEnabled": False, "bonusMonths": [6, 12], "bonusPeriods": [{"effectiveFrom": "", "amount": 0}],
+        "bonusPaymentAmount": 0, "actualPayments": [],
+    }
+    loan.update(extra)
+    return loan
+
+
+class ScheduleTest(unittest.TestCase):
+    """画面と同じ返済予定表の決まり（架空の数字で、決まりの形だけを見る）。"""
+
+    def test_plain_annuity_and_balance_on_date(self) -> None:
+        rows = im.imazan_schedule(base_loan())
+        self.assertEqual(rows[0]["payment"], im._annuity(1_200_000, 2.4, 120))
+        self.assertEqual(rows[-1]["balance"], 0)
+        self.assertEqual(len(rows), 120)
+        bal = im.computed_balance(base_loan(), date(2030, 4, 9))
+        self.assertEqual((bal["last_payment_number"], bal["balance"]), (2, rows[1]["balance"]))
+        # 最初の回より前は元金のまま
+        self.assertEqual(im.computed_balance(base_loan(), date(2030, 2, 9))["balance"], 1_200_000)
+
+    def rate_up(self, rule: str) -> list:
+        return im.imazan_schedule(base_loan(paymentRecalcRule=rule, ratePeriods=[
+            {"effectiveFrom": "2030-02-10", "annualRatePercent": 2.4},
+            {"effectiveFrom": "2031-02-10", "annualRatePercent": 12.0},
+        ]))
+
+    def test_none_recalculates_at_every_rate_change(self) -> None:
+        rows = self.rate_up("none")
+        self.assertEqual(rows[11]["payment"], rows[0]["payment"])
+        self.assertEqual(rows[12]["payment"], im._annuity(rows[11]["balance"], 12.0, 108))
+
+    def test_five_year_keeps_amount_until_61st(self) -> None:
+        rows = self.rate_up("five_year")
+        first = rows[0]["payment"]
+        self.assertTrue(all(r["base_payment"] == first for r in rows[:60]))
+        self.assertEqual(rows[12]["principal"], first - rows[12]["interest"])  # 額は同じ・元金が減る
+        self.assertNotEqual(rows[60]["payment"], first)  # 61回目で計算し直す
+
+    def test_125_percent_cap(self) -> None:
+        cap = self.rate_up("one_twenty_five")
+        self.assertEqual(cap[12]["payment"], round(cap[11]["payment"] * 1.25))
+        both = self.rate_up("both")
+        self.assertEqual(both[12]["payment"], both[0]["payment"])
+        self.assertLessEqual(both[60]["payment"], int(both[59]["payment"] * 1.25 + 0.5))
+
+    def test_bonus_adds_principal_in_bonus_months(self) -> None:
+        rows = im.imazan_schedule(base_loan(bonusEnabled=True, bonusMonths=[6, 12],
+                                            bonusPeriods=[{"effectiveFrom": "2030-02-10", "amount": 50_000}]))
+        june = next(r for r in rows if r["date"] == "2030-06-10")
+        may = next(r for r in rows if r["date"] == "2030-05-10")
+        self.assertTrue(june["includes_bonus"])
+        self.assertEqual(june["payment"] - june["base_payment"], 50_000)
+        self.assertEqual(june["principal"], june["base_payment"] - june["interest"] + 50_000)
+        self.assertFalse(may["includes_bonus"])
+
+    def test_holiday_shift_moves_payment_date(self) -> None:
+        # 2030-03-10 は日曜。next_business なら 11日（月）
+        rows = im.imazan_schedule(base_loan(holidayShift="next_business"))
+        self.assertEqual(rows[1]["date"], "2030-03-11")
+        self.assertEqual(rows[1]["nominal_date"], "2030-03-10")
+        self.assertEqual(im.imazan_schedule(base_loan())[1]["date"], "2030-03-10")
+
+    def test_first_interest_by_days_raises_payment_not_principal(self) -> None:
+        plain = im.imazan_schedule(base_loan(standardMonthlyPayment=11_000))
+        accr = im.imazan_schedule(base_loan(standardMonthlyPayment=11_000, startDate="2029-12-01",
+                                            accrueInterestToFirstPayment=True))
+        self.assertGreater(accr[0]["interest"], plain[0]["interest"])
+        self.assertEqual(accr[0]["principal"], plain[0]["principal"])
+        self.assertEqual(accr[0]["payment"] - plain[0]["payment"], accr[0]["interest"] - plain[0]["interest"])
+
+    def test_equal_principal(self) -> None:
+        rows = im.imazan_schedule(base_loan(repaymentType="equal_principal"))
+        self.assertEqual(rows[0]["principal"], 10_000)
+        self.assertEqual(rows[-1]["balance"], 0)
+
+    def test_missing_fields_use_screen_defaults(self) -> None:
+        loan = {k: v for k, v in base_loan().items() if k not in ("rounding", "dayCountBasis", "holidayShift", "bonusPeriods")}
+        self.assertEqual(im.imazan_schedule(loan)[0]["payment"], im.imazan_schedule(base_loan())[0]["payment"])
 
 
 if __name__ == "__main__":

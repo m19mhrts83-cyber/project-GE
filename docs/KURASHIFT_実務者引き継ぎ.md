@@ -50,7 +50,8 @@ DB: Supabase **`jarvis-dashboard`**（`JARVIS_SUPABASE_*`）
 - ③-C: `/realestate/properties` — 号室・RR合計 vs 月返済・合算金利・DSCR
 - ③-D: `/realestate/finance-pack` — 物件／運転／フリー／教育 × 個人／法人、マイナ共通、コピーのみ（送信なし）
 - loan-tracker: **正本はイマザン（Drive の元データ）。loans.json は旧版**（2027-01-02 切替・アイテム862）。`jarvis_kurashift_loan_tracker_sync.py`（既定 `--source imazan`）で下見 → `--apply --confirm-sha <下見の sha256>` で、対応表で結んだ行のイマザン持ちの列だけを書く（**二重入力しない**）
-  - 書く前の行は `table_backup_<時刻>.json`（写しの置き場・600）に残り、`--restore <backup> --apply` で戻せる。根拠・試算の印・使途・予算枠・区分・残高は KURASHIFT の持ち物で書かない。対応表に無い行・asset_side（保険の契約者貸付）は触らない
+  - 書く前の行は `table_backup_<時刻>.json`（写しの置き場・600）に残り、`--restore <backup> --apply` で戻せる。根拠・試算の印・使途・予算枠・区分は KURASHIFT の持ち物で書かない。対応表に無い行・asset_side（保険の契約者貸付）は触らない
+  - 残高（2027-01-02〜）は、イマザンの画面と同じ計算の「今日（日本時間）までの残高」を書く。印は `payload.sync.balance`（source=imazan_calc・何日時点・実績の最終日）。計算できない借入と止める一覧（対応表の `balance_hold`／`--hold-balance`）は書かない
   - 旧版の OneDrive `240_融資/loan_tracker_export/loans.json` は `--source json` を明示した時だけ使う
 - B-RATE-4b: 残高加重合算金利（キャラメル目安 ≈2.55%）
 - 買い進め Excel: ingest／STEP3 export

@@ -28,11 +28,16 @@
   IMAZAN_ID_MAP_PATH        借入IDの対応表（JSON・非公開）。型は config/imazan_id_map.example.json
   JARVIS_SUPABASE_URL / JARVIS_SUPABASE_SERVICE_ROLE_KEY   --diff で --table-json が無い時だけ（SELECT だけ）
 
-違いの一覧の月額:
-  本番表の今の月額と、イマザンの「比べる日より後に来る回の返済額」（金利が変わった回から残高と残り回数で
-  計算し直した額）を比べる。当初の額（standardMonthlyPayment）は比べず imazan_info に添える。
-  ボーナス併用・元金均等など次回の額を出せない借入、本番表の金利の種類が文の書き方で固定/変動に
-  読めない行は not_compared に入れる（違いにしない）。
+画面と同じ計算（imazan_schedule）:
+  イマザンの画面の返済予定表と同じ決まりで回ごとに計算する（5年ルール・125%ルール・休日のずらし・初回の日割・
+  ボーナス・実績の行からの計算し直し。決まりの一覧は imazan_schedule の上の注記）。2027-01-02 に画面の残高と
+  1円まで合うことを確かめた。知らない設定の値がある借入は「計算できない」として扱う。
+
+違いの一覧の月額と残高:
+  月額は本番表の今の月額と、画面の「比べる日より後に来る回の返済額」を比べる。当初の額（standardMonthlyPayment）は
+  比べず imazan_info に添える。ボーナス併用・元金均等（毎月の額を一つで表せない）、本番表の金利の種類が文の書き方で
+  固定/変動に読めない行は not_compared に入れる（違いにしない）。
+  残高は画面と同じ「比べる日までに来た最後の回の後の残高」。計算できない借入は not_compared。
 
 対応表の scope:
   imazan      イマザンと結ぶ行（既定）。対応先が無ければ警告
@@ -83,6 +88,13 @@ DATE_KEYS = ("startDate", "firstPaymentDate")
 
 class ShapeError(ValueError):
     """元データの形が想定と違う。"""
+
+
+def jst_today() -> date:
+    """今日（日本時間）。画面の「今日まで」と同じ日付。"""
+    from zoneinfo import ZoneInfo
+
+    return datetime.now(ZoneInfo("Asia/Tokyo")).date()
 
 
 def _env(env: Optional[Mapping[str, str]]) -> Mapping[str, str]:
@@ -306,7 +318,11 @@ def load_id_map(path: Path) -> list:
         scope = e.get("scope") or "imazan"
         if scope not in ("imazan", "asset_side"):
             raise ValueError(f"対応表の scope が知らない値: {scope}")
-        out.append({"table_id": e.get("table_id"), "imazan_id": e.get("imazan_id"), "scope": scope})
+        row = {"table_id": e.get("table_id"), "imazan_id": e.get("imazan_id"), "scope": scope}
+        if e.get("balance_hold"):
+            # 残高を書かない印（理由の文字か true）。同期は残高の列をそのままにし、not_computed に出す
+            row["balance_hold"] = e["balance_hold"] if isinstance(e["balance_hold"], str) else "止める一覧にある"
+        out.append(row)
     return out
 
 
@@ -333,14 +349,6 @@ def payoff_date(loan: Mapping[str, Any]) -> Optional[str]:
     return f"{first.year + months // 12:04d}-{months % 12 + 1:02d}"
 
 
-def latest_actual_balance(loan: Mapping[str, Any]) -> Optional[float]:
-    rows = [r for r in loan.get("actualPayments") or [] if isinstance(r, dict) and r.get("balanceAfter") is not None]
-    if not rows:
-        return None
-    rows.sort(key=lambda r: (int(r.get("paymentNumber") or 0), str(r.get("paymentDate") or "")))
-    return float(rows[-1]["balanceAfter"])
-
-
 def _payment_date(first: date, k: int, day: int) -> date:
     months = first.month - 1 + k
     y, m = first.year + months // 12, months % 12 + 1
@@ -357,54 +365,347 @@ def _annuity(balance: float, annual_pct: float, periods: int) -> int:
     return int(math.floor(balance * r / (1 - (1 + r) ** -periods)))
 
 
+# ---- イマザンの画面と同じ返済予定表の計算 ---------------------------------------------------------
+# イマザンの画面（公開されている画面の計算）と同じ決まりで回ごとに計算する。2027-01-02 に画面の残高と
+# 1円まで合うことを確かめた。決まり:
+#   - 約定日は初回日から毎月 paymentDay（0 は末日）。holidayShift が next_business / previous_business の時は
+#     土日と下の祝日の表でずらす（ずらした日が返済日。金利は名目の約定日で見る）。
+#   - 月利は 年利÷12 を 1e-10 の桁で rounding.monthlyRate に丸める。利息は 残高×月利 を rounding.interest で丸める。
+#   - 初回は accrueInterestToFirstPayment の時、開始日〜初回の日数の日割利息と月利の利息の大きい方。増えた分は
+#     返済額に足す（元金は増えない）。
+#   - 元利均等の毎回の額（paymentRecalcRule）:
+#       none            金利が変わった回ごとに、その時の残高と残りの回数で計算し直す（5年・125%ルールなし）
+#       five_year       1回目と61回目・121回目…だけ計算し直す。その間は額を変えず、元金＝額−利息
+#       one_twenty_five 金利が変わった回に計算し直し、前の額の125%（四捨五入）までに抑える
+#       both            five_year の回だけ計算し直し、前の額の125%までに抑える
+#     1回目は standardMonthlyPayment があればその額。実績の行の次の回は、金利が当初のまま（none）か
+#     ルールがある時は standardMonthlyPayment、そうでなければ実績の残高から計算し直す。
+#   - 元金均等は 残高÷残り回数 を rounding.principal で丸める。
+#   - ボーナス併用は、bonusMonths の月に bonusPeriods の額（その日に効いている額）を元金に足す。
+#   - 実績の行（actualPayments）はその回の値をそのまま使い、次の回はその残高から続ける。
+# 欄が無い時は、画面で新しく借入を作る時の既定（丸めは全部切り捨て・365日・ずらさない・none・初回日割あり）。
+_FIXED_HOLIDAYS = ((1, 1), (2, 11), (2, 23), (4, 29), (5, 3), (5, 4), (5, 5), (8, 11), (11, 3), (11, 23), (12, 31))
+_MOVING_HOLIDAYS = (
+    "2020-01-13 2020-07-23 2020-09-21 2020-07-24 2021-01-11 2021-07-22 2021-09-20 2021-07-23 2022-01-10 2022-07-18 "
+    "2022-09-19 2022-07-23 2023-01-09 2023-07-17 2023-09-18 2023-07-23 2024-01-08 2024-07-15 2024-09-16 2024-07-23 "
+    "2025-01-13 2025-02-24 2025-04-29 2025-05-06 2025-07-21 2025-09-15 2025-11-24 2026-01-12 2026-07-20 2026-09-21 "
+    "2027-01-11 2027-07-19 2027-09-20 2028-01-10 2028-07-17 2028-09-18 2029-01-08 2029-07-23 2029-09-17 2030-01-14 "
+    "2030-07-15 2030-09-16 2031-01-13 2031-07-21 2031-09-15 2032-01-12 2032-07-19 2032-09-20 2033-01-10 2033-07-18 "
+    "2033-09-19 2034-01-09 2034-07-17 2034-09-18 2035-01-08 2035-07-16 2035-09-17 2020-03-20 2020-09-22 2021-03-20 "
+    "2021-09-23 2022-03-21 2022-09-23 2023-03-21 2023-09-23 2024-03-20 2024-09-22 2025-03-20 2025-09-23 2026-03-20 "
+    "2026-09-23 2027-03-21 2027-09-23 2028-03-20 2028-09-22 2029-03-20 2029-09-23 2030-03-20 2030-09-23 2031-03-21 "
+    "2031-09-23 2032-03-20 2032-09-22 2033-03-21 2033-09-23 2034-03-20 2034-09-23 2035-03-21 2035-09-23"
+).split()
+# 画面の祝日の表（2015〜2035 年。画面と同じ日だけ。表に無い年は土日だけずらす）
+IMAZAN_HOLIDAYS = frozenset(
+    [date(y, m, d) for y in range(2015, 2036) for m, d in _FIXED_HOLIDAYS] + [date.fromisoformat(s) for s in _MOVING_HOLIDAYS]
+)
+IMAZAN_DEFAULTS: dict = {
+    "rounding": {"monthlyRate": "floor", "interest": "floor", "principal": "floor", "payment": "floor"},
+    "dayCountBasis": 365,
+    "holidayShift": "none",
+    "paymentRecalcRule": "none",
+    "accrueInterestToFirstPayment": True,
+    "roundPrincipalSeparately": False,
+    "standardMonthlyPayment": 0,
+    "bonusEnabled": False,
+    "bonusMonths": [6, 12],
+    "bonusPeriods": [{"effectiveFrom": "", "amount": 0}],
+    "bonusPaymentAmount": 0,
+}
+ROUND_MODES = ("floor", "ceil", "round")
+HOLIDAY_SHIFTS = ("none", "next_business", "previous_business")
+RECALC_RULES = ("none", "five_year", "one_twenty_five", "both")
+
+
+def _round(x: float, mode: str) -> int:
+    if mode == "floor":
+        return int(math.floor(x))
+    if mode == "ceil":
+        return int(math.ceil(x))
+    return int(math.floor(x + 0.5))  # 画面の四捨五入（.5 は大きい方へ）
+
+
+def _imazan_next_month(d: date, day: int) -> date:
+    y, m = d.year + d.month // 12, d.month % 12 + 1
+    last = calendar.monthrange(y, m)[1]
+    return date(y, m, last if day == 0 else min(day, last))
+
+
+def _shift_business(d: date, mode: str) -> date:
+    if mode == "none":
+        return d
+    step = -1 if mode == "previous_business" else 1
+    for _ in range(14):
+        if d.weekday() < 5 and d not in IMAZAN_HOLIDAYS:
+            break
+        d = date.fromordinal(d.toordinal() + step)
+    return d
+
+
+def imazan_rate_at(loan: Mapping[str, Any], on: str) -> float:
+    """画面と同じ金利の選び方（on は YYYY-MM-DD）。最初の期間より前の日は最初の期間の金利。"""
+    first = str(loan.get("firstPaymentDate") or "")[:10]
+    periods = [
+        p for p in loan.get("ratePeriods") or []
+        if isinstance(p, dict) and (p.get("effectiveFrom") or (p.get("annualRatePercent") or 0) > 0)
+    ]
+    periods.sort(key=lambda p: str(p.get("effectiveFrom") or ""))
+    if not periods:
+        return 0.0
+    rate = float(periods[0].get("annualRatePercent") or 0)
+    for i, p in enumerate(periods):
+        start = str(p.get("effectiveFrom") or "")[:10] or (first if i == 0 else "")
+        if start and on >= start:
+            rate = float(p.get("annualRatePercent") or 0)
+    return rate
+
+
+def _bonus_at(loan: Mapping[str, Any], on: str) -> int:
+    if not loan.get("bonusEnabled"):
+        return 0
+    if int(on[5:7]) not in [int(m) for m in loan.get("bonusMonths") or []]:
+        return 0
+    base = str(loan.get("firstPaymentDate") or loan.get("startDate") or "")[:10]
+    periods = list(loan.get("bonusPeriods") or []) or [{"effectiveFrom": base, "amount": loan.get("bonusPaymentAmount") or 0}]
+    periods = [p for p in periods if isinstance(p, dict) and (p.get("effectiveFrom") or (p.get("amount") or 0) > 0)]
+    periods.sort(key=lambda p: str(p.get("effectiveFrom") or ""))
+    amount = 0
+    for i, p in enumerate(periods):
+        start = str(p.get("effectiveFrom") or "")[:10] or (base if i == 0 else "")
+        if start and on >= start:
+            amount = p.get("amount") or 0
+    return amount if amount > 0 else 0
+
+
+def _annuity_imazan(balance: float, periods: int, monthly_rate: float, mode: str) -> int:
+    if periods <= 0:
+        return 0
+    if monthly_rate <= 0:
+        return _round(balance / periods, mode)
+    a = (1 + monthly_rate) ** periods
+    return _round(balance * monthly_rate * a / (a - 1), mode)
+
+
+def _with_defaults(loan: Mapping[str, Any]) -> dict:
+    out = dict(IMAZAN_DEFAULTS)
+    out.update({k: v for k, v in loan.items() if v is not None})
+    rounding = dict(IMAZAN_DEFAULTS["rounding"])
+    rounding.update(loan.get("rounding") or {})
+    out["rounding"] = rounding
+    return out
+
+
+def not_computable_reason(loan: Mapping[str, Any]) -> Optional[str]:
+    """画面と同じ計算ができない借入なら理由を返す（知らない設定の値・欠けた欄）。"""
+    x = _with_defaults(loan)
+    if x.get("repaymentType") not in REPAYMENT_TYPES:
+        return "返済方法が知らない値"
+    if any(x["rounding"].get(k) not in ROUND_MODES for k in ("monthlyRate", "interest", "principal", "payment")):
+        return "丸め方が知らない値"
+    if x.get("holidayShift") not in HOLIDAY_SHIFTS:
+        return "休日のずらし方が知らない値"
+    if x.get("paymentRecalcRule") not in RECALC_RULES:
+        return "返済額の見直しの決まりが知らない値"
+    try:
+        date.fromisoformat(str(x["firstPaymentDate"])[:10])
+        int(x["totalPayments"])
+        float(x["principal"])
+        float(x["dayCountBasis"])
+    except (KeyError, TypeError, ValueError):
+        return "初回日・回数・元金・日数の基準が読めない"
+    if not x.get("ratePeriods"):
+        return "金利の期間が無い"
+    return None
+
+
+def imazan_schedule(loan: Mapping[str, Any]) -> list:
+    """画面と同じ返済予定表（回ごとの dict の並び）。計算できない借入は ValueError。
+
+    各回: number・date（返済日）・nominal_date（名目の約定日）・payment（ボーナスを含む額）・
+    base_payment（ボーナスを除く額）・principal・interest・balance（その回の後の残高）・rate・source（actual/calculated）
+    """
+    reason = not_computable_reason(loan)
+    if reason:
+        raise ValueError(reason)
+    x = _with_defaults(loan)
+    rnd = x["rounding"]
+    basis = float(x["dayCountBasis"])
+    rule = x["paymentRecalcRule"]
+    five = rule in ("five_year", "both")
+    cap = rule in ("one_twenty_five", "both")
+    total = max(0, min(int(math.floor(float(x["totalPayments"]))), 600))
+    first = date.fromisoformat(str(x["firstPaymentDate"])[:10])
+    first_s = first.isoformat()
+    day = int(x.get("paymentDay") or 0)
+    nominal = []
+    d = first
+    for _ in range(total):
+        nominal.append(d)
+        d = _imazan_next_month(d, day)
+    shifted = [_shift_business(n, x["holidayShift"]) for n in nominal]
+    actual = {}
+    for a in x.get("actualPayments") or []:
+        if isinstance(a, dict) and a.get("paymentNumber") is not None:
+            actual[int(a["paymentNumber"])] = a
+    std = float(x.get("standardMonthlyPayment") or 0)
+    start = str(x.get("startDate") or "")[:10]
+    equal_payment = x["repaymentType"] == "equal_payment"
+    balance = float(x["principal"])
+    rows: list = []
+    payment: Optional[float] = None  # 元利均等の毎回の額
+    prev_base: Optional[float] = None  # 前の回の額（ボーナスを除く）
+    prev_rate: Optional[float] = None
+
+    def principal_part(amount: float, interest: float, bal: float, last: bool) -> float:
+        if last:
+            return bal
+        p = amount - interest
+        if x.get("roundPrincipalSeparately"):
+            p = _round(p, rnd["principal"])
+        return bal if p > bal else (0 if p < 0 else p)
+
+    for i in range(total):
+        no = i + 1
+        pay_s, nom_s = shifted[i].isoformat(), nominal[i].isoformat()
+        a = actual.get(no)
+        if a is not None:
+            rate = imazan_rate_at(x, nom_s)
+            rows.append({
+                "number": no, "date": str(a.get("paymentDate") or pay_s)[:10], "nominal_date": nom_s,
+                "payment": a.get("totalPayment"), "base_payment": a.get("totalPayment"), "principal": a.get("principal"),
+                "interest": a.get("interest"), "balance": a.get("balanceAfter"), "rate": rate, "source": "actual",
+            })
+            balance = float(a.get("balanceAfter") or 0)
+            payment, prev_base, prev_rate = None, a.get("totalPayment"), rate
+            continue
+        remaining = total - i
+        rate = imazan_rate_at(x, nom_s)
+        monthly = _round(((basis / 12) * (rate / 100 / basis)) * 1e10, rnd["monthlyRate"]) / 1e10
+        rate_changed = prev_rate is not None and rate != prev_rate
+        recalc_month = five and (no == 1 or (no - 1) % 60 == 0)
+        if equal_payment:
+            if (recalc_month if five else rate_changed):
+                if no == 1 and std > 0:
+                    payment = std
+                else:
+                    t = _annuity_imazan(balance, remaining, monthly, rnd["payment"])
+                    if recalc_month and cap:
+                        ref = prev_base if prev_base is not None else payment
+                        if ref is not None:
+                            t = min(t, _round(1.25 * float(ref), "round"))
+                    elif rate_changed and cap and not five and prev_base is not None:
+                        t = min(t, _round(1.25 * float(prev_base), "round"))
+                    payment = t
+            elif payment is None:
+                keep_std = std > 0 and not rate_changed and (rule != "none" or rate == imazan_rate_at(x, first_s))
+                payment = std if ((no == 1 and std > 0) or keep_std) else _annuity_imazan(balance, remaining, monthly, rnd["payment"])
+        fixed_amount = five and not recalc_month
+        interest = _round(balance * monthly, rnd["interest"])
+        if no == 1 and x.get("accrueInterestToFirstPayment") and start:
+            days = max(0, (shifted[i] - date.fromisoformat(start)).days)
+            if days > 0:
+                interest = max(interest, _round(balance * (rate / 100 / basis) * days, rnd["interest"]))
+        last = no == total
+        if equal_payment:
+            t = payment if payment is not None else _annuity_imazan(balance, remaining, monthly, rnd["payment"])
+            if no == 1 and x.get("accrueInterestToFirstPayment"):
+                extra = max(0, interest - _round(balance * monthly, rnd["interest"]))
+                amount = _round(t + extra, rnd["payment"])
+            else:
+                amount = t
+            if fixed_amount:
+                amount = t
+                principal = t - interest
+                if last:
+                    principal = balance
+                    amount = principal + interest
+                elif principal > balance:
+                    principal = balance
+                elif principal < 0:
+                    principal = 0
+            else:
+                principal = principal_part(amount, interest, balance, last)
+                amount = principal + interest
+        else:
+            principal = _round(balance / remaining, rnd["principal"])
+            if last:
+                principal = balance
+            amount = _round(principal + interest, rnd["payment"])
+            if no == 1 and x.get("accrueInterestToFirstPayment"):
+                extra = max(0, interest - _round(balance * monthly, rnd["interest"]))
+                amount = _round(amount + extra, rnd["payment"])
+                principal = principal_part(amount, interest, balance, last)
+        base = amount
+        bonus = _bonus_at(x, pay_s)
+        bonus = _round(bonus, rnd["payment"]) if bonus > 0 else 0
+        if bonus > 0 and not last:
+            add = min(bonus, max(0, balance - principal))
+            principal += add
+            amount = _round(amount + add, rnd["payment"])
+        elif bonus > 0 and last:
+            add = min(bonus, max(0, balance - principal))
+            if add > 0:
+                principal += add
+                amount = principal + interest
+        after = max(0, balance - principal)
+        rows.append({
+            "number": no, "date": pay_s, "nominal_date": nom_s, "payment": amount, "base_payment": base,
+            "principal": principal, "interest": interest, "balance": after, "rate": rate, "source": "calculated",
+            "includes_bonus": bonus > 0,
+        })
+        balance = after
+        prev_base, prev_rate = base, rate
+        if balance <= 0:
+            break
+    return rows
+
+
+def computed_balance(loan: Mapping[str, Any], on: date) -> dict:
+    """画面と同じ「その日までに来た最後の回の後の残高」。計算できない時は balance=None と reason。
+
+    返す鍵: balance・as_of・last_payment_number・last_payment_date・last_actual_date（実績の最終日）・reason
+    """
+    out: dict = {"balance": None, "as_of": on.isoformat(), "last_payment_number": None, "last_payment_date": None,
+                 "last_actual_date": None, "reason": None}
+    try:
+        rows = imazan_schedule(loan)
+    except (ValueError, TypeError, KeyError, ZeroDivisionError, OverflowError) as e:
+        out["reason"] = str(e) or type(e).__name__
+        return out
+    actual_dates = [str(r["date"]) for r in rows if r["source"] == "actual"]
+    out["last_actual_date"] = max(actual_dates) if actual_dates else None
+    bal = float(loan.get("principal") or 0)
+    for r in rows:
+        if str(r["date"]) <= on.isoformat():
+            bal = float(r["balance"])
+            out["last_payment_number"], out["last_payment_date"] = r["number"], str(r["date"])
+        else:
+            break
+    out["balance"] = bal
+    return out
+
+
 def next_payment(loan: Mapping[str, Any], on: date) -> dict:
     """比べる日より後に来る回の返済額を出す（出せない時は amount=None と reason）。
 
-    元利均等だけ。金利が変わった回から、その時の残高と残りの回数で毎回の額を計算し直す
-    （イマザンの画面が出す「次回の額」と同じ。paymentRecalcRule が none でも画面は計算し直していた・2027-01-02 確認）。
-    実績の行があれば、最後の実績の残高と額から続ける。利息は月利（年利÷12）で切り捨て。
-    ボーナス併用・元金均等は、毎月の額をこの欄だけで出せないので出さない。
+    画面と同じ返済予定表（imazan_schedule）の、比べる日より後の最初の回の額。paymentRecalcRule の
+    5年ルール・125%ルールも画面どおり（none は金利が変わるたびに計算し直す・2027-01-02 画面で確認）。
+    ボーナス併用・元金均等は、毎月の額をこの欄一つで表せないので出さない。
     """
     if loan.get("repaymentType") != "equal_payment":
         return {"amount": None, "reason": "元金均等は回ごとに額が変わり、毎回の元金がイマザンの欄に無い"}
     if loan.get("bonusEnabled"):
         return {"amount": None, "reason": "ボーナス併用は毎月の額とボーナス月の額が分かれる"}
     try:
-        first = date.fromisoformat(str(loan["firstPaymentDate"])[:10])
-        n = int(loan["totalPayments"])
-        day = int(loan.get("paymentDay") or first.day)
-        balance = float(loan["principal"])
-    except (KeyError, TypeError, ValueError):
-        return {"amount": None, "reason": "初回日・回数・元金が読めない"}
-    if not loan.get("ratePeriods"):
-        return {"amount": None, "reason": "金利の期間が無い"}
-    start_k = 0
-    payment: Optional[int] = None
-    cur_rate: Optional[float] = None
-    actual = [
-        r for r in loan.get("actualPayments") or []
-        if isinstance(r, dict) and r.get("paymentNumber") and r.get("balanceAfter") is not None
-    ]
-    if actual:
-        last = max(actual, key=lambda r: int(r["paymentNumber"]))
-        start_k = int(last["paymentNumber"])  # 次の回の添字（0始まり）
-        balance = float(last["balanceAfter"])
-        last_date = _payment_date(first, start_k - 1, day)
-        cur_rate = rate_at(loan, last_date)
-        if last.get("totalPayment"):
-            payment = int(float(last["totalPayment"]))
-    for k in range(start_k, n):
-        due = _payment_date(first, k, day)
-        rate = rate_at(loan, due)
-        if rate is None:
-            return {"amount": None, "reason": "金利が読めない"}
-        if payment is None or rate != cur_rate:
-            payment = _annuity(balance, rate, n - k)
-        cur_rate = rate
-        if due > on:
-            return {"amount": payment, "date": due.isoformat(), "reason": None}
-        interest = math.floor(balance * rate / 1200)
-        balance -= payment - interest
+        rows = imazan_schedule(loan)
+    except (ValueError, TypeError, KeyError, ZeroDivisionError, OverflowError) as e:
+        return {"amount": None, "reason": str(e) or "計算できない"}
+    for r in rows:
+        if str(r["date"]) > on.isoformat():
+            if r["source"] == "actual" or r["base_payment"] is None:
+                return {"amount": None, "reason": "次の回が実績の行で、額が入っていない"}
+            return {"amount": int(r["base_payment"]), "date": str(r["date"]), "reason": None}
     return {"amount": None, "reason": "比べる日より後の回が無い（完済済み）"}
 
 
@@ -415,6 +716,7 @@ def imazan_view(loan: Mapping[str, Any], on: date) -> dict:
     金利が変わっても変えない欄なので比べず、initial_monthly_payment_jpy として添えるだけ。
     """
     nxt = next_payment(loan, on)
+    bal = computed_balance(loan, on)
     initial = loan.get("standardMonthlyPayment")
     return {
         "name": loan.get("name"),
@@ -425,10 +727,14 @@ def imazan_view(loan: Mapping[str, Any], on: date) -> dict:
         "start_date": str(loan.get("startDate"))[:10] if loan.get("startDate") else None,
         "payoff_month": payoff_date(loan),
         "monthly_payment_jpy": float(nxt["amount"]) if nxt["amount"] is not None else None,
-        "balance_jpy": latest_actual_balance(loan),
+        # 残高は画面と同じ「比べる日までに来た最後の回の後の残高」（実績の行があればそこから続ける）
+        "balance_jpy": bal["balance"],
         # ここから下は添えるだけ（本番表の欄と比べない）
         "next_payment_date": nxt.get("date"),
         "monthly_not_compared_reason": nxt["reason"],
+        "balance_last_payment_date": bal["last_payment_date"],
+        "balance_last_actual_date": bal["last_actual_date"],
+        "balance_not_computed_reason": bal["reason"],
         "initial_monthly_payment_jpy": float(initial) if isinstance(initial, (int, float)) and not isinstance(initial, bool) else None,
     }
 
@@ -464,10 +770,17 @@ def rate_type_word(v: Any) -> Optional[str]:
     return None
 
 
-# イマザンが値を持たない時は比べない欄（残高は実績の行が無いと出ない・月額は次回の額が出せる時だけ）
+# イマザンが値を持たない時は比べない欄（残高は画面と同じ計算ができる時だけ・月額は次回の額が出せる時だけ）
 NOT_COMPARED_WHEN_IMAZAN_EMPTY = ("balance_jpy", "monthly_payment_jpy")
 # イマザン側の添え物（比べない）
-IMAZAN_INFO_KEYS = ("next_payment_date", "monthly_not_compared_reason", "initial_monthly_payment_jpy")
+IMAZAN_INFO_KEYS = (
+    "next_payment_date",
+    "monthly_not_compared_reason",
+    "initial_monthly_payment_jpy",
+    "balance_last_payment_date",
+    "balance_last_actual_date",
+    "balance_not_computed_reason",
+)
 
 
 def _same(key: str, a: Any, b: Any) -> bool:
@@ -491,7 +804,7 @@ def diff_rows(
     片方だけ空の欄は「違い」として出す（埋める人を決めるため）。scope=asset_side の行は
     イマザンに無くても警告にせず、asset_side に数える。
     """
-    on = on or date.today()
+    on = on or jst_today()
     imazan = {str(l.get("id")): l for l in payload.get("loans") or [] if isinstance(l, dict)}
     table = {str(r.get("id")): r for r in table_rows if isinstance(r, dict)}
     mapped_imazan: set = set()
@@ -555,9 +868,9 @@ def to_table_rows(payload: Mapping[str, Any], id_map: list, *, on: Optional[date
     """イマザンの借入を本番表の行の形に並べる（同期元の切替の下ごしらえ。ここでは書かない）。
 
     ID は対応表の table_id を使う（固定ID）。対応表に無い借入はイマザンの ID のまま、
-    payload._imazan_unmapped=True を付ける。残高はイマザンの実績の行があればその値、無ければ空。
+    payload._imazan_unmapped=True を付ける。残高は画面と同じ計算の「比べる日までの残高」（出せなければ空）。
     """
-    on = on or date.today()
+    on = on or jst_today()
     to_table = {str(e["imazan_id"]): e["table_id"] for e in id_map if e.get("imazan_id") and e["scope"] == "imazan"}
     now = datetime.now(timezone.utc).isoformat()
     rows = []
@@ -724,18 +1037,30 @@ def build_sync_plan(
     fetched_at: Optional[str],
     on: Optional[date] = None,
     synced_at: Optional[str] = None,
+    hold_balance: Optional[set] = None,
 ) -> dict:
     """対応表で結んだ行だけ、イマザン持ちの列と payload の鍵を差し替えた「後」の行を作る（書かない）。
 
     対応表に無い本番表の行・scope=asset_side の行は触らない。イマザンにだけある借入は new_in_imazan に出すだけ。
-    残高は書かず、イマザンに実績の行がある借入だけ balance_checks で比べる。
+    残高（balance_jpy）は画面と同じ計算の「on（既定は今日・日本時間）までに来た最後の回の後の残高」で書く。
+    payload.balance・payload.asOf も同じ値にし、payload.sync.balance に出どころ・何日時点・実績の最終日を入れる。
+    計算できない借入・止める一覧（対応表の balance_hold か hold_balance）の借入は残高を書かず not_computed に出す。
     """
-    on = on or date.today()
+    on = on or jst_today()
     synced_at = synced_at or datetime.now(timezone.utc).isoformat()
     imazan = {str(l.get("id")): l for l in payload.get("loans") or [] if isinstance(l, dict)}
     table = {str(r.get("id")): r for r in table_rows if isinstance(r, dict)}
     mapped_imazan = {str(e["imazan_id"]) for e in id_map if e.get("imazan_id")}
-    plan: dict = {"updates": [], "balance_checks": [], "new_in_imazan": [], "untouched": [], "missing": []}
+    hold_balance = {str(t) for t in hold_balance or ()}
+    plan: dict = {
+        "balance_as_of": on.isoformat(),
+        "updates": [],
+        "balance_checks": [],
+        "not_computed": [],
+        "new_in_imazan": [],
+        "untouched": [],
+        "missing": [],
+    }
     for e in id_map:
         tid, iid = e.get("table_id"), e.get("imazan_id")
         if e["scope"] != "imazan":
@@ -769,9 +1094,54 @@ def build_sync_plan(
             for k in IMAZAN_OWNED_PAYLOAD_KEYS
             if not _same_json(old_payload.get(k), new_payload[k])
         }
+        # 残高: 画面と同じ計算の「今日までの残高」。止める一覧・計算できない借入は書かない
+        calc = computed_balance(loan, on)
+        hold = e.get("balance_hold") or ("止める一覧（--hold-balance）にある" if str(tid) in hold_balance else None)
+        cur_bal = _num(cur.get("balance_jpy"))
+        if hold or calc["balance"] is None:
+            plan["not_computed"].append({
+                "table_id": tid,
+                "imazan_id": iid,
+                "reason": hold or calc["reason"] or "計算できない",
+                "hold": bool(hold),
+                "computed": calc["balance"],
+                "table": cur_bal,
+            })
+            balance_mark: dict = {"source": "kurashift_kept", "reason": hold or calc["reason"] or "計算できない"}
+        else:
+            new_bal = _norm(calc["balance"])
+            if _changed(cur.get("balance_jpy"), new_bal):
+                changes["balance_jpy"] = {"before": cur.get("balance_jpy"), "after": new_bal}
+            for k, v in (("balance", new_bal), ("asOf", calc["as_of"])):
+                if not _same_json(old_payload.get(k), v):
+                    payload_changes[k] = {"before": old_payload.get(k), "after": v}
+                new_payload[k] = v
+            balance_mark = {
+                "source": "imazan_calc",
+                "as_of": calc["as_of"],
+                "last_payment_number": calc["last_payment_number"],
+                "last_payment_date": calc["last_payment_date"],
+                "last_actual_date": calc["last_actual_date"],
+            }
+            plan["balance_checks"].append({
+                "table_id": tid,
+                "imazan": calc["balance"],
+                "table": cur_bal,
+                "same": cur_bal is not None and abs(cur_bal - calc["balance"]) < 0.005,
+                "last_payment_date": calc["last_payment_date"],
+                "last_actual_date": calc["last_actual_date"],
+            })
         # 同期の印（payload.source は KURASHIFT の根拠に使われている行があるので、別の鍵 sync に入れる）
-        new_payload["sync"] = {"source": "imazan", "sha256": sha256, "fetched_at": fetched_at, "imazan_id": iid}
+        new_payload["sync"] = {
+            "source": "imazan",
+            "sha256": sha256,
+            "fetched_at": fetched_at,
+            "imazan_id": iid,
+            "balance": balance_mark,
+        }
         values = {k: _norm(after[k]) for k in IMAZAN_OWNED_COLUMNS}
+        if balance_mark["source"] == "imazan_calc":
+            values["balance_jpy"] = _norm(calc["balance"])
         values["payload"] = new_payload
         values["synced_at"] = synced_at
         plan["updates"].append({
@@ -781,15 +1151,6 @@ def build_sync_plan(
             "payload_changes": payload_changes,
             "values": values,
         })
-        bal = latest_actual_balance(loan)
-        if bal is not None:
-            cur_bal = _num(cur.get("balance_jpy"))
-            plan["balance_checks"].append({
-                "table_id": tid,
-                "imazan": bal,
-                "table": cur_bal,
-                "same": cur_bal is not None and abs(cur_bal - bal) < 0.005,
-            })
     for tid in sorted(set(table) - {str(e.get("table_id")) for e in id_map}):
         plan["untouched"].append({"table_id": tid, "reason": "対応表に無い"})
     for iid in sorted(set(imazan) - mapped_imazan):
