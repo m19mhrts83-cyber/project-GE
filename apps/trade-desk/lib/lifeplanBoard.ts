@@ -44,11 +44,15 @@ export function stripAbgPrefix(cat: string): string {
   return cat.replace(/^[αβγδε]\./, "").trim();
 }
 
-function isPlanCat(cat: string, keys: Set<string>): boolean {
+/** ボードは家計の支出だけを比べる。不動産(19)・収入(0.)は、計画にも実績にも入れない。 */
+function isBoardCat(cat: string): boolean {
   const c = stripAbgPrefix(cat);
   if (!c || c === "合計") return false;
-  if (c.startsWith("19") || c.startsWith("0.") || isAiConsultIncome(c)) return false;
-  return keys.has(c);
+  return !(c.startsWith("19") || c.startsWith("0.") || isAiConsultIncome(c));
+}
+
+function isPlanCat(cat: string, keys: Set<string>): boolean {
+  return isBoardCat(cat) && keys.has(stripAbgPrefix(cat));
 }
 
 export function composeLifeplanBoard(
@@ -63,6 +67,9 @@ export function composeLifeplanBoard(
   for (const r of budgetRows) {
     if (r.plan_year !== year) continue;
     const key = (r.category_key || "").trim();
+    // 費目キーの無い行は名前で見る（キーが無くても家計の計画には足す）
+    const name = key || (r.numbers_category || "").trim();
+    if (name && !isBoardCat(name)) continue;
     if (key) keys.add(key);
     const amt = yen(r.amount_yen);
     if (r.month >= 1 && r.month <= 12) planAnnual += amt;

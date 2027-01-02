@@ -233,6 +233,8 @@ export function composeBudgetLines(
     const sa = SECTION_ORDER.indexOf(a.section);
     const sb = SECTION_ORDER.indexOf(b.section);
     if (sa !== sb) return sa - sb;
+    // 収入は、計画のある行を先に（実績だけの行と混ざらないように）
+    if (a.section === "income" && a.fromPlan !== b.fromPlan) return a.fromPlan ? -1 : 1;
     return (a.categoryKey || a.category).localeCompare(
       b.categoryKey || b.category,
       "ja"
@@ -273,6 +275,36 @@ export function yearTotals(lines: BudgetLine[], years: number[]) {
       actual: hasActual ? actual : null,
     };
   });
+}
+
+export type PlanYearSummaryRow = { label: string; amount: number; total?: boolean };
+
+/**
+ * 計画年の支出と収入の一覧。不動産か収入の計画がある年だけ返す（無い年は null）。
+ * 支出の合計＝家計＋教育＋不動産。収入は支出に足さない。
+ */
+export function planYearSummary(
+  lines: BudgetLine[],
+  planYear: number
+): { expense: PlanYearSummaryRow[]; income: PlanYearSummaryRow[] } | null {
+  const sum = (ls: BudgetLine[]) => ls.reduce((s, l) => s + (l.planAnnual[planYear] ?? 0), 0);
+  const planned = lines.filter((l) => l.planAnnual[planYear] != null);
+  const realestate = planned.filter((l) => l.section === "realestate");
+  const income = planned.filter((l) => l.section === "income");
+  if (!realestate.length && !income.length) return null;
+  const household = planned.filter((l) => l.section === "household" || l.section === "education");
+  const rows = (ls: BudgetLine[]) =>
+    ls.map((l) => ({ label: l.category, amount: l.planAnnual[planYear] ?? 0 }));
+  return {
+    expense: [
+      { label: "家計＋教育", amount: sum(household) },
+      ...rows(realestate),
+      { label: "支出の合計", amount: sum([...household, ...realestate]), total: true },
+    ],
+    income: income.length
+      ? [...rows(income), { label: "収入の合計", amount: sum(income), total: true }]
+      : [],
+  };
 }
 
 /** 2026予算確認向け: 直近4年（例: 2022–2025）。 */

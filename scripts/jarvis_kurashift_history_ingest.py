@@ -39,6 +39,9 @@
     足す時は --exclude <文字>（何回でも）。外さない時は --include-copies
   - 2018年ごろの古い形式は直接読めない。その版は DB の前の取り込みを残し、結果の unreadable に出す
   - --reader app で、以前の読み方（Numbers.app を画面で開く。Mac の画面ロックを外して実行）
+  - 「<年>月別_資金繰り」シートがあるファイルは、月別の年だけ不動産（個人事業・法人）と収入も入れる
+    （zaim_budget_sync/plan_cashflow.py）。収入は series='plan_income' で、
+    apps/jarvis-dashboard の 20270116_lifeplan_plan_income.sql を当てた DB にだけ入る
 
 テスト: python -m unittest discover -s scripts/tests -p 'test_jarvis_kurashift_history_ingest.py'
 """
@@ -99,6 +102,7 @@ sys.path.insert(0, str(ZAIM_SYNC))
 sys.path.insert(0, str(REPO / "scripts"))
 import numbers_file_read  # noqa: E402
 from numbers_budget_extract import extract_plan, load_mapping  # noqa: E402
+from plan_cashflow import INCOME_SERIES, extract_cashflow  # noqa: E402
 from jarvis_kurashift_abg import (  # noqa: E402
     classify_abg,
     is_total_row,
@@ -921,11 +925,16 @@ def extract_structured_budget(sb: Any, version: dict, years: list[int], reader: 
 
     月別の12列はそのファイルの計画年の分だけ。ほかの年は年計の列しか無いので、
     年計を12等分して入れる（合計は Numbers の年計と一致する。月ごとの配分は実際の計画ではない）。
+    「<年>月別_資金繰り」シートがあるファイルは、月別の年だけ不動産（個人事業・法人）と収入も入れる。
     """
     path = Path(version["source_path"])
     version_id = version["id"]
     exact, skip_patterns = load_mapping(ZAIM_SYNC / "budget_category_map.yaml")
     plan = reader.extract_plan(path, BUDGET_SHEET, BUDGET_TABLE, years, exact, skip_patterns)
+    cashflow = (
+        extract_cashflow(reader, path, BUDGET_SHEET, BUDGET_TABLE, plan.monthly_year)
+        if plan.monthly_year in years else []
+    )
     all_recs = [
         {
             "version_id": version_id,
@@ -934,17 +943,28 @@ def extract_structured_budget(sb: Any, version: dict, years: list[int], reader: 
             "numbers_category": rec["numbers_category"],
             "category_key": rec.get("category_key"),
             "amount_yen": rec["amount_yen"],
-            "series": "plan",
+            "series": rec.get("series", "plan"),
         }
-        for rec in plan.records
+        for rec in [*plan.records, *cashflow]
     ]
+    expense = [r for r in all_recs if r["series"] != INCOME_SERIES]
+    income = [r for r in all_recs if r["series"] == INCOME_SERIES]
+    errors = [f"{plan.monthly_year}:月別の合計が年計と違う {label}" for label in plan.mismatched]
     # 差し替え（読めた時だけ。上で例外になれば前の行を残す）
     sb.table("kurashift_lifeplan_budget_rows").delete().eq("version_id", version_id).execute()
-    for i in range(0, len(all_recs), 200):
-        sb.table("kurashift_lifeplan_budget_rows").insert(all_recs[i : i + 200]).execute()
+    for i in range(0, len(expense), 200):
+        sb.table("kurashift_lifeplan_budget_rows").insert(expense[i : i + 200]).execute()
+    written = len(expense)
+    # 収入は後から入れる。series の制約が古い DB でも、支出の行は残る
+    if income:
+        try:
+            sb.table("kurashift_lifeplan_budget_rows").insert(income).execute()
+            written += len(income)
+        except Exception as e:
+            errors.append(f"{plan.monthly_year}:収入の行を入れられない（plan_income のマイグレーションが未適用か確認） {e}")
     return {
-        "budget_rows": len(all_recs),
-        "errors": [f"{plan.monthly_year}:月別の合計が年計と違う {label}" for label in plan.mismatched],
+        "budget_rows": written,
+        "errors": errors,
         "monthly_year": plan.monthly_year,
         "annual_only_years": plan.annual_only_years,
         "years_without_plan": plan.missing_years,
