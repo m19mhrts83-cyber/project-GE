@@ -54,7 +54,7 @@ class OpAgentRunTest(unittest.TestCase):
             refs = tmp / "refs.env"
             refs.write_text("SLACK_WEBHOOK_AI_TEAM_CONSULT=op://v/SLACK_WEBHOOK_AI_TEAM_CONSULT/password\n", encoding="utf-8")
             # 偽の op: run --env-file=… -- cmd… を受け、参照の代わりに固定値を入れて cmd を動かす
-            fake_op = _exe(tmp / "op", '#!/bin/sh\n[ "$1" = run ] || exit 9\nshift 2\n'
+            fake_op = _exe(tmp / "op", '#!/bin/sh\n[ "$1" = run ] || exit 9\nshift 2\n[ "$1" = -- ] && shift\n'
                            '[ -n "$OP_SERVICE_ACCOUNT_TOKEN" ] || exit 8\n'
                            'SLACK_WEBHOOK_AI_TEAM_CONSULT=from-op exec "$@"\n')
             fake_sec = _exe(tmp / "security", "#!/bin/sh\necho dummy-sa\n")
