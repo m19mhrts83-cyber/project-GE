@@ -118,10 +118,10 @@ assert(b.f === 0, "loan not in f");
 assert(b.cash_out === 10000 + 80000 + 120000, "cash out");
 assert(agg.loanMixedWarn, "loan warn");
 
-// AI 事業の売上: 19.5 は AI の PQ に入り、不動産には混ざらない
-{
+// AI 事業の売上: 名前で AI の PQ に入り、不動産には混ざらない。本番の割当は番号だけ（19.5）だが、番号が変わっても同じ
+for (const aiName of ["19.5 事業収入(AIコンサル)", "21 事業収入(AIコンサル)"]) {
   const aiSales = {
-    category: "19.5 事業収入(AIコンサル)",
+    category: aiName,
     subcategory: "-",
     entity: "personal",
     kind: "other_income",
@@ -139,11 +139,20 @@ assert(agg.loanMixedWarn, "loan warn");
     priority: 10,
     approved: true,
   };
-  assert(resolveMap(maps, aiSales) === null, "19.5 is unmapped without the ai row");
+  assert(resolveMap(maps, aiSales) === null, "ai sales are unmapped without the ai row");
   const r = aggregateZaimToMq([aiSales], [...maps, aiMap], { year: 2026 });
   assert(r.buckets.length === 1, "ai one bucket");
   assert(r.buckets[0].business_line === "ai", "ai line");
   assert(r.buckets[0].pq === 1000, "ai pq");
+  for (const category of ["19.5_保険金収入", "19.6_保険金収入"]) {
+    assert(resolveMap([...maps, aiMap], { ...aiSales, category }) === null, `${category} is not ai sales`);
+    const both = aggregateZaimToMq([aiSales, { ...aiSales, category, income_jpy: 30 }], [...maps, aiMap], { year: 2026 });
+    assert(both.buckets.length === 1 && both.buckets[0].pq === 1000, `${category} stays out of ai pq`);
+  }
+  const ai21F: MqAccountMapRow = { ...aiMap, category_match: "21F", mq_element: "f" };
+  const spend = { ...aiSales, category: "δ.21F.AIコンサル", kind: "other_expense", income_jpy: 0, expense_jpy: 9 };
+  assert(resolveMap([...maps, aiMap, ai21F], spend)?.mq_element === "f", "21F stays expense");
+  assert(resolveMap([...maps, aiMap, ai21F], aiSales)?.mq_element === "pq", "ai sales are not 21F");
 }
 
 // ヒューリスティック: 口座+文言で不動産に寄せる

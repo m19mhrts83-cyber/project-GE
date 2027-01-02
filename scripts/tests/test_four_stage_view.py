@@ -70,7 +70,11 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(c("income", "0.1賞与", OK), "hh_bonus")
         self.assertEqual(c("income", "19.1 家賃収入(法人)", OK), "re_income_corp")
         self.assertEqual(c("income", "19.1 家賃収入(個人)", OK), "re_income_pers")
-        self.assertEqual(c("income", "19.5 事業収入(AIコンサル)", OK), "ai_income")
+        for name in ("19.5 事業収入(AIコンサル)", "21 事業収入(AIコンサル)"):
+            self.assertEqual(c("income", name, OK), "ai_income")
+        for name in ("19.5_保険金収入", "19.6_保険金収入"):
+            self.assertIsNone(c("income", name, OK))
+        self.assertEqual(c("payment", "δ.21F.AIコンサル", OK), "ai_expense")
         self.assertEqual(c("payment", "δ.19F.賃貸経営(個人事業)", OK), "re_expense_pers")
         self.assertEqual(c("payment", "δ.21F.AIリスキリング", OK), "ai_expense")
         self.assertEqual(c("payment", "γ.10.2C.こども教育", OK), "living")

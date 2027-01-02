@@ -5,6 +5,7 @@ import {
   agreeingSnapshots,
   buildMonthlyBs,
   cashAt,
+  classifyBsTxn,
   closingFor,
   columnFor,
   combineUnits,
@@ -432,6 +433,17 @@ const corp = model.units.corporate;
     assert.ok(c.estimated.includes("cash") && c.estimated.includes("receivables"));
     assert.ok(c.notes.every((n) => n.need.length > 0));
   }
+}
+
+// AIコンサルの収入は個人・AI の売上、21F は個人・AI の経費、保険金は個人の不動産の売上（番号の付け直しの前と後の名前）
+{
+  const meaning = (t: Partial<BsTxn>) => {
+    const r = classifyBsTxn(txn({ txn_date: "2026-03-15", ...t }), "household", { overrides: new Map(), rules: [] });
+    return `${r.owner}/${r.kind}`;
+  };
+  for (const c of ["19.5 事業収入(AIコンサル)", "21 事業収入(AIコンサル)"]) assert.equal(meaning({ category: c, income_jpy: 70 }), "personal_ai/pq", c);
+  for (const c of ["19.6_保険金収入", "19.5_保険金収入"]) assert.equal(meaning({ category: c, income_jpy: 3 }), "personal_re/pq", c);
+  for (const c of ["δ.21F.AIコンサル", "δ.21F.AIリスキリング"]) assert.equal(meaning({ category: c, expense_jpy: 9 }), "personal_ai/f", c);
 }
 
 console.log("mqMonthlyBs.selftest: ok");

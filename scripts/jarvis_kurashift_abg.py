@@ -17,7 +17,7 @@ from typing import Mapping
 MARK_COLUMN = "印"
 MARK_BUCKET = {"α": "alpha", "β": "beta", "γ": "gamma", "δ": "delta_re", "ε": "other"}
 _MARK_RE = re.compile(r"^([αβγδε])[.．]?\s*")
-_AI_CONSULT_INCOME_RE = re.compile(r"^19\.5(?!\d)|事業収入.*AIコンサル")
+_AI_CONSULT_INCOME_RE = re.compile(r"事業収入.*AIコンサル")
 
 
 def split_mark(category: str | None) -> tuple[str, str]:
@@ -32,11 +32,12 @@ def is_total_row(category: str | None) -> bool:
 
 
 def is_ai_consult_income(category: str | None) -> bool:
-    """AIコンサルの収入（Zaim「19.5 事業収入(AIコンサル)」）。19系でも不動産ではなく家計の収入。
+    """AIコンサルの収入（Zaim「21 事業収入(AIコンサル)」、前の名前は「19.5 事業収入(AIコンサル)」）。家計の収入。
 
+    Zaim の番号は付け直しで変わるので、名前だけで見分ける（今の 19.5 は保険金、21F は支出）。
     画面側は apps/trade-desk/lib/aiConsultIncome.ts で、同じ規則にそろえる。支出の 21F は δ のまま。
     """
-    return bool(_AI_CONSULT_INCOME_RE.search(split_mark(category)[1]))
+    return bool(_AI_CONSULT_INCOME_RE.search(category or ""))
 
 
 def guess_abg(name: str) -> str:

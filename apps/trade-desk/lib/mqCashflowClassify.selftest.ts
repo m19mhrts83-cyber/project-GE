@@ -188,20 +188,23 @@ import { openingCashFromSettings } from "./mqCashflowSettings";
   );
   assert.equal(d19Repair.column, "repair");
 
-  const insurance = resolveCashflowColumn(
-    {
-      category: "19.6_保険金収入",
-      subcategory: null,
-      entity: "personal",
-      kind: null,
-      txn_date: "2025-05-01",
-      income_jpy: 1_000_000,
-      expense_jpy: 0,
-    },
-    { businessLine: "realestate", overrides: new Map(), rules: [] }
-  );
-  assert.equal(insurance.column, "sales");
-  assert.equal(insurance.detail, "保険金");
+  const income = (category: string) =>
+    resolveCashflowColumn(
+      {
+        category,
+        subcategory: null,
+        entity: "personal",
+        kind: null,
+        txn_date: "2025-05-01",
+        income_jpy: 1_000_000,
+        expense_jpy: 0,
+      },
+      { businessLine: "realestate", overrides: new Map(), rules: [] }
+    );
+  for (const c of ["19.6_保険金収入", "19.5_保険金収入"]) {
+    assert.deepEqual([income(c).column, income(c).detail], ["sales", "保険金"], c);
+  }
+  for (const c of ["19.5 事業収入(AIコンサル)", "21 事業収入(AIコンサル)"]) assert.equal(income(c).column, null, c);
 }
 
 // 翌年繰越（事業ホワイトリスト収入で差引が積み上がる）

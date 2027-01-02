@@ -81,7 +81,7 @@ realestate_flow:
   finance_rent_is_net: true
   mgmt_expense: occupancy_mgmt_unfiled_only
   mq_in_totals: false
-  other_income_patterns: ["19.2", "19.4", "19.6", "売却"]
+  other_income_patterns: ["19.2", "19.4", "保険金収入", "売却"]
 
 policy_loan_rules:
   net_in_total: true

@@ -20,7 +20,9 @@ assert(householdReMonthsOwned(2026, "2022-09", new Date("2026-08-19")) === 8, "g
 
 assert(isHouseholdReOtherIncome("19.2不労所得(売却)") === true, "sale");
 assert(isHouseholdReOtherIncome("19.1 家賃収入(個人)") === false, "rent net skipped");
-assert(isHouseholdReOtherIncome("19.6_保険金収入") === true, "insurance");
+assert(isHouseholdReOtherIncome("19.6_保険金収入") === true, "insurance (old number)");
+assert(isHouseholdReOtherIncome("19.5_保険金収入") === true, "insurance (new number)");
+for (const c of ["19.5 事業収入(AIコンサル)", "21 事業収入(AIコンサル)", "21F.AIコンサル"]) assert(isHouseholdReOtherIncome(c) === false, c);
 
 const flow = buildHouseholdReFlow({
   year: 2026,

@@ -116,5 +116,6 @@ export function buildHouseholdReFlow(args: {
 export function isHouseholdReOtherIncome(category: string): boolean {
   const c = category || "";
   if (/19\.1/.test(c) && /家賃|不労所得/.test(c)) return false;
-  return /19\.2|19\.4|19\.6|売却/.test(c);
+  // 保険金は番号が変わる（19.6 → 19.5）ので名前で拾う
+  return /19\.2|19\.4|保険金収入|売却/.test(c);
 }
