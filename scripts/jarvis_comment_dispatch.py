@@ -786,12 +786,37 @@ _KIND_JA_REPORT = {
 _CLOSURE_RE = re.compile(r"了承|クローズ|完了|対応済|確認済|見たよ|問題ありません")
 
 
+# 問いの形: ？／丁寧な問いかけ／どちら／選択肢（A/B・案1と案2・①②・1) 2)）
+_QUESTION_RE = re.compile(
+    r"[？?]|(?:ます|ません|です)か(?!ら)|でしょうか|どちら"
+    r"|(?<![A-Za-z])[AＡ]\s*(?:[/／・]|か|or)\s*[BＢ](?![A-Za-z])"
+    r"|(?<![A-Za-z])[AＡ]\s*[:：)）].*(?<![A-Za-z])[BＢ]\s*[:：)）]"
+    r"|案\s*[1１AＡ].*案\s*[2２BＢ]"
+    r"|①.*②"
+    r"|(?<![\d.])[1１]\s*[)）.．:：](?!\d).*(?<![\d.])[2２]\s*[)）.．:：](?!\d)",
+    re.S,
+)
+_URL_RE = re.compile(r"https?://[!-~]+")
+
+
+def _is_question(text: str) -> bool:
+    # URL の ?key= は問いに数えない
+    return bool(_QUESTION_RE.search(_URL_RE.sub(" ", text or "")))
+
+
 def _report_kind(n: dict[str, Any]) -> str:
-    """報告用の種別。分類器は「？」等で要判断に寄るため、締めのコメントはメモ扱いにする。"""
+    """報告用の種別。締めの語だけのコメントはメモ扱い。
+
+    締めの語があっても問いの形なら判断待ちに残す（判断の取りこぼしを防ぐ方を優先）。
+    317 自身の受領返信（引用に問いが入る）は問いと見なさない。
+    """
     kind = str(n.get("kind") or "")
-    if kind in ("要判断", "確認のみ") and _CLOSURE_RE.search(str(n.get("comment") or "")):
-        return "無関係"
-    return kind
+    comment = str(n.get("comment") or "")
+    if not _CLOSURE_RE.search(comment):
+        return kind
+    if not comment.lstrip().startswith("【AIチーム】") and _is_question(comment):
+        return "要判断"
+    return "無関係" if kind in ("要判断", "確認のみ") else kind
 
 
 _HEADER_RE = re.compile(r"^(?:【[^】]*】\s*)+")
@@ -805,7 +830,7 @@ def _decision_line(comment: str, n: int = 36) -> str:
     t = _LABEL_RE.sub("", t)
     sentences = [x for x in re.split(r"(?<=[。？?！!])", t) if x.strip()]
     for sent in sentences:
-        if re.search(r"[？?]|どうする|どちら|か\s*$|[ABＡＢ①②]\s*[:：)）]", sent.strip()):
+        if _is_question(sent) or re.search(r"どうする|か\s*$|[ABＡＢ①②]\s*[:：)）]", sent.strip()):
             return _clip(_LABEL_RE.sub("", sent.strip()), n)
     return _clip(t, n)
 
