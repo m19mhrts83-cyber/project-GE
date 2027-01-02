@@ -87,9 +87,10 @@ create or replace view jugemu_private.v_decision_state as
            -- 締める手順（CLI）で書いた結論の行か
            s.target_type = 'mission' and starts_with(coalesce(s.payload ->> 'idem_key', ''), 'mission:' || s.target_id || ':v') as confirmed,
            case when s.target_type <> 'mission' then coalesce(s.payload ->> 'answer_kind', (select k.marks from jugemu_private.v_decision_marks k) ->> s.id::text) end as op,
-           -- 同じ件の印。ミッションは論点の鍵だけで決める（題が変わっても同じ論点）。アイテムは1つの題に問いがいくつも付くので、問いの文まで見る
+           -- 同じ件の印。ミッションは論点の鍵だけで決める（題が変わっても同じ論点）。アイテムは1つの題に問いがいくつも付くので、問いの文まで見る（おすすめの印の違いは同じ問い）。
+           -- scripts/jarvis_decision_hints.py の _case_key と同じ決め方
            case when s.target_type = 'mission' and s.target_id <> '-' then md5('mission|' || s.target_id) else md5(concat_ws('|', s.target_type, s.target_id, coalesce(nullif(jugemu_private.norm(s.subject), ''), 'id' || s.id),
-             case when s.surface = 'orca_item' then jugemu_private.norm(s.ai_proposal) end)) end as case_key
+             case when s.surface = 'orca_item' then jugemu_private.norm(regexp_replace(s.ai_proposal, '[(（]\s*(recommended|おすすめ|推奨)\s*[)）]', '', 'gi')) end)) end as case_key
       from jugemu_private.v_decision_source s
   ), c as (
     select b.*,

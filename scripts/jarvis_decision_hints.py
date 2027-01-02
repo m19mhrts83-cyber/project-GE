@@ -16,9 +16,11 @@
      - --comment に「前回の判断」1行（理由は本人が述べた時だけ。AI で補作しない）
      - 選択肢は多くても4つ（iPhone で1画面）。おすすめは1つ、ほかは自由記述で受ける。
        --options が無ければ、過去に選ばれた答え（多い順）とボタン外の答えから最大4つを出す
-  3. 同じアイテムに後から別の問いの答えがある判断は「確かめてから使う」。「聞かずに進める」には使わない。
+  3. 置き換え済みの答え（ミッションは論点ごとの古い版、ほかは同じ問いの前の答え）は、取り消しを見る前に候補から外す。
+     今の版を取り消しても、古い答えは戻らない。
+  4. 同じアイテムに後から別の問いの答えがある判断は「確かめてから使う」。「聞かずに進める」には使わない。
      おすすめ・並べ替え・回数には使い、おすすめになった時は option_notes で「同じ件で後から別の答えあり」を添える。
-  4. 読めなかった時は status=read_error（0件＝no_match と区別する）。基準なしとして扱わない。
+  5. 読めなかった時は status=read_error（0件＝no_match と区別する）。基準なしとして扱わない。
 
 終了コード: 0 = 読めた（0件を含む）・2 = 判断ログを読めなかった。
 """
@@ -28,6 +30,7 @@ import argparse
 import json
 import re
 import sys
+import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -43,6 +46,8 @@ OWNER_SURFACES = (
     "orca_item", "orca_chat", "slack", "slack_feedback", "slide_rule", "rule_review",
     "uiux_rule", "uiux_plan", "voice_correction", "zaim_category", "loopware_review",
 )
+# 候補には出さず、前の答えが置き換わったかを見るためだけに読む入口
+JUDGE_SURFACES = ("slack_watch", "slack_dm", "commute_voice")
 # 取消・失効・未判断として除く印
 REVOKE_ACTIONS = {"revoke", "revoked", "cancel", "withdraw", "retract", "unseen", "hesitated"}
 REVOKE_KEYS = ("revoked", "revoked_at", "withdrawn", "superseded_by", "cancelled", "canceled", "invalid")
@@ -199,12 +204,15 @@ def revoked_ids(rows: list[dict[str, Any]]) -> set[int]:
 
 
 def is_dead(row: dict[str, Any], now: datetime) -> bool:
-    """取消・失効・未判断の行なら True。"""
+    """取消・失効・開始前・未判断の行なら True。"""
     pl = row.get("payload") or {}
     if str(row.get("action") or "") in REVOKE_ACTIONS or pl.get("outcome") == "none":
         return True
     if any(pl.get(k) for k in REVOKE_KEYS):
         return True
+    start = parse_time(str(pl["valid_from"])) if pl.get("valid_from") else None
+    if start is not None and start > now:
+        return True  # 使い始める日の前
     for k in EXPIRE_KEYS:
         v = pl.get(k)
         if v:
@@ -214,23 +222,85 @@ def is_dead(row: dict[str, Any], now: datetime) -> bool:
     return False
 
 
-def confirm_first_ids(rows: list[dict[str, Any]]) -> set[int]:
-    """同じアイテムに、後から別の問いの答え（か取り消し）がある行の ID。寿限無の照会の confirm_first と同じ考え方（アイテム865）。
+# ここから「置き換え済み」「確かめてから使う」の決め方は、寿限無の照会の SQL（jugemu_private.v_decision_state・アイテム865）と同じにする
+_ANSWER_ACTIONS = {"answer", "decide", "decision", "approval", "rejection", "correction", "standing_rule", "adopt", "rule_accept", "rule_once", "rule_reject"}
+_TAKE_BACK_ACTIONS = {"revoke", "revoked", "cancel", "withdraw", "retract", "undone", "rule_revert"}
+_NO_ANSWER_ACTIONS = {"unseen", "skip", "hesitated", "snoozed", "defer", "reschedule"}
 
-    「マージしてよい」のような操作の答え・コメント・提案は、後の答えに数えない。"""
+
+def _norm_text(text: Any) -> str:
+    """おすすめの印・記号・空白・全角半角の違いを無くす。"""
+    bare = "\n".join(_REC_RE.sub("", ln) for ln in str(text or "").splitlines())
+    return "".join(c for c in unicodedata.normalize("NFKC", bare).lower() if c.isalnum())
+
+
+def _target(row: dict[str, Any]) -> tuple[str, str]:
+    default = "item" if row.get("surface") == "orca_item" else ""
+    return str(row.get("target_type") or default), str(row.get("target_id") or "-")
+
+
+def _case_key(row: dict[str, Any]) -> tuple[Any, ...]:
+    """同じ件の印。ミッションは論点の鍵だけで決める。アイテムは問いの文まで見る。"""
+    kind, target = _target(row)
+    if kind == "mission" and target != "-":
+        return ("mission", target)
+    return (kind, target, _norm_text(row.get("subject")) or f"id{row.get('id')}",
+            _norm_text(row.get("ai_proposal")) if row.get("surface") == "orca_item" else None)
+
+
+def _answer_kind(row: dict[str, Any]) -> str | None:
     from jarvis_owner_decision_log import answer_kind
-    by_item: dict[str, list[tuple[datetime, int, tuple[str, str]]]] = defaultdict(list)
+    if _target(row)[0] == "mission":
+        return None
+    return (row.get("payload") or {}).get("answer_kind") or answer_kind(row.get("final_text"))
+
+
+def _replaces_older(row: dict[str, Any]) -> bool:
+    """同じ件の前の答えを打ち消す行か。取り消し・保留・未回答も打ち消す。提案・コメント・「もう一回出して」は打ち消さない。"""
+    action, pl = str(row.get("action") or ""), row.get("payload") or {}
+    if action in _TAKE_BACK_ACTIONS or any(pl.get(k) for k in REVOKE_KEYS):
+        return True
+    if str(pl.get("scope_raw") or "").startswith(("提案", "検討中", "見送り", "未判断")):
+        return False
+    if action in _NO_ANSWER_ACTIONS or pl.get("outcome") == "none":
+        return True
+    return action in _ANSWER_ACTIONS and pl.get("decided_by") != "bot" and _answer_kind(row) != "show_again"
+
+
+def _order(row: dict[str, Any]) -> tuple[float, int]:
+    return (-_neg_time(str(row.get("decided_at") or "")), int(row.get("id") or 0))
+
+
+def superseded_ids(rows: list[dict[str, Any]]) -> set[int]:
+    """置き換え済みの行の ID。取り消しの判定より先に外す（今の版を取り消しても、古い版を戻さない）。"""
+    newest: dict[tuple[Any, ...], tuple[float, int]] = {}
     for r in rows:
-        if r.get("target_type", "item" if r.get("surface") == "orca_item" else None) != "item" or str(r.get("target_id") or "-") == "-":
+        if _replaces_older(r):
+            k = _case_key(r)
+            newest[k] = max(newest.get(k, _order(r)), _order(r))
+    out = {int(r.get("id") or 0) for r in rows if _order(r) < newest.get(_case_key(r), _order(r))}
+    # 後の行が「前の版はこれ」と ID で指した行
+    for r in rows:
+        if r.get("action") in ("comment", "revoke"):
             continue
         pl = r.get("payload") or {}
-        at = parse_time(str(r.get("decided_at") or ""))
-        if at is None or r.get("action") in ("comment", "proposal", "propose", "suggest") or pl.get("answer_kind") or answer_kind(r.get("final_text")):
-            continue
-        # おすすめの印だけの違いは、同じ問いと見る
-        question = tuple(" ".join(" ".join(_REC_RE.sub("", ln) for ln in str(r.get(k) or "").splitlines()).split()) for k in ("subject", "ai_proposal"))
-        by_item[str(r["target_id"])].append((at, int(r.get("id") or 0), question))  # type: ignore[arg-type]
-    return {i for g in by_item.values() for at, i, q in g if any((a2, i2) > (at, i) and q2 != q for a2, i2, q2 in g)}
+        m = re.search(r"直した行=(\d+)", str(pl.get("origin") or ""))
+        old = str(pl.get("prev_id") or (m.group(1) if m else ""))
+        if old.isdigit() and int(old) != int(r.get("id") or 0):
+            out.add(int(old))
+    return out
+
+
+def confirm_first_ids(rows: list[dict[str, Any]]) -> set[int]:
+    """同じアイテムに、後から別の問いの答え（か取り消し）がある行の ID。
+
+    「マージしてよい」のような操作の答え・コメント・提案は、後の答えに数えない。"""
+    by_item: dict[str, list[tuple[tuple[float, int], tuple[Any, ...]]]] = defaultdict(list)
+    for r in rows:
+        kind, target = _target(r)
+        if kind == "item" and target != "-" and _replaces_older(r) and not _answer_kind(r):
+            by_item[target].append((_order(r), _case_key(r)))
+    return {at[1] for g in by_item.values() for at, q in g if any(at2 > at and q2 != q for at2, q2 in g)}
 
 
 def units_of(row: dict[str, Any]) -> list[Unit]:
@@ -295,9 +365,11 @@ def find_similar(rows: list[dict[str, Any]], subject: str, keywords: list[str], 
                  now: datetime | None = None) -> list[Unit]:
     now = now or datetime.now(JST)
     sg = grams(subject)
-    gone = revoked_ids(rows)
+    # 先に今の版を決めて置き換え済みを外し、それから取り消し・失効を見る
+    gone = superseded_ids(rows) | revoked_ids(rows)
     unsure = confirm_first_ids(rows)
-    live = [u for r in rows if int(r.get("id") or 0) not in gone and not is_dead(r, now) for u in units_of(r)]
+    live = [u for r in rows
+            if not r.get("judge_only") and int(r.get("id") or 0) not in gone and not is_dead(r, now) for u in units_of(r)]
     for u in live:
         u.confirm_first = u.row_id in unsure
     idf = idf_of([grams(_unit_text(u)) | grams(u.answer) for u in live])
@@ -481,9 +553,9 @@ def fetch_rows(days: int, all_surfaces: bool) -> list[dict[str, Any]]:
     while True:
         q = sb.table("owner_decisions").select(cols).gte("decided_at", since)
         if not all_surfaces:
-            q = q.in_("surface", list(OWNER_SURFACES))
+            q = q.in_("surface", list(OWNER_SURFACES + JUDGE_SURFACES))
         part = q.order("id", desc=True).range(start, start + 999).execute().data or []
-        rows.extend(part)
+        rows.extend(part if all_surfaces else [{**r, "judge_only": True} if r.get("surface") in JUDGE_SURFACES else r for r in part])
         if len(part) < 1000:
             # 取り消された押下と、その取り消しの行は手がかりに使わない（KPI ボード・アイテム592）
             return without_undone(rows)
