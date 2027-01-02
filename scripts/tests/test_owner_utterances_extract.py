@@ -242,5 +242,58 @@ class BotTwinTest(unittest.TestCase):
         self.assertFalse(is_bot_twin({**row, "note": None}, {**bot, "note": None}))
         self.assertFalse(is_bot_twin(row, {**bot, "payload": {"extracted": True}}))
 
+
+# --- IMP-010: 理由が空でも、同じ発言・同じ社員・30分以内なら二重（2027-01-03） ---
+# 本番の二重4組（#3448=#3499 ほか）の形を、文を置き換えて写した（理由は空・action は行ごとに違う）
+_EMP_A, _EMP_B = "社員A", "社員B"
+
+
+def _empty_reason_pairs():
+    ex = lambda emp, text, at, act: {"employee": emp, "note": None, "final_text": text, "action": act,
+                                     "decided_at": at, "payload": {"extracted": True}}
+    bot = lambda emp, text, at: {"employee": emp, "note": None, "final_text": text, "action": "decide",
+                                 "decided_at": at, "payload": {"entry": "cli"}}
+    return [
+        (ex(_EMP_A, "この方針でそのまま進めてください", "2026-12-26T13:36:49.108+00:00", "decision"),
+         bot(_EMP_A, "この方針でそのまま進めてください", "2026-12-26T13:37:02.708+00:00")),
+        (ex(_EMP_A, "来週の資料は、この形で大丈夫です。", "2026-12-27T02:25:38.728+00:00", "approval"),
+         bot(_EMP_A, "来週の資料は この形で大丈夫です", "2026-12-27T02:25:53.139+00:00")),
+        (ex(_EMP_B, "ＡＢＣ案で進めて下さい１２３", "2026-12-27T03:01:25.905+00:00", "approval"),
+         bot(_EMP_B, "ABC案で\n進めて下さい123", "2026-12-27T03:01:32.427+00:00")),
+        (ex(_EMP_B, "日程は来月の頭にしてください", "2026-12-27T03:31:30.428+00:00", "decision"),
+         bot(_EMP_B, "日程は来月の頭にしてください", "2026-12-27T03:31:44.801+00:00")),
+    ]
+
+
+class EmptyReasonTwinTest(unittest.TestCase):
+    def test_four_pairs_are_twins(self):
+        for row, bot in _empty_reason_pairs():
+            keep, twins = apply_mod.split_bot_twins([row], [bot])
+            self.assertEqual((keep, twins), ([], [row]))
+
+    def test_short_replies_are_not_twins(self):
+        for text in ("はい", "OK", "ok！", "了解です", "お願いします"):
+            row = {"employee": _EMP_A, "note": None, "final_text": text, "decided_at": "2026-12-27T03:00:00+00:00",
+                   "payload": {"extracted": True}}
+            bot = {**row, "decided_at": "2026-12-27T03:00:10+00:00", "payload": {"entry": "cli"}}
+            self.assertFalse(apply_mod.is_bot_twin(row, bot), text)
+
+    def test_outside_window_other_employee_or_other_text_are_not_twins(self):
+        row, bot = _empty_reason_pairs()[0]
+        self.assertTrue(apply_mod.is_bot_twin(row, bot))
+        self.assertFalse(apply_mod.is_bot_twin(row, {**bot, "decided_at": "2026-12-26T14:07:03+00:00"}))
+        self.assertFalse(apply_mod.is_bot_twin(row, {**bot, "employee": _EMP_B}))
+        self.assertFalse(apply_mod.is_bot_twin(row, {**bot, "final_text": "この方針は見直してください"}))
+        self.assertFalse(apply_mod.is_bot_twin(row, {**bot, "final_text": None}))
+
+    def test_empty_employee_is_out_of_scope(self):
+        row, bot = _empty_reason_pairs()[0]
+        self.assertFalse(apply_mod.is_bot_twin({**row, "employee": None}, {**bot, "employee": None}))
+
+    def test_extracted_existing_row_is_not_a_twin(self):
+        row, bot = _empty_reason_pairs()[0]
+        self.assertFalse(apply_mod.is_bot_twin(row, {**bot, "payload": {"extracted": True}}))
+
+
 if __name__ == "__main__":
     unittest.main()
