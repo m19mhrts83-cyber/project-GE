@@ -41,8 +41,8 @@ test('探す：番号は桁や小文字でも同じ番号だけ。ほかは題�
   assert.equal(matches('', 'KD-0760', 'KD-76'), false);
   assert.equal(matches('', 'KB-0076', 'KD-0076'), false);
   assert.equal(matches('', 'KD-10000', 'kd-10000'), true);
-  assert.equal(matches('関西 No.336 垂水', 'KD-0076', 'No.336'), true);
-  assert.equal(matches('関西 No.337', 'KD-0075', 'No.336'), false);
+  assert.equal(matches('テスト No.336', 'KD-0076', 'No.336'), true);
+  assert.equal(matches('テスト No.337', 'KD-0075', 'No.336'), false);
   assert.equal(matches('x', 'KD-0001', ''), true);
 });
 
