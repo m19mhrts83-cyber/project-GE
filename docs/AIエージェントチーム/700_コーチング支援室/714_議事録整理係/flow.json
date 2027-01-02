@@ -188,7 +188,7 @@
       "trigger": "n04 の整理を見せた後",
       "input": "整理した議事録・置き場の案（内容別・Q3）・二重の確かめの結果（同じ会議らしいページと、読めない置き場）",
       "process": "置き場の案を出す前に、置き場の直下・_Inbox・Notion の検索から同じ会議らしいページを読むだけで探し、当たれば「既にある恐れ（ページのリンク）・見送りの候補」と出す。読めない置き場は番号で示し、確かめは未確認とする（404 を「無い」と扱わない）。整理した議事録と内容別の置き場の案を提示し本人了承を待つ。置き場は案の中から本人が選ぶ。保留・無応答は保存しない。見送ると言われた会議は見送りに記録し二度と出さない。Notion保存了承はTodoist起票の了承を兼ねない。",
-      "output": "了承（番号で apply --select）と選んだ置き場。見送りは skip で ~/.jarvis_state/714/skipped.json",
+      "output": "了承（apply --run <試運転の run_id> --select <試運転の番号>、または --id <会議ID>）と選んだ置き場（省くと案）。見送りは skip で ~/.jarvis_state/714/skipped.json",
       "screen": "チャット",
       "report": "チャット",
       "success": "残す会議が番号で決まる",
@@ -198,7 +198,7 @@
       "implementation": "手動",
       "confirmed": "一部確認",
       "run_state": "未検証",
-      "evidence": "CLAUDE.md §3・714→312（2026-11-22承認）。試運転は承認待ちで止まり、置き場の案は承認用 md に書くだけ。二重の確かめは scripts/jarvis_minutes_714_dup.py（試運転で実行。連携に付いていない置き場は未確認になる）。本線の apply には未組み込み",
+      "evidence": "CLAUDE.md §3・714→312（2026-11-22承認）。試運転は承認待ちで止まり、置き場の案は承認用 md に書くだけ。二重の確かめは scripts/jarvis_minutes_714_dup.py（試運転で実行。連携に付いていない置き場は未確認になる）。本線の apply も同じ確かめをして、強い当たりと見送り分は対象から外す",
       "plain_title": "松野さんが保存を了承する"
     },
     {
@@ -212,8 +212,8 @@
       "source_kind": "tool/api",
       "executor": "scripts/jarvis_meeting_minutes_curate.py apply／recover",
       "trigger": "n05 の了承後。未送分は朝の recover",
-      "input": "整理済みの本文・了承した番号・config/notion_phone_meeting.yaml",
-      "process": "了承後だけNotion保存。保存成功を会議ごと即時記録してから312へ。失敗は渡さない。保存後の配送失敗はoutboxに保持し朝更新で回収。登録済み/見送り済み候補を再提案しない。",
+      "input": "整理済みの本文・了承した試運転の番号（または会議ID）・置き場の一覧・見送りの控え・config/notion_phone_meeting.yaml",
+      "process": "了承後だけNotion保存。見送り分と二重の恐れが強い物は外し、承認した回の案の置き場（当たらない時の案は _Inbox。一覧から消えた・読めない時は書かずに止める）へ、本文の見出しを題にして表・箇条・トグルのブロックで作る。保存成功を会議ごと即時記録してから312へ。失敗は渡さない。保存後の配送失敗はoutboxに保持し朝更新で回収。登録済み/見送り済み候補を再提案しない。",
       "output": "Notion の子ページ・Obsidian の索引1行・控えの saved・312 の送り待ち（.jarvis_state/meeting_todo_outbox.json）・reports/",
       "screen": "Notion（作成の応答まで。画面で見えるかの読み戻しは無い）",
       "report": "失敗は #ops",
@@ -224,7 +224,7 @@
       "implementation": "試運転",
       "confirmed": "一部確認",
       "run_state": "未検証",
-      "evidence": "モックのテスト（scripts/tests/test_meeting_todo.py・test_meeting_minutes_curate.py）と scripts/jarvis_minutes_714_trial.py（予定と置き場の案をファイルに出すだけ）。新しい経路の本番実行は未確認。apply が選んだ置き場へ作る所は未実装（今のコードは _Inbox）",
+      "evidence": "モックのテスト（scripts/tests/test_meeting_todo.py・test_meeting_minutes_curate.py）と scripts/jarvis_minutes_714_trial.py（予定と置き場の案をファイルに出すだけ）。新しい経路の本番実行は未確認。apply は案か本人が選んだ置き場へ作る（scripts/tests/test_minutes_714_apply.py・2027-01-02）",
       "plain_title": "Notion に保存し、候補を渡す"
     },
     {
@@ -317,12 +317,12 @@
   "unconfirmed": [
     {
       "id": "U5",
-      "item": "apply が了承の時に選んだ置き場へ作る所（今の apply は _Inbox だけ。試運転は案を出すまで）",
+      "item": "apply が置き場（特にデータベースの置き場）へ実際に作れるかの本番確認（今はモックと dry-run まで）",
       "related": "n05・n06"
     },
     {
       "id": "U6",
-      "item": "置き場の一覧 config/meeting_places.private.json（git 管理外）が未作成。無い間の案は全部 _Inbox",
+      "item": "置き場の見分けの語の見直し（当たらない会議は _Inbox になる）",
       "related": "n05・n06"
     },
     {

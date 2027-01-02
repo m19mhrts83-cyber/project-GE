@@ -1,5 +1,5 @@
 {
-  "updated": "2027-01-01T00:44:48+09:00",
+  "updated": "2027-01-02T09:58:02+09:00",
   "registry_updated": "2026-10-21",
   "permissions_updated": "2026-10-19",
   "flowforge_base": "https://flowforge-259747770348.asia-northeast1.run.app/",
@@ -8151,7 +8151,7 @@
           },
           {
             "kind": "正本",
-            "destination": "Notion。置き場は了承の時に内容別の案から本人が選ぶ（一覧は非公開 `config/meeting_places.private.json`。無い・当たらない時の案は電話・面談 `_Inbox`）。今の apply は `_Inbox` だけで、選んだ先へ作る所は未実装",
+            "destination": "Notion。置き場は了承の時に内容別の案から本人が選ぶ（一覧は非公開 `config/meeting_places.private.json`。無い・当たらない時の案は電話・面談 `_Inbox`）。apply は承認した回の案（または `--place` で本人が選んだ先）へ作る。消えた・読めない時は書かない",
             "channels": []
           },
           {

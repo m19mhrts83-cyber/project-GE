@@ -509,9 +509,11 @@ class FlowBase(unittest.TestCase):
 
     @staticmethod
     def rows():
+        # 通しは本物の今の時刻で動くので、「最近」の行は固定の日付にしない（2027-01-02 に古い扱いになった）
+        recent = (datetime.now(JST) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S%z")
         return [
             row("甲銀行", "甲 本店", last=OLD), row("乙銀行", "乙 本店", last="2026-12-18T10:00:00+0900"),
-            row("丙銀行", "丙 本店", last=FRESH), row("丁銀行", "丁 本店", last=OLD),
+            row("丙銀行", "丙 本店", last=recent), row("丁銀行", "丁 本店", last=OLD),
         ]
 
     def links(self):

@@ -33,7 +33,7 @@ flowchart TD
   JPR[JPR m4a] --> Scan
   Scan -->|候補あり| Chat[チャット提案]
   Scan -->|候補なし| Skip[無出力で終了]
-  Chat -->|了承| Apply[apply --select N]
+  Chat -->|了承| Apply[apply --run ID --select N]
   Apply --> Notion[Notion 電話面談 Inbox]
   Apply --> Obs[Obsidian 索引1行]
   Chat -->|Action候補| SB[sb_propose 任意]
@@ -51,7 +51,7 @@ flowchart TD
 | 3 | 家族会議・既処理を除外 | CLI | AI | state／YAML |
 | 4 | チャットに提案ブロック | チャット | AI | `📎 議事録整理（714）` |
 | 5 | **了承待ち**（無言作成禁止） | 人 | **人が確かめる** | 番号 or 「起票して」系 |
-| 6 | 了承後 Notion Inbox 作成 | API | AI | `apply --select N`／`notion_phone_meeting.yaml` |
+| 6 | 了承後 Notion の置き場へ作成（承認した回の案。消えた・読めない時は書かずに止める） | API | AI | `apply --run <run_id> --select N`／`notion_phone_meeting.yaml` |
 | 7 | Obsidian 索引1行（任意） | ファイル | AI | Literature／索引パス |
 | 8 | state／`reports/` 更新 | ファイル | AI | `.jarvis_state/meeting_minutes_curate.json` |
 
@@ -74,7 +74,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 export PATH="$HOME/.local/bin:$HOME/.genspark-tool-cli/bin:$PATH"
 ~/selenium_env/venv/bin/python scripts/jarvis_meeting_minutes_curate.py scan --mark-prompted
 # 了承後のみ
-~/selenium_env/venv/bin/python scripts/jarvis_meeting_minutes_curate.py apply --select 1
+~/selenium_env/venv/bin/python scripts/jarvis_meeting_minutes_curate.py apply --run <run_id> --select 1  # 番号は試運転の番号
 ```
 
 （FlowForge 各ノードの磨きはここに追記）
