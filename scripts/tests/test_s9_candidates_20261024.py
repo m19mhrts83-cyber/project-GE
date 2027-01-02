@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sys
 import unittest
+from datetime import datetime, timezone
+from unittest import mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -44,6 +46,53 @@ date: 2026-10-22
 ## 待ちの候補（台帳未反映）
 - 10/22: 福島土地
 """
+
+
+class ReportRoutingTests(unittest.TestCase):
+    NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    ROW = {"name": "架空商事"}
+
+    def _run(self, res, clean, dups, dropped=()):
+        with mock.patch.object(s9, "_post") as post, mock.patch.object(s9, "log_normal") as log:
+            posted = s9.report_or_log(res, clean, dups, 0, list(dropped), now=self.NOW)
+        return posted, post, log
+
+    def test_normal_added_is_logged_not_posted(self):
+        posted, post, log = self._run({"merge": {"ok": True}, "snapshot": {"ok": True}}, [self.ROW], 0)
+        self.assertFalse(posted)
+        post.assert_not_called()
+        log.assert_called_once()
+
+    def test_zero_added_dups_is_logged_not_posted(self):
+        posted, post, log = self._run({}, [], 3)
+        self.assertFalse(posted)
+        post.assert_not_called()
+        log.assert_called_once()
+
+    def test_abnormal_merge_is_posted(self):
+        posted, post, log = self._run({"merge": {"ok": False}}, [self.ROW], 0)
+        self.assertTrue(posted)
+        post.assert_called_once()
+        self.assertIn("要確認", post.call_args[0][1])
+        log.assert_not_called()
+
+    def test_abnormal_snapshot_is_posted(self):
+        posted, post, _ = self._run({"snapshot": {"ok": False}}, [], 1)
+        self.assertTrue(posted)
+        post.assert_called_once()
+
+    def test_nothing_to_report_does_nothing(self):
+        posted, post, log = self._run({}, [], 0)
+        self.assertFalse(posted)
+        post.assert_not_called()
+        log.assert_not_called()
+
+    def test_log_normal_writes_line(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(s9, "STATE_DIR", Path(d)):
+                s9.log_normal("テスト", self.NOW)
+            self.assertIn("テスト", (Path(d) / "s9_candidates_apply_log.jsonl").read_text(encoding="utf-8"))
 
 
 class ParseTests(unittest.TestCase):
