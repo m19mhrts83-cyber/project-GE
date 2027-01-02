@@ -33,7 +33,8 @@
 
 出力:
 - 控え {"accounts": {"sbi_index": …, "bloomo": …}, "updated_at": …}。画面を読んだ時だけ上書きする
-- Supabase の securities_holdings 表（account_id と as_of が同じ行は上書き）
+- Supabase の securities_holdings 表（account_id と as_of が同じ行は上書き）。sbi_index の payload には
+  breakdown（投資信託 fund_jpy／個別株 stock_jpy／見分けられない unknown_jpy）も入る
 - 読めた件数・合計と失敗は標準エラー。残高が入るので、出力も控えも公開の場所へ貼らない
 - 終了コード: 画面の読取や DB の失敗でも 0（週次を止めないため。失敗は標準エラーの FAIL と控えの error で見る）。
   DB へ書く時に JARVIS_SUPABASE_* が無いと 1（控えの更新は済んでいる）、引数の誤りは 2
@@ -72,6 +73,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jarvis_asset_618_values import class_totals, zaim_asset_class  # noqa: E402
 from jarvis_personal_config import personal_value  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
@@ -149,13 +151,17 @@ def push_supabase(snap: dict[str, Any]) -> int:
             continue
         as_of = rec.get("as_of") or date.today().isoformat()
         funds = rec.get("funds") or []
+        payload: dict[str, Any] = {"funds": funds, "url": rec.get("url")}
+        if aid == "sbi_index":
+            # 投資信託と個別株を分けた小計（前の版の控えで asset_class が無い行は unknown）
+            payload["breakdown"] = class_totals(funds)
         sb.table("securities_holdings").upsert(
             {
                 "account_id": aid,
                 "as_of": as_of,
                 "value_jpy": rec.get("value_jpy"),
                 "source": rec.get("source"),
-                "payload": {"funds": funds, "url": rec.get("url")},
+                "payload": payload,
             },
             on_conflict="account_id,as_of",
         ).execute()
@@ -177,15 +183,16 @@ def parse_zaim_funds(text: str) -> list[dict[str, Any]]:
         name = m.group(1).strip()
         if name in ("銘柄", "ファンド名") or name.startswith("銘柄"):
             continue
-        value = _yen(m.group(5))
+        units, nav, value = _yen(m.group(2)), _yen(m.group(4)), _yen(m.group(5))
         if value <= 0 and name == "SBI証券口座分":
             continue
         funds.append(
             {
                 "name": name,
-                "units": _yen(m.group(2)),
+                "units": units,
                 "cost_unit": _yen(m.group(3)),
-                "nav": _yen(m.group(4)),
+                "nav": nav,
+                "asset_class": zaim_asset_class(units, nav, value),
                 "value_jpy": value,
                 "pnl_jpy": int(
                     re.sub(r"[^\d\-]", "", m.group(6).replace("−", "-").replace("+", ""))
@@ -203,6 +210,8 @@ def parse_zaim_funds(text: str) -> list[dict[str, Any]]:
         prev["units"] += f["units"]
         prev["value_jpy"] += f["value_jpy"]
         prev["pnl_jpy"] += f["pnl_jpy"]
+        if prev["asset_class"] != f["asset_class"]:
+            prev["asset_class"] = "unknown"
     return sorted(merged.values(), key=lambda x: -x["value_jpy"])
 
 

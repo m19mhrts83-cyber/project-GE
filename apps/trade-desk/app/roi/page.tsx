@@ -1,5 +1,5 @@
 import Shell from "@/components/Shell";
-import { withoutPaperSnapshots } from "@/lib/paperSnapshots";
+import { loadPortfolioSnapshots, valueBasis } from "@/lib/portfolioSnapshots";
 import { createClient } from "@/lib/supabase/server";
 import { DASHBOARD_URL, fmtMan, fmtPct, fmtYen } from "@/lib/format";
 import {
@@ -52,6 +52,8 @@ type SnapRow = {
   as_of: string;
   value_jpy: number | string | null;
   cost_jpy: number | string | null;
+  source: string | null;
+  note?: string | null;
 };
 
 type FlowRow = {
@@ -85,15 +87,11 @@ export default async function RoiPage() {
     .eq("active", true);
   const nameById = new Map((accounts ?? []).map((a) => [a.id, a.name]));
 
-  const { data: snaps } = await supabase
-    .from("portfolio_snapshots")
-    .select("account_id, as_of, value_jpy, cost_jpy, source")
-    .order("as_of", { ascending: false })
-    .limit(200);
+  const snaps = await loadPortfolioSnapshots(supabase);
 
   const latest = new Map<string, SnapRow>();
   const prev = new Map<string, SnapRow>();
-  for (const row of withoutPaperSnapshots((snaps ?? []) as (SnapRow & { source?: string | null })[]) as SnapRow[]) {
+  for (const row of snaps as SnapRow[]) {
     if (!latest.has(row.account_id)) {
       latest.set(row.account_id, row);
       continue;
@@ -592,7 +590,10 @@ export default async function RoiPage() {
                   return (
                     <tr key={id}>
                       <td>{nameById.get(id) || id}</td>
-                      <td className="num">{fmtYen(value)}</td>
+                      <td className="num">
+                        {fmtYen(value)}
+                        {s ? <div className="meta">{valueBasis({ ...s, value_jpy: s.value_jpy ?? 0 }).text}</div> : null}
+                      </td>
                       <td className="num">{fmtYen(cost)}</td>
                       <td className="num">{fmtYen(gain)}</td>
                       <td className="num">{fmtPct(simple)}</td>

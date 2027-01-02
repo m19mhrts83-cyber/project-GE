@@ -3,7 +3,7 @@ import Icon from "@/components/Icon";
 import HomeUrgentCard, { type UrgentItem } from "@/components/HomeUrgentCard";
 import EnqueueJobButton from "@/components/EnqueueJobButton";
 import JobFailBanner from "@/components/JobFailBanner";
-import { withoutPaperSnapshots } from "@/lib/paperSnapshots";
+import { loadPortfolioSnapshots, staleSummary, valueBasis, type PortfolioSnapRow } from "@/lib/portfolioSnapshots";
 import { createClient } from "@/lib/supabase/server";
 import { fmtYen, fmtYenSigned } from "@/lib/format";
 import { fetchAllPages } from "@/lib/fetchAllPages";
@@ -87,7 +87,7 @@ export default async function HomePage() {
 
   const [
     { data: accounts },
-    { data: snaps },
+    snaps,
     { data: themes },
     { data: consults },
     { data: annualDone },
@@ -113,11 +113,7 @@ export default async function HomePage() {
       .from("portfolio_accounts")
       .select("id, name, kind")
       .eq("active", true),
-    supabase
-      .from("portfolio_snapshots")
-      .select("account_id, as_of, value_jpy, source")
-      .order("as_of", { ascending: false })
-      .limit(80),
+    loadPortfolioSnapshots(supabase, 80),
     supabase
       .from("kurashift_themes")
       .select(
@@ -371,8 +367,10 @@ export default async function HomePage() {
     string,
     { as_of: string; value_jpy: number; source: string | null }
   >();
-  for (const row of withoutPaperSnapshots(snaps)) {
+  const latestRows: PortfolioSnapRow[] = [];
+  for (const row of snaps) {
     if (!latestByAccount.has(row.account_id)) {
+      latestRows.push(row);
       latestByAccount.set(row.account_id, {
         as_of: row.as_of,
         value_jpy: Number(row.value_jpy),
@@ -389,6 +387,7 @@ export default async function HomePage() {
   const assetAccountIds = (accounts ?? [])
     .map((a) => a.id)
     .filter((id) => !isLoanAccount(id));
+  const basisById = new Map(latestRows.map((r) => [r.account_id, valueBasis(r).text]));
   // 口座マスタを正にし、スナップが無い口座も一覧に出す（合計は取得済みのみ）
   const assetRows = assetAccountIds
     .map((id) => {
@@ -396,7 +395,7 @@ export default async function HomePage() {
       return {
         id,
         name: nameById.get(id) || id,
-        as_of: snap?.as_of ?? null,
+        basisText: basisById.get(id) ?? null,
         value_jpy: snap?.value_jpy ?? null,
         source: snap?.source ?? null,
         weeklyStatus: weeklySourceById[id]?.status ?? null,
@@ -404,6 +403,7 @@ export default async function HomePage() {
     })
     .sort((a, b) => (b.value_jpy ?? -1) - (a.value_jpy ?? -1));
   const total = assetRows.reduce((s, r) => s + (r.value_jpy ?? 0), 0);
+  const assetStaleNote = staleSummary(latestRows.filter((r) => assetAccountIds.includes(r.account_id)));
   const assetKnownCount = assetRows.filter((r) => r.value_jpy != null).length;
 
   const loanRows = [...latestByAccount.entries()]
@@ -650,6 +650,7 @@ export default async function HomePage() {
             <dt>
               資産合計（{assetKnownCount}/{assetRows.length}口座）
               {partialWarn ? " ⚠️一部未取得の可能性" : ""}
+              {assetStaleNote ? ` ⚠️${assetStaleNote}` : ""}
             </dt>
             <dd>{fmtYen(total)}</dd>
           </div>
@@ -1212,6 +1213,7 @@ export default async function HomePage() {
         </header>
         <p className="meta" style={{ marginTop: 6 }}>
           取得済み {assetKnownCount}/{assetRows.length}口座 · 契約者貸付は合計外
+          {assetStaleNote ? ` · ⚠️ ${assetStaleNote}` : ""}
           {partialWarn ? " · ⚠️ 週次の一部ソース未完了の可能性" : ""}
         </p>
         <table style={{ marginTop: 10 }}>
@@ -1238,7 +1240,7 @@ export default async function HomePage() {
                   <td>
                     {r.value_jpy != null ? fmtYen(r.value_jpy) : "—"}
                   </td>
-                  <td className="meta">{r.as_of ?? "—"}</td>
+                  <td className="meta">{r.basisText ?? "—"}</td>
                   <td className="meta">
                     {r.weeklyStatus === "ok"
                       ? "✅"

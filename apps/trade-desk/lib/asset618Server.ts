@@ -44,7 +44,7 @@ export async function loadNumericStatus(client: SupabaseClient, userId: string):
       if (!dates[0] || !dates.every(x => /^\d{4}-\d\d-\d\d$/.test(x))) throw new Error('invalid date');
       const valueKey = table === 'portfolio_snapshots' ? 'value_jpy' : 'balance_jpy';
       const [{data: snapshots,error},{data: accounts}] = await Promise.all([
-        client.from(table).select(`account_id,as_of,${valueKey},source`).in('account_id',ids).gte('as_of',dates[0]).lte('as_of',dates[dates.length-1]).limit(10000),
+        client.from(table).select(`account_id,as_of,${valueKey},source`).in('account_id',ids).in('as_of',[...new Set(dates)]).limit(1000),
         client.from(table === 'portfolio_snapshots' ? 'portfolio_accounts' : 'liquidity_accounts').select('id,name').in('id',ids),
       ]);
       for (const account of accounts || []) labels.set(`${table}|${account.id}`,account.name);

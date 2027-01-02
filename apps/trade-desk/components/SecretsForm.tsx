@@ -12,6 +12,24 @@ type Field = {
 
 type Group = { title: string; hint?: string; fields: Field[] };
 
+const DATE_HINT = "例 2026-04-21";
+
+function manualFields(prefix: string, name: string): Field[] {
+  return [
+    { key: `${prefix}_JPY`, label: `${name} 金額（円）` },
+    { key: `${prefix}_AS_OF`, label: `${name} 基準日`, placeholder: DATE_HINT },
+    { key: `${prefix}_KIND`, label: `${name} 種類`, placeholder: "解約返戻金／積立金／時価" },
+    { key: `${prefix}_LOAN_BASIS`, label: `${name} 貸付の控除`, placeholder: "控除前／控除後／貸付なし" },
+  ];
+}
+
+function manualLoanFields(prefix: string, name: string): Field[] {
+  return [
+    { key: `${prefix}_JPY`, label: `${name} 貸付残高（円・無ければ 0）` },
+    { key: `${prefix}_AS_OF`, label: `${name} 貸付残高の基準日`, placeholder: DATE_HINT },
+  ];
+}
+
 const GROUPS: Group[] = [
   {
     title: "ソニー生命",
@@ -50,10 +68,22 @@ const GROUPS: Group[] = [
       { key: "PRUDENTIAL_PASSWORD_1", label: "真治 パスワード", type: "password" },
       { key: "PRUDENTIAL_USERNAME_2", label: "千景 ログインID" },
       { key: "PRUDENTIAL_PASSWORD_2", label: "千景 パスワード", type: "password" },
-      { key: "PRUDENTIAL_VALUE_JPY", label: "（予備）真治 評価額手登録" },
-      { key: "PRUDENTIAL_LOAN_JPY", label: "（予備）真治 貸付手登録" },
-      { key: "PRUDENTIAL_CHIKAGE_VALUE_JPY", label: "（予備）千景 評価額手登録" },
-      { key: "PRUDENTIAL_CHIKAGE_LOAN_JPY", label: "（予備）千景 貸付手登録" },
+    ],
+  },
+  {
+    title: "保険の値の手入力（プルデンシャル・ソニー）",
+    hint: "ハガキや試算で確かめた値。「基準日」はその値が何日時点か（入力した日ではない）。基準日が無い値は保存されません。値を直したら基準日も直してください。",
+    fields: [
+      ...manualFields("PRUDENTIAL_VALUE", "プルデンシャル 本人"),
+      ...manualLoanFields("PRUDENTIAL_LOAN", "プルデンシャル 本人"),
+      ...manualFields("PRUDENTIAL_CHIKAGE_VALUE", "プルデンシャル 配偶者"),
+      ...manualLoanFields("PRUDENTIAL_CHIKAGE_LOAN", "プルデンシャル 配偶者"),
+      ...manualFields("SONYLIFE_VALUE", "ソニー 本人 一時払"),
+      ...manualFields("SONYLIFE_SOVANI_VALUE", "ソニー 本人 SOVANI"),
+      ...manualLoanFields("SONYLIFE_LOAN", "ソニー 本人"),
+      ...manualFields("SONYLIFE_CHIKAGE_VALUE", "ソニー 配偶者"),
+      ...manualLoanFields("SONYLIFE_CHIKAGE_LOAN", "ソニー 配偶者"),
+      ...manualFields("SONYLIFE_SOVANI_KIDS_VALUE", "ソニー 子ども SOVANI"),
     ],
   },
 ];

@@ -265,12 +265,16 @@ def _page_looks_like_otp(page) -> bool:
 
 
 def login_rejected(page) -> bool:
-    """送信後も画面に見えているログイン失敗メッセージ（code:LG-020 等）。MFA 画面なら False。"""
+    """送信後も画面に見えているログイン失敗メッセージ（code:LG-020 等）。MFA の送信先選択画面なら False。
+
+    ログイン画面には「2段階認証について」のお知らせが常に出ているので、その語では判定しない
+    （2026-12-28: 拒否を「OTP の失敗」と取り違えた）。
+    """
     try:
         body = page.inner_text("body") or ""
     except Exception:
         return False
-    if "認証コードの送信先選択" in body or "2段階認証" in body:
+    if "認証コードの送信先選択" in body:
         return False
     return "またはパスワードが正しくありません" in body
 
