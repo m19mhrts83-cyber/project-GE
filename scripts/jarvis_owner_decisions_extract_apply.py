@@ -27,6 +27,7 @@ import hashlib
 import json
 import re
 import sys
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -105,6 +106,17 @@ def _norm_reason(t: str | None) -> str:
     return re.sub(r"[\W_]+", "", t or "")
 
 
+# IMP-010: 理由が空でも、発言そのもの（final_text）が同じなら二重とみる。
+# 「はい」「OK」「了解」のような短い返事は、別々の判断でも同じ文になるので対象にしない。
+# 正規化後の長さがこの値未満の発言は比較しない（本番の二重5組は最短でも15字）。
+MIN_TEXT_LEN = 8
+
+
+def _norm_text(t: str | None) -> str:
+    """発言の比較用: 全角半角(NFKC)・大文字小文字・空白・改行・句読点・記号の違いを落とす。"""
+    return re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", t or "")).casefold()
+
+
 def _parse_dt(v: Any) -> datetime | None:
     try:
         return datetime.fromisoformat(str(v).replace("Z", "+00:00"))
@@ -115,7 +127,8 @@ def _parse_dt(v: Any) -> datetime | None:
 def is_bot_twin(row: dict, existing: dict) -> bool:
     """足そうとする行 row が、ボットがその場で書いた既存行 existing と同じ判断なら True。
 
-    条件: 同じ社員（ボット）・理由文が正規化して一致（空は一致にしない）・時刻±30分。
+    条件: 同じ社員（ボット）・時刻±30分・理由文が正規化して一致。
+    理由が空の時は、発言（final_text）が正規化して一致（短い返事は除く）。
     ファイルの判断表から入った行（entry=from_file）は時刻が日付だけ（正午固定）なので、同じ日（JST）で見る。
     抽出で入った行（payload.extracted）は二重防止キーで見るので対象外。
     """
@@ -126,8 +139,14 @@ def is_bot_twin(row: dict, existing: dict) -> bool:
     if not emp or emp != existing.get("employee"):
         return False
     r1, r2 = _norm_reason(row.get("note")), _norm_reason(existing.get("note"))
-    if not r1 or r1 != r2:
-        return False
+    if r1:
+        if r1 != r2:
+            return False
+    else:
+        # 理由が空: 発言の言葉が同じ（短い返事は除く）時だけ二重とみる。社員名が空の形は上で除外済み。
+        f1, f2 = _norm_text(row.get("final_text")), _norm_text(existing.get("final_text"))
+        if len(f1) < MIN_TEXT_LEN or f1 != f2:
+            return False
     t1, t2 = _parse_dt(row.get("decided_at")), _parse_dt(existing.get("decided_at"))
     if t1 is None or t2 is None:
         return False
@@ -152,7 +171,7 @@ def fetch_nearby(sb, rows: list[dict]) -> list[dict]:
     if not times or not emps:
         return []
     lo, hi = min(times) - timedelta(days=1), max(times) + timedelta(days=1)
-    res = (sb.table("owner_decisions").select("employee,note,decided_at,payload")
+    res = (sb.table("owner_decisions").select("employee,note,final_text,decided_at,payload")
            .in_("employee", emps).gte("decided_at", lo.isoformat()).lte("decided_at", hi.isoformat()).execute())
     return list(getattr(res, "data", None) or [])
 
