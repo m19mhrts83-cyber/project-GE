@@ -481,6 +481,7 @@ def apply_from_gmail(*, dry_run: bool, days: int, reprocess: bool, notify_fn=Non
         state["fail_counts"] = {k: v for k, v in fail_counts.items() if k in seen}
         state["fail_notified_ids"] = sorted(notified & seen)[-200:]
         save_state(state)
+        _share_import_time(str(state.get("last_run_at") or ""))
 
     relay: dict[str, Any] = {"enabled": intake_relay_enabled()}
     if relay["enabled"] and not dry_run:
@@ -525,6 +526,16 @@ def apply_from_gmail(*, dry_run: bool, days: int, reprocess: bool, notify_fn=Non
         print("- 新規メールなし（またはすべて処理済み）")
     print(f"BUCHO_MAIL_APPLY:{json.dumps(summary, ensure_ascii=False)}")
     return summary
+
+
+def _share_import_time(last_run_at: str) -> None:
+    """取込時刻を sync_meta に置く。GHA の 516 見守りが取込待ちの送信を赤にしないため（2026-12-29）。"""
+    try:
+        import jarvis_vendor_outreach_stall_runner as stall
+
+        stall.remember_mark_import(last_run_at)
+    except Exception as e:  # 失敗しても取込は止めない
+        print(f"# grok_bucho share import time soft-fail: {e}", file=sys.stderr)
 
 
 def _soft_stall_evening_after_marks(marks_applied: int) -> None:

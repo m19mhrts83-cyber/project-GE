@@ -50,6 +50,8 @@ jobs:
 
       - name: Vendor outreach stall (watch)
         env:
+          # 平日数・「本日」は JST で数える（UTC だと夜の実行で1日ずれる。2026-12-29）
+          TZ: Asia/Tokyo
           JARVIS_SUPABASE_URL: ${{ secrets.JARVIS_SUPABASE_URL }}
           JARVIS_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.JARVIS_SUPABASE_SERVICE_ROLE_KEY }}
           # リポ変数 supabase: S2/S9 は業者表を直接読む（必須）
