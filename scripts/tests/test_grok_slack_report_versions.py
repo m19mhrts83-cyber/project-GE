@@ -29,6 +29,10 @@ class ReportVersionTests(unittest.TestCase):
         self.patch(g, "folder", side_effect=lambda name: self.inbox if name == "inbox_from_grok" else self.archive)
         # No subprocess / real Slack call, even if a test forgets its own mock.
         self.post = self.patch(g, "post_slack", return_value={"ok": True})
+        # 版照合の確認なので #report の出し分け（アイテム885）は旧の出し方にして投稿を数える
+        env = patch.dict("os.environ", {g.QUIET_ENV: "0"})
+        env.start()
+        self.addCleanup(env.stop)
 
     def patch(self, *args, **kwargs):
         mock = patch.object(*args, **kwargs)
