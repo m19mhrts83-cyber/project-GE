@@ -8,7 +8,9 @@ Jarvis 側に取り込み口が無く、台帳（config/kurashift_mgmt_vendor_li
   - はっきりした候補（メールかフォームあり・重複なし）→ 台帳へ status=pending で自動追加
   - 判断が要る候補（関連／片方だけ／後回し／要確認）→ #consult に候補カードを出し、
     松野が［採用］［見送り］ボタンで判断（ボタン → kurashift_jobs → jarvis_s9_decision_apply.py）
-  - 送らない候補（電話のみ・売買専門）→ 台帳に入れず #report に1行（consult しない）
+  - 送らない候補（電話のみ・売買専門）→ 台帳に入れず実行ログに1行（consult しない）
+  - 正常・追加0件は #report に出さず実行ログ（s9_candidates_apply_log.jsonl）へ。
+    異常（追加失敗・写し更新失敗）だけ #report（アイテム885）
   - 大手／全国は自動で台帳へ（2026-10-24 松野指示。地場優先は送信順ではなく内容で見る）
   - 処理した MD は 90_archive/inbox_from_grok へ
 
@@ -246,6 +248,50 @@ def build_report(
     return "\n".join(lines)
 
 
+def is_abnormal(res: dict[str, Any]) -> str:
+    """異常の理由（空なら正常）。台帳の書き込み失敗・写しの更新失敗は人が見る。"""
+    merge = res.get("merge")
+    if isinstance(merge, dict) and merge.get("ok") is False:
+        return "台帳への追加に失敗"
+    shot = res.get("snapshot")
+    if isinstance(shot, dict) and shot.get("ok") is False:
+        return "画面用の写しの更新に失敗"
+    return ""
+
+
+def log_normal(line: str, now: datetime) -> None:
+    """正常・追加0件は #report に出さず、標準エラーと状態ファイルに1行残す。"""
+    print(f"[s9_candidates] {line}", file=sys.stderr)
+    try:
+        path = STATE_DIR / "s9_candidates_apply_log.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"at": now.astimezone(JST).isoformat(timespec="seconds"), "line": line}, ensure_ascii=False) + "\n")
+    except OSError as e:
+        print(f"[s9_candidates] log write failed: {e}", file=sys.stderr)
+
+
+def report_or_log(
+    res: dict[str, Any],
+    clean: list[dict[str, Any]],
+    dups: int,
+    consult: int,
+    dropped: list[tuple[dict[str, Any], str]],
+    *,
+    now: datetime,
+) -> bool:
+    """異常のときだけ #report へ。正常・追加0件は実行ログへ。投稿したら True。"""
+    if not (clean or dups or dropped):
+        return False
+    text = build_report(clean, dups, consult, dropped)
+    why = is_abnormal(res)
+    if why:
+        _post("report", f"{text}\n要確認: {why}")
+        return True
+    log_normal(text.replace("\n", " / "), now)
+    return False
+
+
 def _post(channel: str, text: str) -> int:
     return subprocess.run(
         [sys.executable, str(REPO / "scripts" / "jarvis_slack_webhook_post.py"), "--channel", channel, "--agent", "516", "--text", text],
@@ -340,8 +386,7 @@ def main() -> int:
             res["snapshot"] = snap.push(snap_items, now=now_utc)  # 画面用。失敗しても取り込みは続行
             merged = res["snapshot"].pop("_merged", None)
         if args.post:
-            if clean or dups or dropped:
-                _post("report", build_report(clean, dups, len(consult), dropped))
+            report_or_log(res, clean, dups, len(consult), dropped, now=now_utc)
             if consult:
                 items = [
                     {**row, "n": n, "why": why, "source_md": md}
