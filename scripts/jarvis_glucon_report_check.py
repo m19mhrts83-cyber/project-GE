@@ -26,10 +26,17 @@ JST = ZoneInfo("Asia/Tokyo")
 TITLE_DATE_RE = re.compile(r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*グルコン")
 
 
+def env_path() -> Path:
+    """秘密・設定の .env。launchd/glucon_journal_sync_runner.sh と同じ順（JARVIS_ENV_FILE → JARVIS_PRIVATE_ENV_FILE → リポ直下）。"""
+    raw = (os.environ.get("JARVIS_ENV_FILE") or os.environ.get("JARVIS_PRIVATE_ENV_FILE") or "").strip()
+    return Path(raw).expanduser() if raw else ENV_PATH
+
+
 def load_env() -> None:
-    if not ENV_PATH.exists():
+    path = env_path()
+    if not path.is_file():
         return
-    for line in ENV_PATH.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
