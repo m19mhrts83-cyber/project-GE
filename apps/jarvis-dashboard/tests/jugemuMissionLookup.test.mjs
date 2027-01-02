@@ -153,6 +153,26 @@ test("アイテムで複数当たった時は、操作の答えを除いた一�
   assert.equal((await look({ target_type: "item", target_id: "31" })).current_decision_id, null); // 一番新しい答えが保留なら、古い版を「今」と言わない
 });
 
+test("今の版でない古い答えは、問いの文が違っても・名指ししても「使ってよい」にならない。今の版を取り消した後も戻らない", async () => {
+  const q31 = { target_type: "item", target_id: "31" };
+  const view = async (q) => (await look(q)).rows.map((x) => [x.decision_id, x.current, x.reusable, x.not_reusable_reason]);
+  await db.query("delete from public.owner_decisions where id = 42"); // 前のテストの保留の行
+  assert.deepEqual(await view(q31), [[32, true, true, null], [31, false, false, "not_current"], [30, false, false, "not_current"]]);
+  const old = await look({ ...q31, decision_id: 30 });
+  assert.deepEqual([old.result, old.reusable, old.rows[0].reusable, old.rows[0].not_reusable_reason, old.rows[0].decision], ["not_reusable", false, false, "not_current", "この版で送る"]); // 履歴としては読める
+  assert.deepEqual([(await look({ ...q31, decision_id: 32 })).result, (await look({ ...q31, decision_id: 32 })).reusable], ["reusable", true]);
+  // 「次回も」の答えでも、題目や ID だけで引いても同じ
+  await put(36, { surface: "orca_item", action: "answer", target_type: "item", target_id: "31", subject: "架空アイテム31", ai_proposal: "色は?", final_text: "赤", decided_at: "2026-11-30T00:00:00Z", payload: { scope: "standing" } });
+  for (const q of [{ decision_id: 36 }, { ...q31, decision_id: 36 }, { topic: "架空アイテム31", decision_id: 36 }]) assert.deepEqual(await view(q), [[36, false, false, "not_current"]]);
+  // 32 を取り消す
+  await put(35, { surface: "orca_item", action: "revoke", target_type: "item", target_id: "31", subject: "架空アイテム31", ai_proposal: "直した版を送りますか", final_text: "やめる", decided_at: "2026-12-08T00:00:00Z", payload: { revokes: 32 } });
+  for (const q of [q31, { topic: "架空アイテム31" }, ...[30, 31, 32, 36].flatMap((d) => [{ decision_id: d }, { ...q31, decision_id: d }])]) {
+    const r = await look(q);
+    assert.deepEqual([r.reusable, r.current_decision_id, r.rows.filter((x) => x.reusable || x.current)], [false, null, []], JSON.stringify(q));
+  }
+  assert.deepEqual(await view({ ...q31, decision_id: 30 }), [[30, false, false, "not_current"]]);
+});
+
 test("今の版は論点ごとに1つ。画面と照会で同じ判断 ID になり、取り消した後に古い版が戻らない", async () => {
   const same = async (label) => {
     const now = "2027-01-02T12:00:00+09:00";

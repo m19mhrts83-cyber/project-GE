@@ -224,6 +224,8 @@ begin
   ), ranked as (
     select h.*, case when h.state <> 'decided' then h.state
                      when h.private_text then 'text_withheld'
+                     -- 今の版でない答えは、履歴として読めても使わない。対象や ID で名指ししても同じ
+                     when not h.is_current then 'not_current'
                      when h.scope = 'standing' or h.same_case then null
                      when h.scope = 'once' then 'once_only' else 'scope_unknown' end as why0
       from hit h
