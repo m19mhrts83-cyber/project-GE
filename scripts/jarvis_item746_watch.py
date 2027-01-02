@@ -17,7 +17,7 @@ def healthy_run(runs, now):
     if run.get('conclusion') != 'success' or run.get('displayTitle') != 'item746 heartbeat ok':
         return False
     at = datetime.fromisoformat(run['createdAt'].replace('Z', '+00:00'))
-    return (timedelta(0) <= now - at <= timedelta(minutes=100)
+    return (timedelta(0) <= now - at <= timedelta(minutes=75)
             and at.astimezone(JST).date() == now.astimezone(JST).date())
 
 

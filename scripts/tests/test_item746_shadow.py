@@ -141,7 +141,9 @@ class ShadowTest(unittest.TestCase):
     def test_heartbeat_requires_success_and_recency(self):
         run = dict(event='workflow_dispatch', conclusion='success', displayTitle='item746 heartbeat ok', createdAt=self.now.isoformat())
         self.assertTrue(w.healthy_run([run], self.now))
-        self.assertFalse(w.healthy_run([run], self.now + timedelta(minutes=101)))
+        self.assertFalse(w.healthy_run([run], self.now + timedelta(minutes=76)))
+        late = {**run, 'createdAt': '2027-01-05T21:45:00+09:00'}
+        self.assertFalse(w.healthy_run([late], datetime(2027, 1, 5, 23, 15, tzinfo=s.JST)))
         self.assertFalse(w.healthy_run([{**run, 'conclusion': 'failure'}], self.now))
         self.assertFalse(w.healthy_run([{**run, 'event': 'pull_request'}], self.now))
         self.assertFalse(w.healthy_run([run, {**run, 'conclusion': 'failure',

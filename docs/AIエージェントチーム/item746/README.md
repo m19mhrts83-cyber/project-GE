@@ -108,7 +108,7 @@ JSONの追加項目も証跡として保持する。天気と通知数以外の�
 旧天気の投稿なしが台帳で確認できた場合も赤にする。
 結果を `watch/YYYY-MM-DD.json` に置く。起動しただけでは成功にならない。
 1時間ごとに「ok/failed」だけをGHAの `item746-shadow-watch.yml` へworkflow_dispatchする。
-GHAは別のscheduleから同日100分以内の成功heartbeatを要求し、Mac停止・heartbeat途絶でも赤になる。
+GHAは別のscheduleから同日75分以内の成功heartbeatを要求し、Mac停止・heartbeat途絶でも赤になる。
 GHA起動権限がない／ネット断のときも次のGHA見張りが欠測を検出する。Slack等へは送信しない。
 **GitHubの失敗通知を大佐が受け取れるかは未確認**。標準通知の受信先を確認するまで「人が当日気づいた」とは数えない。
 
