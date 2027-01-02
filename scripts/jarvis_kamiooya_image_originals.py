@@ -21,8 +21,16 @@ def original_url(url):
     return urlunsplit((u.scheme,u.netloc,path,'','')) if n else None
 
 
+# 開く前に読める形式を絞る（TIFF・PSD・EPS などの読み取り部を外部の画像に通さない）。MPO は JPEG の読み取り部が返すので 'MPO' は書かない（書くと KeyError）
+OPEN_FORMATS=('JPEG','PNG','WEBP')
+
+
 def image_info(data):
-    with Image.open(io.BytesIO(data)) as im:
+    try:
+        im=Image.open(io.BytesIO(data),formats=OPEN_FORMATS)
+    except Image.UnidentifiedImageError:
+        raise ValueError('unsupported_image') from None
+    with im:
         if im.format not in ('JPEG','MPO','PNG','WEBP') or im.width*im.height>60_000_000:
             raise ValueError('unsupported_image')
         size=im.size;fmt=im.format;im.verify()
