@@ -84,9 +84,10 @@ ERROR_RE = re.compile(
 # 「failed=0」「failed: なし」のような正常の集計行はエラーとみなさない。
 # `"errors": []` の空の一覧も正常（2026-12-05: 取込結果の行が ×231 の誤検知）
 # JSON の `"streams_failed": 0` も正常（2026-11-14: openchat_sync が毎週 ×20 前後の誤検知）
+# JSON の `"error": ""`（空の理由）も正常（2027-01-02: vpoint_routine の結果の行が ×11 の誤検知）
 # `fails=なし` も正常（2026-12-12: 111 夜の集計行「night_pipeline counts: … fails=なし」が ×14 の誤検知）
 ZERO_COUNT_RE = re.compile(
-    r"(?<![a-z])(fails?|failed|errors?)\"?\s*[=:]?\s*(0(?!\d)|なし|\[\])", re.I
+    r"(?<![a-z])(fails?|failed|errors?)\"?\s*[=:]?\s*(0(?!\d)|なし|\[\]|\"\"(?!\"))", re.I
 )
 # 行頭に [ok]／[update]／✅ の印がある行は「処理できた」の記録。処理した項目の名前に fail が入っていても
 # エラーではない（2026-11-21: 部長ブリッジの「· [ok] gha_workflow_fail」が ×84 の誤検知）
@@ -124,6 +125,9 @@ AI_NOT_CALL_RE = re.compile(
     r"|re\.compile\(|^\s*r[\"']"
     r"|[\"'@.]anthropic\.com[\"']"
     r"|cursor-agent\s*[ぁ-んァ-ヶ一-龠]"
+    # 2027-01-02: アプリの識別子（com.openai.…）・探す関数の定義・探す名前の一覧・表示の文言・変数の説明
+    r"|com\.openai\.|^\s*find_cursor_agent\(\)\s*\{|^\s*for\s+\w+\s+in\s+agent\s+cursor-agent\b"
+    r"|claude -p\s*など|^\s*JARVIS_[A-Z_]+\s{2,}"
 )
 
 
