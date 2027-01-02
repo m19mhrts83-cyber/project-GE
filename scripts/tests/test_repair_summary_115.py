@@ -3,6 +3,7 @@
 本物のやり取り・OneDrive・Slack・Gmail には触れない（架空の名前の一時フォルダだけ）。
 """
 import ast
+from unittest import mock
 import json
 import re
 import sys
@@ -156,13 +157,17 @@ class Run115Test(unittest.TestCase):
             sent = []
             post = lambda ch, color, text: sent.append((ch, text)) or True
             rec = self.go(root, base, dry_run=False, post=post)
-            self.assertEqual([c for c, _ in sent], ["report", "consult"])
-            self.assertEqual(rec["writes"]["slack"], 2)
-            self.assertIn("架空工務店", sent[1][1])
-            self.assertNotIn("屋根", sent[0][1] + sent[1][1])  # 要旨・本文は Slack に出さない
-            self.assertIn("次: 人判断のみ", sent[1][1])
+            # 正常（✅済）の #report は出さない。判断が要る #consult だけ出る
+            self.assertEqual([c for c, _ in sent], ["consult"])
+            self.assertEqual(rec["writes"]["slack"], 1)
+            self.assertIn("架空工務店", sent[0][1])
+            self.assertNotIn("屋根", sent[0][1])  # 要旨・本文は Slack に出さない
+            self.assertIn("次: 人判断のみ", sent[0][1])
+            n09 = next(s for s in rec["steps"] if s["node"] == "n09")
+            self.assertEqual(n09["quiet_logged"], 1)  # 出さなかった正常は実行記録に残る
+            self.assertIn("✅済", (root / "out/20261223_slack.txt").read_text(encoding="utf-8"))
             self.go(root, base, dry_run=False, post=post)       # 同じ日は重ねない
-            self.assertEqual(len(sent), 2)
+            self.assertEqual(len(sent), 1)
             self.assertTrue((root / "out/20261223_summary.md").is_file())
 
     def test_no_consult_without_waiting_and_word_only_partner_goes_to_check(self):
@@ -173,8 +178,8 @@ class Run115Test(unittest.TestCase):
             rec = self.go(root, base, dry_run=False, post=lambda ch, color, text: sent.append((ch, text)) or True)
             by = {s["node"]: s for s in rec["steps"]}
             self.assertEqual((by["n05"]["waiting"], by["n05"]["to_check"], by["n05"]["check_waiting"]), (0, 1, 1))
-            self.assertEqual([c for c, _ in sent], ["report"])
-            self.assertIn("要確認", sent[0][1])
+            self.assertEqual(sent, [])  # 正常のみ → 何も出さない（記録には残る）
+            self.assertIn("要確認", (root / "out/20261223_slack.txt").read_text(encoding="utf-8"))
 
     def test_failed_post_is_failed_and_retried(self):
         with tempfile.TemporaryDirectory() as t:
@@ -184,7 +189,21 @@ class Run115Test(unittest.TestCase):
             self.assertEqual(rec["result"], "failed")
             sent = []
             self.go(root, base, dry_run=False, post=lambda ch, *_a: sent.append(ch) or True)
+            self.assertEqual(sent, ["consult"])
+
+    def test_rollback_env_posts_normal_report(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            base = make_tree(root)
+            sent = []
+            with mock.patch.dict("os.environ", {"JARVIS_REPORT_QUIET_100": "0"}):
+                self.go(root, base, dry_run=False, post=lambda ch, c, x: sent.append(ch) or True)
             self.assertEqual(sent, ["report", "consult"])
+
+    def test_partial_and_failed_still_reach_slack(self):
+        msgs = [("report", "yellow", "途中"), ("ops", "red", "止まった")]
+        keep, logged = m.split_quiet(msgs)
+        self.assertEqual((keep, logged), (msgs, []))
 
     def test_base_dir_prefers_env(self):
         self.assertEqual(m.base_dir({"YORITOORI_BASE_PATH": "/x/y"}), Path("/x/y"))

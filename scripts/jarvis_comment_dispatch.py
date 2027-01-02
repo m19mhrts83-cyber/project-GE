@@ -40,6 +40,8 @@
   L2: JARVIS_COMMENT_DISPATCH_PHASE_B_CMD／_PHASE_B_MAX（既定3）／_CLOUD_L2=0
   611 配車の呼び出しを止める: JARVIS_COMMENT_DISPATCH_611=0
   同一内容でも再掲: JARVIS_COMMENT_DISPATCH_SLACK_REPOST=1
+  Slack に出すのは「判断待ち」のコメントと Phase B の失敗・failover だけ（受付・メモはログと Todoist に残る）。
+    受付・メモも出す元の形に戻す: JARVIS_COMMENT_DISPATCH_REPORT_ALL=1
 
 入口: todoist_webhook_events／Slack FB スレ
 確認: L1 Ack 自動。L2 は許可リスト＋--phase-b。対外・金は人
@@ -66,7 +68,10 @@ REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
-from jarvis_todoist_webhook_handle import is_agent_comment  # noqa: E402  （【318】などの AI 記録コメントの見分け）
+from jarvis_todoist_webhook_handle import (  # noqa: E402  （AI 記録コメント・自分の投稿の見分け）
+    _jarvis_uids,
+    is_agent_comment,
+)
 STATE = Path(
     os.path.expanduser(
         os.environ.get("JARVIS_COMMENT_DISPATCH_STATE")
@@ -436,11 +441,40 @@ def summarize_note(row: dict[str, Any]) -> dict[str, Any]:
         "task_title": str(item.get("content") or "")[:80],
         "comment": str(ed.get("content") or "").strip(),
         "from_name": str(initiator.get("full_name") or ""),
+        "posted_uid": str(ed.get("posted_uid") or initiator.get("id") or ""),
         "kind": classify_todoist_comment(str(ed.get("content") or "")),
     }
 
 
 _PHASE_B_OK_PREFIXES = ("local_ok", "cloud_ok", "skip_not_allowlisted", "dry-run", "hook_rc=0")
+
+
+def _phase_b_ok(result: str) -> bool:
+    # main は「row_id:結果」で渡すので、行番号を外した形でも見る
+    r = str(result)
+    return r.startswith(_PHASE_B_OK_PREFIXES) or r.partition(":")[2].startswith(_PHASE_B_OK_PREFIXES)
+
+
+def slack_targets(
+    notes: list[dict[str, Any]], phase_b: list[str]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Slack に出す分だけに絞る（通知は判断・答え・対応だけ・2027-01-02）。
+
+    残す: 種別が「判断待ち」のコメント／Phase B の失敗。
+    外す: 受付・メモ・確認のみ・実装依頼・成功した Phase B と、317 自身の受領返信の戻り（Webhook が自分の返信も拾う）。
+    戻す: JARVIS_COMMENT_DISPATCH_REPORT_ALL=1（絞らない）。
+    """
+    if (os.environ.get("JARVIS_COMMENT_DISPATCH_REPORT_ALL") or "").strip() in ("1", "true", "yes", "on"):
+        return notes, phase_b
+    own = _jarvis_uids()
+    judge = [
+        n
+        for n in notes
+        if _report_kind(n) == "要判断"
+        and str(n.get("posted_uid") or "") not in own
+        and not str(n.get("comment") or "").lstrip().startswith("【AIチーム】")
+    ]
+    return judge, [r for r in phase_b if not _phase_b_ok(r)]
 
 
 def report_signal(
@@ -459,11 +493,7 @@ def report_signal(
     """
     if fb_rc != 0 or wh_rc != 0:
         return "red"
-    # main は「row_id:結果」で渡すので、行番号を外した形でも見る
-    if any(
-        not (str(r).startswith(_PHASE_B_OK_PREFIXES) or str(r).partition(":")[2].startswith(_PHASE_B_OK_PREFIXES))
-        for r in phase_b
-    ):
+    if any(not _phase_b_ok(r) for r in phase_b):
         return "red"
     if notes or path == "failover":
         return "yellow"
@@ -756,12 +786,37 @@ _KIND_JA_REPORT = {
 _CLOSURE_RE = re.compile(r"了承|クローズ|完了|対応済|確認済|見たよ|問題ありません")
 
 
+# 問いの形: ？／丁寧な問いかけ／どちら／選択肢（A/B・案1と案2・①②・1) 2)）
+_QUESTION_RE = re.compile(
+    r"[？?]|(?:ます|ません|です)か(?!ら)|でしょうか|どちら"
+    r"|(?<![A-Za-z])[AＡ]\s*(?:[/／・]|か|or)\s*[BＢ](?![A-Za-z])"
+    r"|(?<![A-Za-z])[AＡ]\s*[:：)）].*(?<![A-Za-z])[BＢ]\s*[:：)）]"
+    r"|案\s*[1１AＡ].*案\s*[2２BＢ]"
+    r"|①.*②"
+    r"|(?<![\d.])[1１]\s*[)）.．:：](?!\d).*(?<![\d.])[2２]\s*[)）.．:：](?!\d)",
+    re.S,
+)
+_URL_RE = re.compile(r"https?://[!-~]+")
+
+
+def _is_question(text: str) -> bool:
+    # URL の ?key= は問いに数えない
+    return bool(_QUESTION_RE.search(_URL_RE.sub(" ", text or "")))
+
+
 def _report_kind(n: dict[str, Any]) -> str:
-    """報告用の種別。分類器は「？」等で要判断に寄るため、締めのコメントはメモ扱いにする。"""
+    """報告用の種別。締めの語だけのコメントはメモ扱い。
+
+    締めの語があっても問いの形なら判断待ちに残す（判断の取りこぼしを防ぐ方を優先）。
+    317 自身の受領返信（引用に問いが入る）は問いと見なさない。
+    """
     kind = str(n.get("kind") or "")
-    if kind in ("要判断", "確認のみ") and _CLOSURE_RE.search(str(n.get("comment") or "")):
-        return "無関係"
-    return kind
+    comment = str(n.get("comment") or "")
+    if not _CLOSURE_RE.search(comment):
+        return kind
+    if not comment.lstrip().startswith("【AIチーム】") and _is_question(comment):
+        return "要判断"
+    return "無関係" if kind in ("要判断", "確認のみ") else kind
 
 
 _HEADER_RE = re.compile(r"^(?:【[^】]*】\s*)+")
@@ -775,7 +830,7 @@ def _decision_line(comment: str, n: int = 36) -> str:
     t = _LABEL_RE.sub("", t)
     sentences = [x for x in re.split(r"(?<=[。？?！!])", t) if x.strip()]
     for sent in sentences:
-        if re.search(r"[？?]|どうする|どちら|か\s*$|[ABＡＢ①②]\s*[:：)）]", sent.strip()):
+        if _is_question(sent) or re.search(r"どうする|か\s*$|[ABＡＢ①②]\s*[:：)）]", sent.strip()):
             return _clip(_LABEL_RE.sub("", sent.strip()), n)
     return _clip(t, n)
 
@@ -1087,10 +1142,17 @@ def main() -> int:
     last_fp = str(
         st.get("last_slack_fingerprint") or fp_meta.get("fingerprint") or ""
     ).strip() or None
+    # Slack に出すのは判断が要る分だけ。全件は上の print（ログ）と Todoist の受領コメントに残る
+    slack_notes, slack_phase_b = slack_targets(notes, phase_b_results)
+    if len(slack_notes) != len(notes) or len(slack_phase_b) != len(phase_b_results):
+        print(
+            f"{LOG}: slack 対象外（受付・メモ等） notes={len(notes) - len(slack_notes)} "
+            f"phase_b={len(phase_b_results) - len(slack_phase_b)}"
+        )
     do_post, fp, post_reason = should_post_slack_report(
         path=path,
-        notes=notes,
-        phase_b=phase_b_results,
+        notes=slack_notes,
+        phase_b=slack_phase_b,
         last_fp=last_fp,
         force=bool(args.force),
     )
@@ -1098,10 +1160,12 @@ def main() -> int:
         print(f"{LOG}: slack skip (--no-slack) fp_reason={post_reason}")
     elif do_post:
         post_slack_report(
-            report,
+            build_report(
+                path=path, fb_rc=fb_rc, wh_rc=wh_rc, notes=slack_notes, phase_b=slack_phase_b
+            ),
             dry_run=args.dry_run,
             signal=report_signal(
-                path=path, fb_rc=fb_rc, wh_rc=wh_rc, notes=notes, phase_b=phase_b_results
+                path=path, fb_rc=fb_rc, wh_rc=wh_rc, notes=slack_notes, phase_b=slack_phase_b
             ),
         )
         st["last_slack_fingerprint"] = fp
@@ -1111,7 +1175,7 @@ def main() -> int:
                 "fingerprint": fp,
                 "at": datetime.now(timezone.utc).isoformat(),
                 "path": path,
-                "notes": len(notes),
+                "notes": len(slack_notes),
             },
             dry_run=args.dry_run,
         )

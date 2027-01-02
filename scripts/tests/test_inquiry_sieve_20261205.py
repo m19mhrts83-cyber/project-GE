@@ -410,12 +410,21 @@ class ReportLineTest(unittest.TestCase):
         with mock.patch.object(g, "post_slack", side_effect=lambda ch, t, **k: posts.append((ch, t)) or {"ok": True}), \
                 mock.patch.object(sieve, "trial_status", return_value=ACTIVE), \
                 mock.patch.object(lib, "enqueue_inquiry_job", return_value={"ok": True, "job_id": "j1"}):
-            g.hand_a_to_511(None, deal(), lane, source="t", dry_run=False)
+            with mock.patch.dict("os.environ", {"JARVIS_REPORT_QUIET_100": "0"}):  # 旧の出し方（戻し）
+                g.hand_a_to_511(None, deal(), lane, source="t", dry_run=False)
         self.assertEqual(len(posts), 1)
         self.assertEqual(posts[0][0], "report")
         self.assertEqual(len(posts[0][1].splitlines()), 1)
         self.assertIn("trial-test", posts[0][1])
         posts.clear()
+        # 新ルール（2026-12-11〜）: 積めた済みの報告も #report に出さず、結果は戻り値（実行ログ）に残す
+        with mock.patch.object(g, "post_slack", side_effect=lambda ch, t, **k: posts.append((ch, t)) or {"ok": True}), \
+                mock.patch.object(sieve, "trial_status", return_value=ACTIVE), \
+                mock.patch.object(lib, "enqueue_inquiry_job", return_value={"ok": True, "job_id": "j2"}):
+            r = g.hand_a_to_511(None, deal(), lane, source="t", dry_run=False)
+        self.assertEqual(posts, [])
+        self.assertEqual(r["job_id"], "j2")
+        self.assertEqual(r["report"]["skipped"], "quiet_normal_logged_only")
         with mock.patch.object(g, "post_slack", side_effect=lambda ch, t, **k: posts.append((ch, t)) or {"ok": True}), \
                 mock.patch.object(lib, "enqueue_inquiry_job", return_value={"ok": True, "skipped": "auto_daily_cap"}):
             g.hand_a_to_511(None, deal(), lane, source="t", dry_run=False)
