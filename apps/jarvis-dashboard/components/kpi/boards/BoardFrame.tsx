@@ -16,6 +16,7 @@ export default function BoardFrame({
   banMax = BAN_MAX,
   updated,
   hero,
+  top,
   children,
 }: {
   board: BoardDef;
@@ -27,6 +28,8 @@ export default function BoardFrame({
   updated: string;
   /** 結論の1行の代わりに頭へ置く物（1枚目の「次の一手」の大きい札） */
   hero?: ReactNode;
+  /** 結論・次の一手より上に置く物（1枚目の主要 KPI の札） */
+  top?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -37,6 +40,7 @@ export default function BoardFrame({
         <span className="kb-updated">{updated}</span>
       </header>
       <p className="kb-lead">松野さんの番になっている物と、担当が持っている赤・黄の数字を、タブごとに確かめる画面です。</p>
+      {top}
       {hero ?? (
         <p className="kb-conclusion">
           <span className="kb-ask">{board.ask}</span>

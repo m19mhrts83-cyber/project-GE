@@ -33,6 +33,9 @@ import ReportAccuracy from "@/components/kpi/boards/ReportAccuracy";
 import { AuditLine } from "@/components/kpi/AuditParts";
 import { canSeeAudit, loadAuditForViewer } from "@/lib/kpiAudit";
 import { loadAudit, loadReportRows } from "@/lib/kpiReportLoad";
+import PrimaryKpis from "@/components/kpi/boards/PrimaryKpis";
+import { filterByKpi, kpiLabelOf, kpiOf, kpiParam, kpiTitle, otherChips, primaryTiles, kpiHref } from "@/lib/kpiPrimary";
+import type { TurnItem } from "@/lib/kpiBoards";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +45,7 @@ const NO_SOURCE_NOTE = "「元なし」の札は、記録が無いか読めな�
  * KPI の入口＝ボード（アイテム592・2026-12-23 松野さん決定）。長い画面（/kpi/all＝全部の数字）と同じ元の数字を、枚に分けて出す。
  * どの枚も「結論の1行・大きな数字3つ・赤と黄の一覧（担当と期日の札）」。要対応の枚は頭に「次の一手」の大きい札を置き、全部の数字は右から引き出す板に入れる（古い・未取得の札はいつも見える所に出す）。
  */
-export default async function KpiBoardsPage({ searchParams }: { searchParams: Promise<{ b?: string; sig?: string; zaim?: string; audit?: string }> }) {
+export default async function KpiBoardsPage({ searchParams }: { searchParams: Promise<{ b?: string; sig?: string; zaim?: string; audit?: string; k?: string }> }) {
   const sp = await searchParams;
   // 前からあるリンク（印で絞る・Zaim の内訳を開く）は、長い画面（全部の数字）へ送る
   if (sp.sig || sp.zaim) {
@@ -72,12 +75,17 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
   const buttonsOn = !!acts && !acts.error;
   const applied = applyActions(turnItems(cards, bx), buttonsOn ? ((acts?.data || []) as unknown as StoredAction[]) : [], now, DEFAULT_WHO);
   const items = applied.items;
-  const here = boardItems(items, board.id);
+  // 1枚目だけ: 主要 KPI の札で要対応を絞る（?k=…。アイテム592・2027-01-02 松野さん）
+  const kSel = board.id === "todo" ? kpiParam(sp.k, items) : null;
+  const here = board.id === "todo" ? filterByKpi(items, kSel) : boardItems(items, board.id);
   const mine = here.filter((i) => i.turn === "owner");
   const mineN = here.filter(isMine).length;
   const others = here.filter((i) => i.turn === "tantou");
   const sig = sigCounts(cards);
   const step = nextStep(here);
+  const kpiTag = (i: TurnItem) => ({ label: kpiLabelOf(i, cards), unlinked: kpiOf(i) == null });
+  const kName = kpiTitle(kSel, cards);
+  const keep = { audit: sp.audit };
   // 7枚目（大家業とお金）: 大きな数字の札だけ。開いた時だけ読む（他の枚の読み込みは増やさない）
   let estate: EstateInput | null = null;
   let mqRefresh: string | null = null;
@@ -122,7 +130,19 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
         bans={estate ? estateTiles(estate) : ask ? askBans(ask.input, now) : tokens ? tokensBans(tokens.input) : boardBans(board.id, cards, items, bx)}
         banMax={estate ? ESTATE_MAX : undefined}
         updated={updated}
-        hero={board.id === "todo" ? <NextCard item={step.next} left={step.left} buttons={buttonsOn} /> : undefined}>
+        top={board.id === "todo" ? <PrimaryKpis tiles={primaryTiles(cards, items)} others={otherChips(items, cards)} selected={kSel} keep={keep} total={items.length} /> : undefined}
+        hero={
+          board.id === "todo" ? (
+            <>
+              {kName ? (
+                <p className="kp-filter" role="status">
+                  「{kName}」に紐付く要対応だけを出しています（{here.length}件）。<a href={kpiHref(null, kSel, keep)}>すべてに戻す</a>
+                </p>
+              ) : null}
+              <NextCard item={step.next} left={step.left} buttons={buttonsOn} kpi={step.next ? kpiTag(step.next) : undefined} emptyText={kName ? `「${kName}」に紐付く松野さんの番はありません。` : undefined} />
+            </>
+          ) : undefined
+        }>
         {board.id === "todo" ? (
           <>
             <ScopeNote check={scopeCheck(cards, items)} updated={updated} />
@@ -144,7 +164,7 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
                   </small>
                 </h2>
                 {step.rest.map((i) => (
-                  <TurnRow key={i.id} item={i} buttons={buttonsOn} />
+                  <TurnRow key={i.id} item={i} buttons={buttonsOn} kpi={kpiTag(i)} />
                 ))}
               </section>
             ) : applied.hidden ? (
@@ -156,9 +176,11 @@ export default async function KpiBoardsPage({ searchParams }: { searchParams: Pr
                   担当が持っている赤・黄<small>{others.length}件・見るだけでよい</small>
                 </h2>
                 {others.map((i) => (
-                  <TurnRow key={i.id} item={i} buttons={buttonsOn} />
+                  <TurnRow key={i.id} item={i} buttons={buttonsOn} kpi={kpiTag(i)} />
                 ))}
               </section>
+            ) : kName ? (
+              <p className="kb-quiet">「{kName}」に紐付く、担当が持っている赤・黄はありません。</p>
             ) : null}
           </>
         ) : estate ? (
