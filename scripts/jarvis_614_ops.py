@@ -28,6 +28,7 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import jarvis_600_legacy_alert as legacy_alert  # noqa: E402
 import jarvis_614_runlog as runlog  # noqa: E402
 
 JST = ZoneInfo("Asia/Tokyo")
@@ -156,8 +157,12 @@ def enqueue_pending(text: str, *, nid: str, system: str, stage: str, run_id: str
 def notify_ops(
     *, system: str, stage: str, cause: str, next_action: str, run_id: str,
     dry_run: bool = False, poster: Callable[[str], int] | None = None,
+    watch_covered: bool = False,
 ) -> dict[str, Any]:
-    """障害を #ops へ。返り値: {"status": sent|queued|duplicate|stopped|guard|dry_run|lost}。"""
+    """障害を #ops へ。返り値: {"status": sent|queued|duplicate|stopped|guard|dry_run|watch_covered|lost}。
+
+    watch_covered=True は、🔴見張り（jarvis_600_red_alert_precheck）が同じ失敗を拾える通知（呼び出し側が確認済み）。
+    止める切り替えが入っている時は送らない（緊急ログに1行だけ残す）。JARVIS_600_LEGACY_FAIL_ALERT_STOP=1 を入れた時だけ送らない（既定は従来どおり送る）。"""
     text = compose(system=system, stage=stage, cause=cause, next_action=next_action, run_id=run_id)
     if dry_run:
         print("--- ops (dry-run・未配信) ---\n" + text + "\n---")
@@ -166,6 +171,9 @@ def notify_ops(
         # 通知の送信中に起きた失敗からは通知を作らない（ループ防止）。緊急ログだけ
         emergency_log(f"ops 再帰を抑止 {system}/{stage}: {cause[:120]}")
         return {"status": "guard"}
+    if watch_covered and not legacy_alert.legacy_enabled():
+        emergency_log(f"ops 通知を止めた（🔴見張りが拾う） {system}/{stage} run={run_id}")
+        return {"status": "watch_covered"}
     day = datetime.now(JST).strftime("%Y-%m-%d")
     nid = notification_id(system, stage, cause, day)
     st = _pending_state().get(nid)
