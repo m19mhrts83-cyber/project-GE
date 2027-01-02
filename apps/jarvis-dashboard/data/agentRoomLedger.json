@@ -12,6 +12,18 @@
       "watcher": "隊長 こんぶ隊長",
       "rows": [
         {
+          "member": "116",
+          "member_name": "メール要対応係",
+          "kind": "review",
+          "date": "2026-12-29",
+          "change": "管理会社・仲介の受信を、#consult ではなく非公開の #管理会社 の会社ごとのスレッドに原文つきで出し、ボタンを待たずにディオへ渡すようにした（flow.md 27〜29）。送る直前に返信済みかを確かめる。SLACK_CHANNEL_MGMT が空なら今までどおり",
+          "decided_by": "松野さん（2026-12-29）",
+          "why": "非公開なので",
+          "by": "Miss Lemon（Claude Code・工兵）",
+          "pr": "1561",
+          "missing": []
+        },
+        {
           "member": "115",
           "member_name": "修繕進捗要約係",
           "kind": "stage",
@@ -467,8 +479,8 @@
         }
       ],
       "counts": {
-        "rows": 36,
-        "review": 25,
+        "rows": 37,
+        "review": 26,
         "stage": 11,
         "missing": 0
       },
@@ -482,14 +494,41 @@
       "has_folder": true,
       "stopped": false,
       "watcher": "大佐 シャア大佐（隊長がいない室）",
-      "rows": [],
+      "rows": [
+        {
+          "member": "211",
+          "member_name": "返信案内下書き係",
+          "kind": "review",
+          "date": "2026-12-28",
+          "change": "既存sync_metaの日付印を投稿前に原子的に確保。DBスキーマ変更なし。",
+          "decided_by": "",
+          "why": "",
+          "by": "Codex",
+          "pr": "1539",
+          "missing": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        }
+      ],
       "counts": {
-        "rows": 0,
-        "review": 0,
+        "rows": 1,
+        "review": 1,
         "stage": 0,
-        "missing": 0
+        "missing": 1
       },
-      "missing": [],
+      "missing": [
+        {
+          "member": "211",
+          "member_name": "返信案内下書き係",
+          "date": "2026-12-28",
+          "change": "既存sync_metaの日付印を投稿前に原子的に確保。DBスキーマ変更なし。",
+          "lack": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        }
+      ],
       "hidden": [],
       "unreadable": []
     },
@@ -500,6 +539,62 @@
       "stopped": false,
       "watcher": "隊長 ラス隊長",
       "rows": [
+        {
+          "member": "318",
+          "member_name": "Todoist消化係",
+          "kind": "review",
+          "date": "2026-12-30",
+          "change": "n13 に、聞く前の【質問予定】・質問台帳の確認、自分の【質問予定】を書いてから送る、本人の答えの1行を反映。工程の数と線は変えない",
+          "decided_by": "大佐（2026-12-30）",
+          "why": "",
+          "by": "Claude Code（Orca worker）",
+          "pr": "1635",
+          "missing": [
+            "なぜ"
+          ]
+        },
+        {
+          "member": "318",
+          "member_name": "Todoist消化係",
+          "kind": "review",
+          "date": "2026-12-30",
+          "change": "n14 の根拠の条件（作成日時と最後の他者コメントより後）と閉じる確認の担当を反映。工程の数と線は変えない",
+          "decided_by": "大佐（2026-12-30）",
+          "why": "",
+          "by": "Claude Code（Orca worker）",
+          "pr": "1634",
+          "missing": [
+            "なぜ"
+          ]
+        },
+        {
+          "member": "318",
+          "member_name": "Todoist消化係",
+          "kind": "review",
+          "date": "2026-12-29",
+          "change": "n03・n04・n14 に、枠の中は毎朝すべて見る・重ねないを反映。工程の数と線は変えない",
+          "decided_by": "大佐（2026-12-29）",
+          "why": "",
+          "by": "Claude Code（Orca worker）",
+          "pr": "1591",
+          "missing": [
+            "なぜ"
+          ]
+        },
+        {
+          "member": "318",
+          "member_name": "Todoist消化係",
+          "kind": "review",
+          "date": "2026-12-29",
+          "change": "n03・n09・n11・n13・n14・n16 に『同時3件』の枠と自動 close の停止を反映。工程の数と線は変えない",
+          "decided_by": "大佐（2026-12-29）",
+          "why": "",
+          "by": "Claude Code（Orca worker）",
+          "pr": "1590",
+          "missing": [
+            "なぜ"
+          ]
+        },
         {
           "member": "319",
           "member_name": "アプリ安全点検係（仮）",
@@ -805,10 +900,10 @@
         }
       ],
       "counts": {
-        "rows": 22,
-        "review": 9,
+        "rows": 26,
+        "review": 13,
         "stage": 13,
-        "missing": 5
+        "missing": 9
       },
       "missing": [
         {
@@ -855,6 +950,42 @@
           "member_name": "Todoist消化係",
           "date": "2026-12-21",
           "change": "段階を運用確認へ。#consult を件数1行に。n13〜n15 を確定。① の",
+          "lack": [
+            "なぜ"
+          ]
+        },
+        {
+          "member": "318",
+          "member_name": "Todoist消化係",
+          "date": "2026-12-29",
+          "change": "n03・n09・n11・n13・n14・n16 に『同時3件』の枠と自動 clo",
+          "lack": [
+            "なぜ"
+          ]
+        },
+        {
+          "member": "318",
+          "member_name": "Todoist消化係",
+          "date": "2026-12-29",
+          "change": "n03・n04・n14 に、枠の中は毎朝すべて見る・重ねないを反映。工程の数と線",
+          "lack": [
+            "なぜ"
+          ]
+        },
+        {
+          "member": "318",
+          "member_name": "Todoist消化係",
+          "date": "2026-12-30",
+          "change": "n14 の根拠の条件（作成日時と最後の他者コメントより後）と閉じる確認の担当を反",
+          "lack": [
+            "なぜ"
+          ]
+        },
+        {
+          "member": "318",
+          "member_name": "Todoist消化係",
+          "date": "2026-12-30",
+          "change": "n13 に、聞く前の【質問予定】・質問台帳の確認、自分の【質問予定】を書いてから",
           "lack": [
             "なぜ"
           ]
@@ -961,6 +1092,46 @@
         {
           "member": "515",
           "member_name": "購入後クリエイティブ係",
+          "kind": "stage",
+          "stage": "up",
+          "date": "2026-12-27",
+          "week_start": "2026-12-21",
+          "change": "段階: 格上げ（候補→運用）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "513",
+          "member_name": "需給・ペルソナ材料係",
+          "kind": "stage",
+          "stage": "up",
+          "date": "2026-12-27",
+          "week_start": "2026-12-21",
+          "change": "段階: 格上げ（候補→運用）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "515",
+          "member_name": "購入後クリエイティブ係",
+          "kind": "review",
+          "date": "2026-12-26",
+          "change": "Q1〜Q7 を確定して運用へ。--apply（facts の新しい版）・--adopt・--post を追加。既定は dry-run のまま",
+          "decided_by": "松野さん（2026-12-26 おすすめ Q1〜Q7 全部で本番へ）",
+          "why": "試運転3回がそろった（ok・失敗0・送信0・反映0）ため",
+          "by": "Claude Code（515 の作業者）",
+          "pr": "1419",
+          "missing": []
+        },
+        {
+          "member": "515",
+          "member_name": "購入後クリエイティブ係",
           "kind": "review",
           "date": "2026-12-26",
           "change": "FlowForge の機械変換 n01〜n09 を実物と照合して埋め直し。試運転版を追加。未決 Q1〜Q7（本人の決定は未）",
@@ -982,7 +1153,7 @@
           "decided_by": "松野さん",
           "why": "おすすめ（Q1〜Q9）全部で本番へ",
           "by": "Claude（アイテム520）",
-          "pr": "",
+          "pr": "1418",
           "missing": []
         },
         {
@@ -1104,9 +1275,9 @@
         }
       ],
       "counts": {
-        "rows": 11,
-        "review": 9,
-        "stage": 2,
+        "rows": 14,
+        "review": 10,
+        "stage": 4,
         "missing": 3
       },
       "missing": [
@@ -1151,6 +1322,44 @@
       "watcher": "隊長 ラコ隊長",
       "rows": [
         {
+          "member": "611",
+          "member_name": "リソース制約・配車係",
+          "kind": "stage",
+          "stage": "up",
+          "date": "2027-01-03",
+          "week_start": "2026-12-28",
+          "change": "段階: 格上げ（製作中→運用）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "611",
+          "member_name": "リソース制約要約係",
+          "kind": "review",
+          "date": "2026-12-29",
+          "change": "週次の枠と頻度の案を運用へ。runの出口はSlackとsync_meta専用キーのみ。週ごとに結果を固定し、成功済み出口の再実行を防ぐ。土曜09:00 JST案、定時登録はマージ後に大佐",
+          "decided_by": "松野さん（12/29・アイテム520、大佐経由）",
+          "why": "試運転3回連続okと運用へ上げる決定。頻度の変更は案まで",
+          "by": "Chappy（Codex）",
+          "pr": "1606",
+          "missing": []
+        },
+        {
+          "member": "611",
+          "member_name": "リソース制約要約係",
+          "kind": "review",
+          "date": "2026-12-28",
+          "change": "Cursor 月は控えが8日以内なら参考値として判定（status は ok になれる）。古さを文面に出す。参考値は頻度の減・増の根拠にしない。8日は仮置き",
+          "decided_by": "大佐経由の依頼（アイテム520）",
+          "why": "Cursor の控えは週1でしか増えず、180分の線だと試運転がずっと partial になる",
+          "by": "Claude Code",
+          "pr": "1550",
+          "missing": []
+        },
+        {
           "member": "615",
           "member_name": "円動向報告係",
           "kind": "stage",
@@ -1176,6 +1385,44 @@
           "why": "",
           "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
           "pr": "",
+          "missing": []
+        },
+        {
+          "member": "611",
+          "member_name": "リソース制約・配車係",
+          "kind": "stage",
+          "stage": "up",
+          "date": "2026-12-27",
+          "week_start": "2026-12-21",
+          "change": "段階: 格上げ（候補→製作中）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "611",
+          "member_name": "リソース制約要約係",
+          "kind": "review",
+          "date": "2026-12-26",
+          "change": "Q1〜Q6 の答えを反映し赤・黄の印を外した。判断の記録を読む・sync_meta の予定行と Slack 文面を手元に出す。状態は候補→製作中",
+          "decided_by": "松野さん",
+          "why": "未決の問いへの回答",
+          "by": "Miss Lemon（Claude Code）",
+          "pr": "1434",
+          "missing": []
+        },
+        {
+          "member": "611",
+          "member_name": "リソース制約要約係",
+          "kind": "review",
+          "date": "2026-12-26",
+          "change": "実物と照合して n01〜n07 を埋め、n08 見張り・n09 配車案を追加。試運転 scripts/jarvis_resource_611_trial.py（n02〜n07・送信なし）。未決は赤・仮置きは黄、問い Q1〜Q6",
+          "decided_by": "松野さん（余り枠シリーズ③・アイテム520の依頼）",
+          "why": "まだ動いていない社員の具体化を試運転から始める決まり（75_）",
+          "by": "Miss Lemon（Claude Code）",
+          "pr": "1431",
           "missing": []
         },
         {
@@ -1383,9 +1630,9 @@
         }
       ],
       "counts": {
-        "rows": 17,
-        "review": 8,
-        "stage": 9,
+        "rows": 23,
+        "review": 12,
+        "stage": 11,
         "missing": 3
       },
       "missing": [
@@ -1433,6 +1680,92 @@
         {
           "member": "714",
           "member_name": "議事録整理係",
+          "kind": "stage",
+          "stage": "up",
+          "date": "2027-01-03",
+          "week_start": "2026-12-28",
+          "change": "段階: 格上げ（設計中→運用）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "714",
+          "member_name": "議事録整理係",
+          "kind": "review",
+          "date": "2027-01-02",
+          "change": "通しと本番1件の書き込みを確認して段階を運用へ。番号・順序・接続は変えていない",
+          "decided_by": "松野さん（アイテム520・『整理済み1件で通してから運用へ上げる』）",
+          "why": "本人の理由の記載なし（補作しない）",
+          "by": "Claude Code（Orca の作業者）",
+          "pr": "1753",
+          "missing": []
+        },
+        {
+          "member": "714",
+          "member_name": "議事録整理係",
+          "kind": "review",
+          "date": "2027-01-01",
+          "change": "試運転に二重保存の確かめ（読むだけ）と、読めない置き場の表示を足した（n05）",
+          "decided_by": "大佐経由の依頼（アイテム520・bugfix）",
+          "why": "控えの「保存済み」に無い会議が、手で作ったページとして既に Notion にあり、_Inbox 案になったため",
+          "by": "Claude Code（Orca の作業者）",
+          "pr": "1712",
+          "missing": []
+        },
+        {
+          "member": "714",
+          "member_name": "議事録整理係",
+          "kind": "review",
+          "date": "2027-01-01",
+          "change": "Q1〜Q5 の答えを反映。仮置き・未決の印を外し、試運転に見送りの記録（skip/unskip/skipped）と内容別の置き場の案を足した。段階を設計中→製作中",
+          "decided_by": "松野さん（2027-01-01・アイテム520、大佐経由）",
+          "why": "Q1〜Q5 の答え。段階は前例（113・611）と同じく製作中（大佐）",
+          "by": "Miss Lemon（Claude Code・Orca の作業者）",
+          "pr": "1701",
+          "missing": []
+        },
+        {
+          "member": "712",
+          "member_name": "アドバイザー週次パック係",
+          "kind": "review",
+          "date": "2026-12-31",
+          "change": "既存11工程を維持して試運転版を追加。未決・仮置きを分離。registry・定時・DB は変えない。",
+          "decided_by": "item520 試運転依頼",
+          "why": "送信なしで材料から下書きまでを確かめ、決まっていない所を判断事項として残すため",
+          "by": "claude_code",
+          "pr": "1660",
+          "missing": []
+        },
+        {
+          "member": "714",
+          "member_name": "議事録整理係",
+          "kind": "review",
+          "date": "2026-12-30",
+          "change": "n01〜n07 を実物と照合して埋め、朝の取り直しの戻りを追加。試運転 scripts/jarvis_minutes_714_trial.py（書き込み・送信なし）。未決は赤・仮置きは黄、問い Q1〜Q5",
+          "decided_by": "松野さん（余り枠シリーズ③・アイテム520の依頼）",
+          "why": "まだ動いていない社員の具体化を試運転から始める決まり（75_）",
+          "by": "Claude Code（Orca の作業者）",
+          "pr": "1615",
+          "missing": []
+        },
+        {
+          "member": "711",
+          "member_name": "家族Journal週次材料係",
+          "kind": "review",
+          "date": "2026-12-30",
+          "change": "715/516型で既存11工程を棚卸し。ローカル試運転、未実装と未決を分離。registry/定時/DBは変更しない。",
+          "decided_by": "item520 試運転依頼",
+          "why": "既存資産を重複実装せず、安全なローカル試運転と未決の判断を分離するため",
+          "by": "codex",
+          "pr": "1618",
+          "missing": []
+        },
+        {
+          "member": "714",
+          "member_name": "議事録整理係",
           "kind": "review",
           "date": "2026-12-08",
           "change": "Notion 作成（apply）の直前に音声入力の読み替え辞書を当てる（confirmed だけ置換・proposed は数えるだけ・prepared の原文は残す・辞書が読めない時は unavailable と記録）",
@@ -1472,9 +1805,9 @@
         }
       ],
       "counts": {
-        "rows": 3,
-        "review": 1,
-        "stage": 2,
+        "rows": 10,
+        "review": 7,
+        "stage": 3,
         "missing": 0
       },
       "missing": [],
@@ -1489,6 +1822,121 @@
       "watcher": "隊長 ポン隊長",
       "rows": [
         {
+          "member": "812",
+          "member_name": "残り棚棚卸し係",
+          "kind": "stage",
+          "stage": "up",
+          "date": "2027-01-03",
+          "week_start": "2026-12-28",
+          "change": "段階: 格上げ（候補→運用）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "811",
+          "member_name": "ダッシュボード受け入れ係",
+          "kind": "stage",
+          "stage": "up",
+          "date": "2027-01-03",
+          "week_start": "2026-12-28",
+          "change": "段階: 格上げ（候補→運用）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "811",
+          "member_name": "ダッシュボード受け入れ係",
+          "kind": "review",
+          "date": "2026-12-31",
+          "change": "運用へ。本番の回 run と定時（launchd・毎日17:45 仮置き）を追加。起票と Slack は入れない",
+          "decided_by": "松野さん",
+          "why": "試運転 811-20261230T152341／202345／20261231T012317 が ok（食い違い0・送信0）",
+          "by": "Claude",
+          "pr": "1646",
+          "missing": []
+        },
+        {
+          "member": "811",
+          "member_name": "ダッシュボード受け入れ係",
+          "kind": "review",
+          "date": "2026-12-29",
+          "change": "n02 で Vercel の commit status を読み、配備の失敗（回数の上限を含む）を「配備待ち」と取り違えないようにした。pending を待つ上限は60分（仮置き）",
+          "decided_by": "シャア大佐（振り分け）",
+          "why": "試運転 811-20261229T012406 で、上限で止まった配備を「待ち」と判定した",
+          "by": "Claude",
+          "pr": "1570",
+          "missing": []
+        },
+        {
+          "member": "812",
+          "member_name": "残り棚棚卸し係",
+          "kind": "review",
+          "date": "2026-12-29",
+          "change": "Q1=A/Q2=B/Q3=B/Q4=B/Q5=Aを反映し運用へ。run・環境ファイル読取・トークン不足停止・#ops本文最大10件・週重複防止を追加。定時未登録、送信検証なし。",
+          "decided_by": "松野さん（おすすめ全部で本番へ）",
+          "why": "本人の理由は補作しない",
+          "by": "Chappy（Codex・アイテム520）",
+          "pr": "1605",
+          "missing": []
+        },
+        {
+          "member": "814",
+          "member_name": "Jarvisダッシュボード更新係",
+          "kind": "review",
+          "date": "2026-12-27",
+          "change": "運用へ。毎日 12:30 の push の後の点検（jarvis_ui_cycle_814.py）に push ログの穴・画面ごとの鮮度・/agent-team の点検を組み込んだ。新しい定時は足していない",
+          "decided_by": "松野さん",
+          "why": "本人の理由の記載なし（補作しない）",
+          "by": "Claude（アイテム520・大佐の振り分け）",
+          "pr": "1462",
+          "missing": []
+        },
+        {
+          "member": "814",
+          "member_name": "Jarvisダッシュボード更新係",
+          "kind": "review",
+          "date": "2026-12-27",
+          "change": "Q7 の答え A（別件は TASK.md 末尾の別件の記録のまま・動きは変えない）と Q8 の答え B（既知の穴は初回検出日つきで partial・新しい穴だけ failed）を反映。問いは全部決定。運用へ上げるかは大佐が松野さんに聞く段階",
+          "decided_by": "",
+          "why": "",
+          "by": "Claude（大佐の振り分け）",
+          "pr": "1459",
+          "missing": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "811",
+          "member_name": "ダッシュボード受け入れ係",
+          "kind": "review",
+          "date": "2026-12-27",
+          "change": "FlowForge 機械変換の下書きを工程8のまま実物で埋め直し、読むだけの試運転 jarvis_dashboard_acceptance_811.py を追加。未決は Q1〜Q6（本人の決定は未）",
+          "decided_by": "シャア大佐（振り分け）",
+          "why": "余り枠シリーズ③（アイテム520）で、まだ動いていない社員を試運転で動く版にする",
+          "by": "Claude",
+          "pr": "1449",
+          "missing": []
+        },
+        {
+          "member": "812",
+          "member_name": "残り棚棚卸し係",
+          "kind": "review",
+          "date": "2026-12-27",
+          "change": "FlowForge 機械変換の下書きを工程8のまま実物で埋め直し、読むだけの試運転 jarvis_shelf_inventory_812.py を追加。未決は Q1〜Q5（本人の決定は未）",
+          "decided_by": "シャア大佐（振り分け）",
+          "why": "余り枠シリーズ③（アイテム520）で、まだ動いていない社員を試運転で動く版にする",
+          "by": "Claude",
+          "pr": "1491",
+          "missing": []
+        },
+        {
           "member": "817",
           "member_name": "UIUX磨き係",
           "kind": "stage",
@@ -1501,6 +1949,80 @@
           "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
           "pr": "",
           "missing": []
+        },
+        {
+          "member": "814",
+          "member_name": "Jarvisダッシュボード更新係",
+          "kind": "stage",
+          "stage": "up",
+          "date": "2026-12-27",
+          "week_start": "2026-12-21",
+          "change": "段階: 格上げ（設計中→運用）",
+          "decided_by": "",
+          "why": "",
+          "by": "registry の記録（agent-team-sync の週次・Git の履歴）",
+          "pr": "",
+          "missing": []
+        },
+        {
+          "member": "814",
+          "member_name": "Jarvisダッシュボード更新係",
+          "kind": "review",
+          "date": "2026-12-26",
+          "change": "Q6 の答え A（814 と 815 の点検を分ける）を反映。814 の点検を jarvis_ui_cycle_814.py に分け、共有の1本は 815 だけにした（815 の判定は同じ）。定時の登録は変えていない。Q7・Q8 は未決のまま",
+          "decided_by": "",
+          "why": "",
+          "by": "Claude（大佐の振り分け）",
+          "pr": "1432",
+          "missing": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "814",
+          "member_name": "Jarvisダッシュボード更新係",
+          "kind": "review",
+          "date": "2026-12-26",
+          "change": "Q5 の答え A（週1の生存確認は #report に出さない）を反映。動きは変えていない。Q6〜Q8 は未決のまま",
+          "decided_by": "",
+          "why": "",
+          "by": "Claude（大佐の振り分け）",
+          "pr": "1422",
+          "missing": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "814",
+          "member_name": "Jarvisダッシュボード更新係",
+          "kind": "review",
+          "date": "2026-12-26",
+          "change": "Q4 の答え A（/agent-team の鮮度も 814 が見る・8日・読むだけ）を反映。毎朝の外側の番人に足した（試運転は前から判定に含む）。GitHub の週1同期は変えていない。Q5〜Q8 は未決のまま",
+          "decided_by": "",
+          "why": "",
+          "by": "Claude（大佐の振り分け）",
+          "pr": "1422",
+          "missing": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "814",
+          "member_name": "Jarvisダッシュボード更新係",
+          "kind": "review",
+          "date": "2026-12-26",
+          "change": "Q3 の答え A（push が落ちた日も点検して #ops に知らせる）を反映。runner が push の終了コードを点検に渡す。定時の登録は変えていない。Q4〜Q8 は未決のまま",
+          "decided_by": "",
+          "why": "",
+          "by": "Claude（大佐の振り分け）",
+          "pr": "1417",
+          "missing": [
+            "誰の決定で",
+            "なぜ"
+          ]
         },
         {
           "member": "814",
@@ -1616,10 +2138,10 @@
         }
       ],
       "counts": {
-        "rows": 9,
-        "review": 6,
-        "stage": 3,
-        "missing": 4
+        "rows": 23,
+        "review": 17,
+        "stage": 6,
+        "missing": 9
       },
       "missing": [
         {
@@ -1661,6 +2183,56 @@
             "誰の決定で",
             "なぜ"
           ]
+        },
+        {
+          "member": "814",
+          "member_name": "Jarvisダッシュボード更新係",
+          "date": "2026-12-26",
+          "change": "Q3 の答え A（push が落ちた日も点検して #ops に知らせる）を反映。",
+          "lack": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "814",
+          "member_name": "Jarvisダッシュボード更新係",
+          "date": "2026-12-26",
+          "change": "Q4 の答え A（/agent-team の鮮度も 814 が見る・8日・読むだ",
+          "lack": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "814",
+          "member_name": "Jarvisダッシュボード更新係",
+          "date": "2026-12-26",
+          "change": "Q5 の答え A（週1の生存確認は #report に出さない）を反映。動きは変",
+          "lack": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "814",
+          "member_name": "Jarvisダッシュボード更新係",
+          "date": "2026-12-26",
+          "change": "Q6 の答え A（814 と 815 の点検を分ける）を反映。814 の点検を ",
+          "lack": [
+            "誰の決定で",
+            "なぜ"
+          ]
+        },
+        {
+          "member": "814",
+          "member_name": "Jarvisダッシュボード更新係",
+          "date": "2026-12-27",
+          "change": "Q7 の答え A（別件は TASK.md 末尾の別件の記録のまま・動きは変えない",
+          "lack": [
+            "誰の決定で",
+            "なぜ"
+          ]
         }
       ],
       "hidden": [],
@@ -1668,10 +2240,10 @@
     }
   ],
   "counts": {
-    "rows": 103,
-    "review": 58,
-    "stage": 45,
-    "missing": 15,
+    "rows": 139,
+    "review": 86,
+    "stage": 53,
+    "missing": 25,
     "hidden": 0,
     "unreadable": 0
   }

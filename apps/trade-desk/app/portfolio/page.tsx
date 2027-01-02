@@ -2,7 +2,7 @@ import { loadLiquidityLatest, summarizeLiquidity, summaryNote } from "@/lib/liqu
 import {Suspense} from "react";
 import Asset618Status from "@/components/Asset618Status";
 import Shell from "@/components/Shell";
-import { withoutPaperSnapshots } from "@/lib/paperSnapshots";
+import { loadPortfolioSnapshots, staleSummary, valueBasis, type PortfolioSnapRow, type ValueBasis } from "@/lib/portfolioSnapshots";
 import EnqueueJobButton from "@/components/EnqueueJobButton";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -62,6 +62,15 @@ const VARIABLE_INS = [
 ] as const;
 const PRU_INS = ["prudential_life", "prudential_life_chikage"] as const;
 
+type HoldingBreakdown = {
+  fund_jpy?: number;
+  stock_jpy?: number;
+  unknown_jpy?: number;
+  bond_jpy?: number;
+  /** null = 画面から読めなかった（0円ではない） */
+  deposit_jpy?: number | null;
+};
+
 function num(v: number | string | null | undefined): number | null {
   if (v == null || v === "") return null;
   const n = Number(v);
@@ -76,7 +85,7 @@ export default async function PortfolioPage() {
 
   const [
     { data: accounts },
-    { data: snaps },
+    snaps,
     { data: advisorNotes },
     { data: holdingsRows },
     { data: premiumRows },
@@ -87,11 +96,7 @@ export default async function PortfolioPage() {
       .select("id, name, kind, institution, ingest")
       .eq("active", true)
       .order("id"),
-    supabase
-      .from("portfolio_snapshots")
-      .select("account_id, as_of, value_jpy, source")
-      .order("as_of", { ascending: false })
-      .limit(200),
+    loadPortfolioSnapshots(supabase),
     supabase
       .from("advisor_notes")
       .select("advisor, note_date, body")
@@ -115,16 +120,18 @@ export default async function PortfolioPage() {
 
   const latest = new Map<
     string,
-    { as_of: string; value_jpy: number; source: string | null }
+    { as_of: string; value_jpy: number; source: string | null; row: PortfolioSnapRow; basis: ValueBasis }
   >();
   const prev = new Map<string, { as_of: string; value_jpy: number }>();
-  for (const row of withoutPaperSnapshots(snaps)) {
+  for (const row of snaps) {
     const v = Number(row.value_jpy);
     if (!latest.has(row.account_id)) {
       latest.set(row.account_id, {
         as_of: row.as_of,
         value_jpy: v,
         source: row.source,
+        row,
+        basis: valueBasis(row),
       });
       continue;
     }
@@ -154,7 +161,7 @@ export default async function PortfolioPage() {
       role: conf.role || "compare",
       isRef: id === refId,
       value,
-      snapAsOf: s?.as_of ?? null,
+      basis: s?.basis ?? null,
       monthly: conf.monthly_yen ?? null,
       funds: conf.funds || [],
       fundsText: fundSummary(conf.funds),
@@ -168,6 +175,9 @@ export default async function PortfolioPage() {
     (r) => r.role !== "education_baseline"
   );
   const eduRows = insuranceRows.filter((r) => r.role === "education_baseline");
+  const insStaleNote = staleSummary(
+    adultRows.flatMap((r) => (latest.has(r.id) ? [latest.get(r.id)!.row] : []))
+  );
   const insTotal = adultRows.reduce((s, r) => s + (r.value ?? 0), 0);
   const sonyAdultValue = insuranceRows
     .filter(
@@ -213,16 +223,18 @@ export default async function PortfolioPage() {
       value_jpy: number | null;
       source: string | null;
       funds: HoldingFund[];
+      breakdown: HoldingBreakdown;
     }
   >();
   for (const row of holdingsRows ?? []) {
     if (latestHoldings.has(row.account_id)) continue;
-    const payload = (row.payload || {}) as { funds?: HoldingFund[] };
+    const payload = (row.payload || {}) as { funds?: HoldingFund[]; breakdown?: HoldingBreakdown };
     latestHoldings.set(row.account_id, {
       as_of: row.as_of,
       value_jpy: row.value_jpy != null ? Number(row.value_jpy) : null,
       source: row.source,
       funds: payload.funds || [],
+      breakdown: payload.breakdown || {},
     });
   }
   const akatsukiSnap = latest.get("akatsuki_bond");
@@ -237,6 +249,7 @@ export default async function PortfolioPage() {
           value_jpy: akatsukiSnap.value_jpy,
         },
       ],
+      breakdown: {},
     });
   }
 
@@ -430,7 +443,8 @@ export default async function PortfolioPage() {
           <strong>{fmtYen(insTotal)}</strong>
         </header>
         <p className="meta">
-          右上は成人契約の評価合算。真治は一時払と SOVANI（月4,000円）を分けて見る。
+          {insStaleNote ? <strong>⚠ {insStaleNote}。</strong> : null}
+          右上は成人契約の評価合算（積立金と解約返戻金が混ざる。種類と基準日は各行）。真治は一時払と SOVANI（月4,000円）を分けて見る。
           子ども SOVANI は下の教育用カード（継続貯蓄の基準）。特別勘定の参考はアクサ（石河さん反映）。
           {alloc.snap_updated_at ? ` snap更新: ${alloc.snap_updated_at}` : ""}
         </p>
@@ -490,8 +504,8 @@ export default async function PortfolioPage() {
                   </td>
                   <td className="num">
                     {r.value != null ? fmtYen(r.value) : "— 未取得"}
-                    {r.snapAsOf ? (
-                      <div className="meta">{r.snapAsOf}</div>
+                    {r.basis ? (
+                      <div className="meta">{r.basis.text}</div>
                     ) : null}
                   </td>
                   <td className="num">{cost != null ? fmtYen(cost) : "—"}</td>
@@ -597,6 +611,7 @@ export default async function PortfolioPage() {
                   </td>
                   <td className="num">
                     {r.value != null ? fmtYen(r.value) : "— 未取得"}
+                    {r.basis ? <div className="meta">{r.basis.text}</div> : null}
                   </td>
                   <td className="num">{cost != null ? fmtYen(cost) : "—"}</td>
                   <td className="num">{fmtPctSigned(gainPct(r.value, cost))}</td>
@@ -654,7 +669,7 @@ export default async function PortfolioPage() {
                       <div className="meta">{rate.source}</div>
                     ) : null}
                   </td>
-                  <td>{r.snap?.as_of ?? "—"}</td>
+                  <td>{r.snap?.basis.text ?? "—"}</td>
                 </tr>
               );
             })}
@@ -683,6 +698,12 @@ export default async function PortfolioPage() {
               {sbiH?.as_of ?? "未取得"}
             </span>
           </summary>
+          {sbiH?.breakdown.fund_jpy != null ? (
+            <p className="meta">
+              投資信託 {fmtYen(sbiH.breakdown.fund_jpy)} ／ 個別株 {fmtYen(sbiH.breakdown.stock_jpy ?? 0)}
+              {sbiH.breakdown.unknown_jpy ? ` ／ 見分けられない分 ${fmtYen(sbiH.breakdown.unknown_jpy)}` : ""}
+            </p>
+          ) : null}
           {!sbiH || sbiH.funds.length === 0 ? (
             <p className="meta">内訳未取得（週次で securities_holdings を実行）</p>
           ) : (
@@ -746,6 +767,12 @@ export default async function PortfolioPage() {
               {fundRows("akatsuki_bond", akatsukiH?.funds || [])}
             </tbody>
           </table>
+          <p className="meta">
+            預り金（ドルの円換算を含む）:{" "}
+            {akatsukiH?.breakdown.deposit_jpy != null
+              ? `${fmtYen(akatsukiH.breakdown.deposit_jpy)}（上の債券の評価・資産合計には入れていません）`
+              : "未取得"}
+          </p>
           <p className="meta">
             銘柄はゴールドマン・サックス劣後債（L0354／利率 5.15%・利払 5/22と11/22・償還
             2045/05/22）。週次スクレイプの評価。取得原価はサイトの評価損益列が取れ次第、増減率を付けます。

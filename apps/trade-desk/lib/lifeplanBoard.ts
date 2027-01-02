@@ -1,5 +1,7 @@
 /** ホーム②: ライフプラン計画 vs 財務実績（家計支出）。 */
 
+import { isAiConsultIncome } from "./aiConsultIncome";
+
 export type BoardBudgetRow = {
   version_id?: string;
   plan_year: number;
@@ -45,7 +47,7 @@ export function stripAbgPrefix(cat: string): string {
 function isPlanCat(cat: string, keys: Set<string>): boolean {
   const c = stripAbgPrefix(cat);
   if (!c || c === "合計") return false;
-  if (c.startsWith("19") || c.startsWith("0.")) return false;
+  if (c.startsWith("19") || c.startsWith("0.") || isAiConsultIncome(c)) return false;
   return keys.has(c);
 }
 

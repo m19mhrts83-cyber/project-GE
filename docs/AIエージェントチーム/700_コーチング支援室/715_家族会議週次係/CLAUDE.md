@@ -89,6 +89,8 @@ ID: **715**。コーチング支援室（700）。2026-10-19 新設。
 | launchd | `launchd/friday_family_meeting_weekly_runner.sh` / `install_friday_family_meeting_weekly_launchd.sh` |
 | 状態 | `.jarvis_state/friday_family_meeting_weekly.json` |
 | ログ | `~/Library/Logs/friday_family_meeting_weekly/` |
+| ランナーの確かめ | `launchd/friday_family_meeting_weekly_runner.sh --check`（通信・送信・ブラウザ・記録の書き込みなし。本体の `--check-config` も呼ぶ）／ `--dry-run`（Genspark と Notion を読むだけ）／ `--help`（使い方・設定・秘密の読み方）。設定は `JARVIS_PYTHON`・`FRIDAY_FAMILY_MEETING_LOG_DIR`・`FRIDAY_FAMILY_MEETING_PATH`（見本 `config/friday_family_meeting_weekly_runner.example.env`）。テスト `scripts/tests/test_friday_family_meeting_weekly_runner.py` |
+| 画面 | Selenium は使わない。NotebookLM の2工程は Playwright が Chrome を既定 headless で開く（2027-01-02 に一時プロファイル・手元の頁でアップロードとダウンロードまで確認。12/27 の本番も既定 headless で通った）。ログインは専用プロファイル頼みで、切れたら人が `--headed` でやり直す |
 
 ## 6. 設計4点
 
@@ -115,6 +117,7 @@ ID: **715**。コーチング支援室（700）。2026-10-19 新設。
 | 2026-12-29 | 議事録 MD の保存（`jarvis_family_meeting_weekly.py`）: Drive の根の直書きをやめ、`NOTEBOOKLM_DRIVE_ROOT` → `config/notebooklm_studio.yaml` の `drive_root` から読む（保存先は従来と同じ）。Drive の根が無い時は、ただのフォルダを作らずに失敗にする。`--dry-run`・`--copy-dir` とテストを追加（アイテム570） |
 | 2026-12-30 | 定時の見張りで2本が 🔴 のまま残った件（アイテム589）。12/27 週は業務の会を家族会議として選び、Notion の当日ページ無しで日曜・月曜とも失敗（選び方は 12/28 の #1515 で直し済み・マージは月曜の再試行の後）。直し: 再試行が「今週は家族会議なし」で終わったら、先に失敗した日曜の本番にも `zero` を書く（`_heartbeat_skip`） |
 | 2026-12-31 | 12/27 の回の記録（中身は神大家グルコン）は消さずに「誤り」の印を付けた（2026-12-30 松野さん・アイテム778）。Drive `議事録/対象外/` の議事録は冒頭に注記とファイル名に `_誤り_中身はグルコン`、インフォ画像はファイル名に `_誤り_中身は12-20分`（画像の中身は前週 12/20 の内容だった）。NotebookLM の Studio の成果物は題名の頭に `【誤り・12/27の回】`。議事録のソースは、確認した時点でノートに無かった |
+| 2027-01-02 | ランナーを渡しやすく（アイテム570）: Python・ログ置き場・PATH を設定へ出し（既定は従来どおり）、`--check`・`--help`・本体 `--check-config`・テストを追加。`.env` の読めない行のエラー文（値の切れ端）を `env_source.err.log` に書かない。画面なし（headless）を一時プロファイルで確認。launchd の登録・定時は変えない |
 
 ## 8. Jarvis回答（2026-10-19 #ai-hub）
 

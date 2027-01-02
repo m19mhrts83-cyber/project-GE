@@ -92,5 +92,51 @@ class WorkflowPathsTest(unittest.TestCase):
                 self.assertEqual(wr.collect_workflow_deps(), ["runs.yml: pyyaml", "runs_block.yml: pyyaml"])
 
 
+class WorkflowDepsReachTest(unittest.TestCase):
+    """値だけを借りる scripts の関数の中の import は数えない（red-streaks の誤検知・2027-01-02 アイテム589）。"""
+
+    def _deps(self, files: dict[str, str]) -> list[str]:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "scripts").mkdir()
+            (root / ".github" / "workflows").mkdir(parents=True)
+            for name, body in files.items():
+                (root / "scripts" / name).write_text(body, encoding="utf-8")
+            (root / ".github" / "workflows" / "w.yml").write_text(
+                "steps:\n  - run: python scripts/entry.py\n", encoding="utf-8")
+            with mock.patch.object(wr, "REPO", root):
+                return wr.collect_workflow_deps()
+
+    LIB = "import helper\nTEXT = '復旧'\n\ndef run():\n    import deep\n    return deep.go()\n"
+    DEEP = "def go():\n    import yaml\n    return yaml\n"
+
+    def test_constants_only_do_not_follow_lazy_imports(self):
+        entry = "def f():\n    from lib import TEXT\n    return TEXT\n"
+        got = self._deps({"entry.py": entry, "lib.py": self.LIB, "helper.py": "X = 1\n", "deep.py": self.DEEP})
+        self.assertEqual(got, [])
+
+    def test_borrowed_function_follows_lazy_imports(self):
+        entry = "from lib import run\nrun()\n"
+        got = self._deps({"entry.py": entry, "lib.py": self.LIB, "helper.py": "X = 1\n", "deep.py": self.DEEP})
+        self.assertEqual(got, ["w.yml: pyyaml"])
+
+    def test_constants_still_count_module_level_imports(self):
+        entry = "from lib import TEXT\n"
+        got = self._deps({"entry.py": entry, "lib.py": self.LIB, "helper.py": "import requests\n", "deep.py": self.DEEP})
+        self.assertEqual(got, ["w.yml: requests"])
+
+    def test_plain_module_import_follows_everything(self):
+        entry = "import lib\nprint(lib.TEXT)\n"
+        got = self._deps({"entry.py": entry, "lib.py": self.LIB, "helper.py": "X = 1\n", "deep.py": self.DEEP})
+        self.assertEqual(got, ["w.yml: pyyaml"])
+
+    def test_optional_import_after_try_is_not_counted(self):
+        entry = "def f():\n    try:\n        import yaml\n    except ImportError:\n        return None\n"
+        self.assertEqual(self._deps({"entry.py": entry}), [])
+
+    def test_real_repo_red_streaks_is_not_missing_pyyaml(self):
+        self.assertNotIn("red-streaks.yml: pyyaml", wr.collect_workflow_deps())
+
+
 if __name__ == "__main__":
     unittest.main()

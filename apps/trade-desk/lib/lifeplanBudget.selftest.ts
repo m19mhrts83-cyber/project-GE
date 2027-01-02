@@ -54,6 +54,7 @@ const GUESS: Record<string, string> = {
   "12.C.その他/使途不明": "beta", "13.1F.生命保険": "alpha", "13.2F.自動車保険": "beta",
   "15F.奨学金返済": "beta", "17S.帰省・旅行": "beta", "19F.賃貸経営(法人)": "delta_re",
   "19.1 家賃収入(個人)": "delta_re", "19.4 事業収入(不動産)": "delta_re", "19.5 事業収入(AIコンサル)": "income",
+  "21 事業収入(AIコンサル)": "income", "19.5_保険金収入": "delta_re", "19.6_保険金収入": "delta_re",
   "20.1S.大型出費": "beta", "21F.AIリスキリング": "delta_re", "21F.AIコンサル": "delta_re",
   "A.C.会社費用": "beta", "A.会社費用(収入)": "other", "B.C.投資": "alpha", "D.保険増加分": "other",
   "E.車売却": "other", "G.ローン借換/新規": "other", "J.外国債受取": "other", 合計: "other",
@@ -109,26 +110,35 @@ assert.equal(label(src("2026-06-28T00:52:00Z", {}, "zaim_raw")), "時点不明")
   assert.deepEqual(yearTotals(lines, [2025])[0], { year: 2025, plan: 0, actual: 300 - 7 + 11 });
 }
 
-// 9. AIコンサルの収入（19.5）は家計の収入の1行。不動産にも支出の合計にも入れない。21F の支出は δ のまま
-{
-  const ai = "19.5 事業収入(AIコンサル)";
-  for (const c of [ai, "δ.19.5 事業収入(AIコンサル)", "19.5"]) assert.equal(isAiConsultIncome(c), true, c);
-  for (const c of ["19.4 事業収入(不動産)", "19.50 別", "19.1 家賃収入(個人)", "21F.AIコンサル", "", null]) assert.equal(isAiConsultIncome(c), false, String(c));
-  assert.equal(classifyAbg(ai, "delta_re"), "income"); // 前の取込が推測で入れた値
+// 9. AIコンサルの収入は家計の収入の1行。不動産にも支出の合計にも入れない。21F の支出は δ のまま。
+//    番号は付け直しで変わるので、前の名前と今の名前の両方で、総収入だけでなく内訳（AI・不動産）まで確かめる
+for (const [ai, insurance] of [["19.5 事業収入(AIコンサル)", "19.6_保険金収入"], ["21 事業収入(AIコンサル)", "19.5_保険金収入"]]) {
+  for (const c of [ai, `δ.${ai}`, "事業収入（AIコンサル）"]) {
+    assert.equal(isAiConsultIncome(c), true, c);
+    assert.equal(classifyAbg(c, "delta_re"), "income", c); // 前の取込が推測で入れた値
+    assert.equal(guessAbg(c.replace(/^δ\./, "")), "income", c);
+  }
+  for (const c of [insurance, "19.5", "21", "19.4 事業収入(不動産)", "19.1 家賃収入(個人)", "21F.AIコンサル", "21F.AIリスキリング", "", null]) assert.equal(isAiConsultIncome(c), false, String(c));
+  assert.equal(classifyAbg(insurance), "delta_re");
   const row = (category: string, income_jpy: number, expense_jpy: number, abg: string) =>
     ({ fiscal_year: 2026, category, income_jpy, expense_jpy, net_jpy: income_jpy - expense_jpy, abg });
   const rows = [
     row("0.1給与所得", 500, 0, "income"), row(ai, 70, 0, "delta_re"), row("19.1 家賃収入(個人)", 40, 0, "delta_re"),
-    row("19.4 事業収入(不動産)", 6, 0, "delta_re"), row("21F.AIコンサル", 0, 9, "delta_re"), row("2C.食費", 0, 30, "beta"),
+    row("19.4 事業収入(不動産)", 6, 0, "delta_re"), row(insurance, 3, 0, "delta_re"),
+    row("21F.AIコンサル", 0, 9, "delta_re"), row("21F.AIリスキリング", 0, 2, "delta_re"), row("2C.食費", 0, 30, "beta"),
   ];
   const y = aggregateAbgFromCategoryYear(rows, 2026, "通年");
-  assert.deepEqual([y.incomeHousehold, y.incomeAiConsult, y.deltaRe, y.spendTotal], [570, 70, 9, 30]);
-  assert.equal(aggregateReCfFromCategoryYear(rows, 2026).combined.income, 46);
+  assert.deepEqual([y.incomeHousehold, y.incomeAiConsult, y.deltaRe, y.spendTotal], [570, 70, 11, 30]);
+  assert.equal(aggregateReCfFromCategoryYear(rows, 2026).combined.income, 49);
   const lines = composeBudgetLines([], rows, 2027, [2023, 2024, 2025, 2026]);
   const hit = lines.filter((l) => isAiConsultIncome(l.categoryKey));
   assert.deepEqual(hit.map((l) => [l.category, l.section, l.actualAnnual[2026]]), [[AI_CONSULT_INCOME_LABEL, "income", 70]]);
-  assert.deepEqual(lines.filter((l) => l.section === "realestate").map((l) => l.category), ["19.1 家賃収入(個人)", "19.4 事業収入(不動産)"]);
-  assert.equal(yearTotals(lines, [2026])[0].actual, 39);
+  assert.deepEqual(
+    lines.filter((l) => l.section === "realestate").map((l) => l.category).sort(),
+    ["19.1 家賃収入(個人)", "19.4 事業収入(不動産)", insurance].sort()
+  );
+  assert.equal(lines.find((l) => l.category === "21F.AIコンサル")!.section, "household");
+  assert.equal(yearTotals(lines, [2026])[0].actual, 41);
 }
 
 main().then(() => console.log("lifeplanBudget selftest: ok"), (e) => { console.error(e); process.exit(1); });

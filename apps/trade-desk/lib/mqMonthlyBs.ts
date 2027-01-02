@@ -967,7 +967,7 @@ export function buildMonthlyBs(input: MonthlyBsInput): MonthlyBsModel {
         });
       } else if (unit === "personal_ai") {
         // 個人・AI は専用の口座も請求の記録も無い。0 と出ても「無い」ではなく「分からない」。
-        // 売上は Zaim の 19.5（AIコンサル）の入金だけを数える。ai_advisory_ledger は突き合わせ用で、ここには足さない。
+        // 売上は Zaim の「事業収入(AIコンサル)」の入金だけを数える。ai_advisory_ledger は突き合わせ用で、ここには足さない。
         notes.push({
           fields: ["cash"],
           why: "専用口座なし（現金は0と表示。入金は個人の口座に入る）",

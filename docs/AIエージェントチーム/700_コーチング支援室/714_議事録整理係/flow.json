@@ -3,8 +3,8 @@
   "agent_id": "714",
   "flow_id": "714-from-flowforge",
   "title": "714 議事録整理係（Notion保存・Todoist連携）（FlowForge から移した下書き）",
-  "version": "2027-01-01 Q1〜Q5 確定・製作中（本人確認は後追い）",
-  "reference_date": "2027-01-01",
+  "version": "2027-01-02 運用へ（松野さん「整理済み1件で通してから運用へ上げる」）。番号・順序・接続は変えていない",
+  "reference_date": "2027-01-02",
   "purpose": "会議議事録から本人担当TODOをAIで抽出し、人間の承認後にNotionへ保存してTodoist起票係へ引き渡す自動化ワークフローです。",
   "plain": {
     "one_line": "会議の録音から議事録を整え、松野さんが担当する「やる事」の候補を抜き出す係。松野さんの了承の後に Notion へ保存し、タスク登録の係へ渡す。",
@@ -169,7 +169,7 @@
       "partial": "担当が本人か分からず保留がある",
       "failure": "型が欠ける・根拠が無い・保存済みの会議",
       "decision": "本人の担当かどうか（分からなければ保留）",
-      "implementation": "試運転",
+      "implementation": "稼働",
       "confirmed": "一部確認",
       "run_state": "一部",
       "evidence": "config/meeting_owner.private.json は 2027-01-01 に大佐が作成済み（中身はリポに書かない）。整理済みの控えはまだ無く、試運転は整理待ちで止まる",
@@ -188,7 +188,7 @@
       "trigger": "n04 の整理を見せた後",
       "input": "整理した議事録・置き場の案（内容別・Q3）・二重の確かめの結果（同じ会議らしいページと、読めない置き場）",
       "process": "置き場の案を出す前に、置き場の直下・_Inbox・Notion の検索から同じ会議らしいページを読むだけで探し、当たれば「既にある恐れ（ページのリンク）・見送りの候補」と出す。読めない置き場は番号で示し、確かめは未確認とする（404 を「無い」と扱わない）。整理した議事録と内容別の置き場の案を提示し本人了承を待つ。置き場は案の中から本人が選ぶ。保留・無応答は保存しない。見送ると言われた会議は見送りに記録し二度と出さない。Notion保存了承はTodoist起票の了承を兼ねない。",
-      "output": "了承（番号で apply --select）と選んだ置き場。見送りは skip で ~/.jarvis_state/714/skipped.json",
+      "output": "了承（apply --run <試運転の run_id> --select <試運転の番号>、または --id <会議ID>）と選んだ置き場（省くと案）。見送りは skip で ~/.jarvis_state/714/skipped.json",
       "screen": "チャット",
       "report": "チャット",
       "success": "残す会議が番号で決まる",
@@ -197,8 +197,8 @@
       "decision": "Notion に残すか・どこに置くか・見送るか",
       "implementation": "手動",
       "confirmed": "一部確認",
-      "run_state": "未検証",
-      "evidence": "CLAUDE.md §3・714→312（2026-11-22承認）。試運転は承認待ちで止まり、置き場の案は承認用 md に書くだけ。二重の確かめは scripts/jarvis_minutes_714_dup.py（試運転で実行。連携に付いていない置き場は未確認になる）。本線の apply には未組み込み",
+      "run_state": "確認済",
+      "evidence": "CLAUDE.md §3・714→312（2026-11-22承認）。試運転は承認待ちで止まり、置き場の案は承認用 md に書くだけ。二重の確かめは scripts/jarvis_minutes_714_dup.py（試運転で実行。連携に付いていない置き場は未確認になる）。本線の apply も同じ確かめをして、強い当たりと見送り分は対象から外す",
       "plain_title": "松野さんが保存を了承する"
     },
     {
@@ -212,8 +212,8 @@
       "source_kind": "tool/api",
       "executor": "scripts/jarvis_meeting_minutes_curate.py apply／recover",
       "trigger": "n05 の了承後。未送分は朝の recover",
-      "input": "整理済みの本文・了承した番号・config/notion_phone_meeting.yaml",
-      "process": "了承後だけNotion保存。保存成功を会議ごと即時記録してから312へ。失敗は渡さない。保存後の配送失敗はoutboxに保持し朝更新で回収。登録済み/見送り済み候補を再提案しない。",
+      "input": "整理済みの本文・了承した試運転の番号（または会議ID）・置き場の一覧・見送りの控え・config/notion_phone_meeting.yaml",
+      "process": "了承後だけNotion保存。見送り分と二重の恐れが強い物は外し、承認した回の案の置き場（当たらない時の案は _Inbox。一覧から消えた・読めない時は書かずに止める）へ、本文の見出しを題にして表・箇条・トグルのブロックで作る。保存成功を会議ごと即時記録してから312へ。失敗は渡さない。保存後の配送失敗はoutboxに保持し朝更新で回収。登録済み/見送り済み候補を再提案しない。",
       "output": "Notion の子ページ・Obsidian の索引1行・控えの saved・312 の送り待ち（.jarvis_state/meeting_todo_outbox.json）・reports/",
       "screen": "Notion（作成の応答まで。画面で見えるかの読み戻しは無い）",
       "report": "失敗は #ops",
@@ -221,10 +221,10 @@
       "partial": "Notion は保存できて 312 へ渡せない（recover で回収）。Obsidian の索引だけ失敗",
       "failure": "Notion の結果が不明（自動で作り直さず、人が照合）",
       "decision": "置き場（了承の時に本人が選んだ先。案は config/meeting_places.private.json の語で内容別に出し、当たらない時は電話・面談の _Inbox）",
-      "implementation": "試運転",
-      "confirmed": "一部確認",
-      "run_state": "未検証",
-      "evidence": "モックのテスト（scripts/tests/test_meeting_todo.py・test_meeting_minutes_curate.py）と scripts/jarvis_minutes_714_trial.py（予定と置き場の案をファイルに出すだけ）。新しい経路の本番実行は未確認。apply が選んだ置き場へ作る所は未実装（今のコードは _Inbox）",
+      "implementation": "稼働",
+      "confirmed": "確認済",
+      "run_state": "確認済",
+      "evidence": "モックのテスト（scripts/tests/test_meeting_todo.py・test_meeting_minutes_curate.py）と scripts/jarvis_minutes_714_trial.py（予定と置き場の案をファイルに出すだけ）。2027-01-02 に1件を本番で書き、題・置き場・全ブロックの読み戻しが一致（ページ型の置き場）。データベースの置き場は未確認。apply は案か本人が選んだ置き場へ作る（scripts/tests/test_minutes_714_apply.py・2027-01-02）",
       "plain_title": "Notion に保存し、候補を渡す"
     },
     {
@@ -249,8 +249,8 @@
       "decision": "候補ごとに起票／見送り（松野さん）",
       "implementation": "試運転",
       "confirmed": "一部確認",
-      "run_state": "未検証",
-      "evidence": "docs/saved-minutes-to-todo.md（本番の投稿・起票は未実行と記録）。試運転は呼ばない",
+      "run_state": "一部",
+      "evidence": "docs/saved-minutes-to-todo.md（本番の投稿・起票は未実行と記録）。試運転は呼ばない 2027-01-02: 本番の1件で #consult に承認カード1件（起票はまだ）",
       "plain_title": "終わる（タスク登録は次の係）"
     }
   ],
@@ -312,33 +312,28 @@
       "id": "D1",
       "date": "2027-01-01",
       "item": "Q1〜Q5 を松野さんが決定（アイテム520・大佐経由）。呼び名は非公開設定あり・整理は頼まれた時だけ・置き場は了承の時に内容別の案・範囲は14日5件＋見送りを二度と出さない・朝は知らせない。段階は設計中→製作中"
+    },
+    {
+      "id": "D2",
+      "date": "2027-01-02",
+      "item": "整理済み1件で通してから運用へ上げる。整理は頼まれた時だけ・本番の書き込みは1件ずつ本人の了承・定時は足さない"
     }
   ],
   "unconfirmed": [
     {
       "id": "U5",
-      "item": "apply が了承の時に選んだ置き場へ作る所（今の apply は _Inbox だけ。試運転は案を出すまで）",
+      "item": "データベースの置き場へ実際に作れるかの本番確認（ページの置き場は 2027-01-02 に1件確認）",
+      "related": "n06"
+    },
+    {
+      "id": "U7",
+      "item": "二重の恐れが強い会議を本人の判断で書く手段（今は作らない・未決）",
       "related": "n05・n06"
     },
     {
       "id": "U6",
-      "item": "置き場の一覧 config/meeting_places.private.json（git 管理外）が未作成。無い間の案は全部 _Inbox",
+      "item": "置き場の見分けの語の見直し（当たらない会議は _Inbox になる）",
       "related": "n05・n06"
-    },
-    {
-      "id": "U1",
-      "item": "Notion に保存した後、画面で見えるかの確認（今は作成の応答まで）",
-      "related": "n06"
-    },
-    {
-      "id": "U2",
-      "item": "新しい経路（prepare→apply→312）の本番実行。モックと手元の予定出しまで",
-      "related": "n06・n07"
-    },
-    {
-      "id": "U3",
-      "item": "Obsidian の索引の追記が実際に届いているか",
-      "related": "n06"
     },
     {
       "id": "U4",
@@ -374,6 +369,13 @@
       "change": "試運転に二重保存の確かめ（読むだけ）と、読めない置き場の表示を足した（n05）",
       "decided_by": "大佐経由の依頼（アイテム520・bugfix）",
       "why": "控えの「保存済み」に無い会議が、手で作ったページとして既に Notion にあり、_Inbox 案になったため",
+      "by": "Claude Code（Orca の作業者）"
+    },
+    {
+      "date": "2027-01-02",
+      "change": "通しと本番1件の書き込みを確認して段階を運用へ。番号・順序・接続は変えていない",
+      "decided_by": "松野さん（アイテム520・『整理済み1件で通してから運用へ上げる』）",
+      "why": "本人の理由の記載なし（補作しない）",
       "by": "Claude Code（Orca の作業者）"
     }
   ],

@@ -67,6 +67,7 @@ com.matsunoma.jarvis.request-deck-export
 com.matsunoma.jarvis.schedule-watch
 com.matsunoma.jarvis.screen-unlock-catchup
 com.matsunoma.jarvis.send-gate-311-inbox-poll
+com.matsunoma.jarvis.supabase-mac-backup
 com.matsunoma.jarvis.taisa-goroku-weekly
 com.matsunoma.jarvis.teiki-draw
 com.matsunoma.jarvis.todoist-318

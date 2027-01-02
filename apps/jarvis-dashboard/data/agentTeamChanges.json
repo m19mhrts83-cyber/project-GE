@@ -3,11 +3,56 @@
   "week_rule": "月曜始まり・日曜終わり（日本時間）",
   "weeks": [
     {
+      "week_start": "2026-12-28",
+      "week_end": "2027-01-03",
+      "counts": {
+        "created": 0,
+        "up": 4,
+        "down": 0,
+        "stopped": 0,
+        "resumed": 0,
+        "removed": 0,
+        "flow_added": 0
+      },
+      "changes": [
+        {
+          "kind": "up",
+          "id": "611",
+          "name": "リソース制約・配車係",
+          "from": "製作中",
+          "to": "運用"
+        },
+        {
+          "kind": "up",
+          "id": "714",
+          "name": "議事録整理係",
+          "from": "設計中",
+          "to": "運用"
+        },
+        {
+          "kind": "up",
+          "id": "811",
+          "name": "ダッシュボード受け入れ係",
+          "from": "候補",
+          "to": "運用"
+        },
+        {
+          "kind": "up",
+          "id": "812",
+          "name": "残り棚棚卸し係",
+          "from": "候補",
+          "to": "運用"
+        }
+      ],
+      "flow_added": [],
+      "total": 50
+    },
+    {
       "week_start": "2026-12-21",
       "week_end": "2026-12-27",
       "counts": {
         "created": 1,
-        "up": 8,
+        "up": 12,
         "down": 0,
         "stopped": 0,
         "resumed": 0,
@@ -52,6 +97,27 @@
         },
         {
           "kind": "up",
+          "id": "513",
+          "name": "需給・ペルソナ材料係",
+          "from": "候補",
+          "to": "運用"
+        },
+        {
+          "kind": "up",
+          "id": "515",
+          "name": "購入後クリエイティブ係",
+          "from": "候補",
+          "to": "運用"
+        },
+        {
+          "kind": "up",
+          "id": "611",
+          "name": "リソース制約・配車係",
+          "from": "候補",
+          "to": "製作中"
+        },
+        {
+          "kind": "up",
           "id": "613",
           "name": "Zaim鮮度・二重取込係",
           "from": "製作中",
@@ -63,6 +129,13 @@
           "name": "円動向報告係",
           "from": "設計中",
           "to": "運用確認"
+        },
+        {
+          "kind": "up",
+          "id": "814",
+          "name": "Jarvisダッシュボード更新係",
+          "from": "設計中",
+          "to": "運用"
         },
         {
           "kind": "up",
@@ -720,22 +793,6 @@
       ],
       "flow_added": [],
       "total": 38
-    },
-    {
-      "week_start": "2026-10-05",
-      "week_end": "2026-10-11",
-      "counts": {
-        "created": 0,
-        "up": 0,
-        "down": 0,
-        "stopped": 0,
-        "resumed": 0,
-        "removed": 0,
-        "flow_added": 0
-      },
-      "changes": [],
-      "flow_added": [],
-      "total": 35
     }
   ]
 }

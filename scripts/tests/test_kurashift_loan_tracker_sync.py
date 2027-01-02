@@ -159,7 +159,7 @@ class MainTests(_CleanEnv):
     def test_dry_run_reads_json_without_keys_or_network(self) -> None:
         p = self.write_json("export/loans.json", _SAMPLE)
         os.environ["LOAN_TRACKER_JSON_PATH"] = str(p)
-        code, out, _ = self.run_main("--dry-run")
+        code, out, _ = self.run_main("--source", "json", "--dry-run")
         self.assertEqual(code, 0)
         self.assertIn("normalized loans=2", out)
         self.assertIn("dry-run", out)
@@ -168,27 +168,27 @@ class MainTests(_CleanEnv):
     def test_no_args_is_dry_run(self) -> None:
         p = self.write_json("export/loans.json", _SAMPLE)
         os.environ["LOAN_TRACKER_JSON_PATH"] = str(p)
-        code, out, _ = self.run_main()
+        code, out, _ = self.run_main("--source", "json")
         self.assertEqual(code, 0)
         self.assertIn("dry-run", out)
 
     def test_default_json_under_onedrive_root(self) -> None:
         self.write_json("od/240_融資/loan_tracker_export/loans.json", [{"name": "x"}])
         os.environ["JARVIS_ONEDRIVE_ROOT"] = str(self.root / "od")
-        code, out, _ = self.run_main("--dry-run")
+        code, out, _ = self.run_main("--source", "json", "--dry-run")
         self.assertEqual(code, 0)
         self.assertIn("normalized loans=1", out)
         self.assertNotIn("LOAN_TRACKER_JSON_PATH", {k for k, v in os.environ.items() if v})
 
     def test_nothing_found_returns_2_without_drive(self) -> None:
-        code, out, err = self.run_main("--dry-run")
+        code, out, err = self.run_main("--source", "json", "--dry-run")
         self.assertEqual(code, 2)
         self.assertIn('"ok": false', out)
         self.assertIn("LOAN_TRACKER_DRIVE_TOKEN", err)
 
     def test_missing_json_path_returns_2_not_crash(self) -> None:
         os.environ["LOAN_TRACKER_JSON_PATH"] = str(self.root / "無い.json")
-        code, _, err = self.run_main("--dry-run")
+        code, _, err = self.run_main("--source", "json", "--dry-run")
         self.assertEqual(code, 2)
         self.assertIn("取得失敗", err)
 
@@ -196,7 +196,7 @@ class MainTests(_CleanEnv):
         p = self.root / "broken.json"
         p.write_text("{壊れ", encoding="utf-8")
         os.environ["LOAN_TRACKER_JSON_PATH"] = str(p)
-        code, _, err = self.run_main("--dry-run")
+        code, _, err = self.run_main("--source", "json", "--dry-run")
         self.assertEqual(code, 2)
         self.assertIn("JSON 読取失敗", err)
 
@@ -217,7 +217,7 @@ class MainTests(_CleanEnv):
         os.environ["LOAN_TRACKER_JSON_PATH"] = str(p)
         fake = mock.MagicMock()
         with mock.patch.object(s, "sb_client", return_value=fake):
-            code, out, _ = self.run_main("--apply")
+            code, out, _ = self.run_main("--source", "json", "--apply")
         self.assertEqual(code, 0)
         self.assertIn('"upserted": 2', out)
         fake.table.assert_called_with("kurashift_loan_tracker_loans")
@@ -233,45 +233,201 @@ class MainTests(_CleanEnv):
         ), mock.patch.object(
             s, "download_file", return_value=json.dumps(_SAMPLE).encode("utf-8")
         ) as dl:
-            code, out, _ = self.run_main("--dry-run")
+            code, out, _ = self.run_main("--source", "json", "--dry-run")
         self.assertEqual(code, 0)
         self.assertIn("normalized loans=2", out)
         dl.assert_called_once_with(svc, "F1")
 
-    def test_default_source_is_json(self) -> None:
-        self.assertEqual(s.DEFAULT_SOURCE, "json")
-        p = self.write_json("export/loans.json", _SAMPLE)
-        os.environ["LOAN_TRACKER_JSON_PATH"] = str(p)
-        with mock.patch.object(s, "run_imazan_preview") as preview:
-            code, out, _ = self.run_main("--dry-run")
+    def test_default_source_is_imazan(self) -> None:
+        self.assertEqual(s.DEFAULT_SOURCE, "imazan")
+        with mock.patch.object(s, "run_imazan", return_value=0) as run:
+            code, _, _ = self.run_main()
         self.assertEqual(code, 0)
-        preview.assert_not_called()
-        self.assertIn("normalized loans=2", out)
+        run.assert_called_once()
 
-    def test_imazan_source_refuses_apply(self) -> None:
+    def test_discover_still_looks_for_old_json(self) -> None:
+        with mock.patch.object(s, "run_imazan") as run:
+            self.run_main("--discover")
+        run.assert_not_called()
+
+
+
+# ---- イマザンからの同期（架空のデータだけ） ---------------------------------------------------------
+def _imazan_payload() -> dict:
+    def loan(i: str, name: str, **kw) -> dict:
+        base = {
+            "id": i, "name": name, "bankName": "架空銀行", "principal": 1_000_000, "startDate": "2030-01-10",
+            "firstPaymentDate": "2030-02-10", "paymentDay": 10, "totalPayments": 24, "repaymentType": "equal_payment",
+            "rateType": "fixed", "ratePeriods": [{"effectiveFrom": "2030-01-10", "annualRatePercent": 1.5}],
+            "standardMonthlyPayment": 42_320, "actualPayments": [],
+        }
+        base.update(kw)
+        return base
+
+    return {"version": 1, "loans": [
+        loan("im-a", "架空ローンA（新しい名前）"),
+        loan("im-b", "架空ローンB", bankName="架空信金"),
+        loan("im-new", "イマザンにだけある架空ローン"),
+    ]}
+
+
+def _table_rows() -> list:
+    def row(i: str, name: str, **kw) -> dict:
+        base = {
+            "id": i, "name": name, "lender": "架空銀行", "category_major": "架空の区分", "tags": ["架空"],
+            "principal_jpy": 1_000_000, "balance_jpy": 900_000, "monthly_payment_jpy": 42_320,
+            "annual_payment_jpy": 507_840, "rate_pct": 1.5, "rate_type": "固定（架空の注記）", "start_date": "2030-01-10",
+            "payoff_date": None, "synced_at": "2030-01-01T00:00:00Z",
+            "payload": {"name": name, "note": "架空の根拠", "source": {"doc": "架空の資料"}, "balanceIsEstimate": True,
+                        "rateHistory": [{"from": "2030-01-10", "rate": 1.5, "memo": "架空の注記"}]},
+        }
+        base.update(kw)
+        return base
+
+    return [
+        row("fixed-a", "架空ローンA"),
+        row("im-b", "架空ローンB", lender="架空信金"),
+        row("policy-x", "架空の契約者貸付"),
+        row("only-table", "対応表に無い架空の行"),
+    ]
+
+
+_ID_MAP = {"version": 1, "entries": [
+    {"table_id": "fixed-a", "imazan_id": "im-a"},
+    {"table_id": "im-b", "imazan_id": "im-b"},
+    {"table_id": "policy-x", "imazan_id": None, "scope": "asset_side"},
+]}
+
+
+class ImazanSyncTests(_CleanEnv):
+    def setUp(self) -> None:
+        super().setUp()
+        raw = json.dumps(_imazan_payload(), ensure_ascii=False).encode("utf-8")
+        self.snap = self.root / "snaps" / "20300105T000000Z_fake.json"
+        self.snap.parent.mkdir(parents=True)
+        self.snap.write_bytes(raw)
+        import hashlib
+
+        self.sha = hashlib.sha256(raw).hexdigest()
+        self.table = self.write_json("table.json", _table_rows())
+        id_map = self.write_json("map.json", _ID_MAP)
+        env = mock.patch.dict(os.environ, {"IMAZAN_ID_MAP_PATH": str(id_map), "IMAZAN_SNAPSHOT_DIR": str(self.root / "snaps")})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_preview_shows_before_after_and_writes_nothing(self) -> None:
+        code, out, _ = self.run_main("--snapshot", str(self.snap), "--table-json", str(self.table))
+        self.assertEqual(code, 0, out)
+        self.assertIn("name: 架空ローンA → 架空ローンA（新しい名前）", out)
+        self.assertIn("payoff_date: （空） → 2032-01-10", out)
+        self.assertIn("イマザンにだけある借入（書かない", out)
+        self.assertIn("触らない: policy-x", out)
+        self.assertIn("触らない: only-table", out)
+        self.assertIn(f"--confirm-sha {self.sha}", out)
+        self.assertEqual(list((self.root / "snaps").glob("table_backup_*")), [])
+
+    def test_apply_needs_confirm_sha(self) -> None:
+        code, _, err = self.run_main("--snapshot", str(self.snap), "--apply")
+        self.assertEqual(code, 2)
+        self.assertIn("--confirm-sha", err)
+
+    def test_apply_rejects_table_json(self) -> None:
+        code, _, err = self.run_main("--snapshot", str(self.snap), "--apply", "--confirm-sha", self.sha, "--table-json", str(self.table))
+        self.assertEqual(code, 2)
+        self.assertIn("--table-json", err)
+
+    def test_apply_stops_when_sha_differs(self) -> None:
         fake = mock.MagicMock()
-        with mock.patch.object(s, "sb_client", return_value=fake), redirect_stderr(io.StringIO()):
-            with self.assertRaises(SystemExit) as cm:
-                s.main(["--source", "imazan", "--apply"])
-        self.assertEqual(cm.exception.code, 2)
+        with mock.patch.object(s, "sb_client", return_value=fake):
+            code, out, err = self.run_main("--snapshot", str(self.snap), "--apply", "--confirm-sha", "0" * 64)
+        self.assertEqual(code, 4)
+        self.assertIn("下見と違う", err)
         fake.table.assert_not_called()
 
-    def test_imazan_source_preview_writes_nothing(self) -> None:
+    def test_apply_writes_only_mapped_rows_keeps_kurashift_fields_and_backs_up(self) -> None:
         import jarvis_imazan_source as im
 
-        payload = {"version": 1, "loans": [{"id": "x1", "name": "架空", "principal": 100, "startDate": "2030-01-01",
-                   "firstPaymentDate": "2030-02-01", "paymentDay": 1, "totalPayments": 2,
-                   "repaymentType": "equal_principal", "ratePeriods": [{"effectiveFrom": "2030-01-01", "annualRatePercent": 1.0}]}]}
         fake = mock.MagicMock()
-        with mock.patch.object(im, "load_payload", return_value=({"ok": True, "sha256": "0" * 64}, payload, 0)), \
-                mock.patch.object(s, "sb_client", return_value=fake):
-            out = io.StringIO()
-            with redirect_stdout(out):
-                code = s.main(["--source", "imazan"])
+        rows = _table_rows()
+        with mock.patch.object(s, "sb_client", return_value=fake), mock.patch.object(im, "read_table_rows", return_value=rows):
+            code, out, _ = self.run_main("--snapshot", str(self.snap), "--apply", "--confirm-sha", self.sha[:12],
+                                         "--as-of", "2030-10-01")
+        self.assertEqual(code, 0, out)
+        upd = fake.table.return_value.update
+        eq_ids = [c.args[1] for c in upd.return_value.eq.call_args_list]
+        self.assertEqual(eq_ids, ["fixed-a", "im-b"])  # 対応表で結んだ行だけ。asset_side・対応表に無い行は触らない
+        fake.table.return_value.upsert.assert_not_called()
+        fake.table.return_value.delete.assert_not_called()
+        values = upd.call_args_list[0].args[0]
+        self.assertEqual(values["name"], "架空ローンA（新しい名前）")
+        # 残高は画面と同じ計算の「2030-10-01 までの残高」。payload にも同じ値と印
+        self.assertEqual(values["balance_jpy"], values["payload"]["balance"])
+        self.assertLess(values["balance_jpy"], 1_000_000)
+        self.assertEqual(values["payload"]["asOf"], "2030-10-01")
+        self.assertEqual(values["payload"]["sync"]["balance"]["source"], "imazan_calc")
+        self.assertEqual(values["payload"]["sync"]["balance"]["as_of"], "2030-10-01")
+        self.assertNotIn("category_major", values)
+        self.assertNotIn("tags", values)
+        pl = values["payload"]
+        self.assertEqual(pl["note"], "架空の根拠")
+        self.assertEqual(pl["source"], {"doc": "架空の資料"})
+        self.assertTrue(pl["balanceIsEstimate"])
+        self.assertEqual(pl["rateHistory"], [{"from": "2030-01-10", "rate": 1.5, "memo": "架空の注記"}])
+        self.assertEqual(pl["termMonths"], 24)
+        self.assertEqual(pl["sync"]["source"], "imazan")
+        self.assertEqual(pl["sync"]["sha256"], self.sha)
+        self.assertEqual(pl["sync"]["fetched_at"], "2030-01-05T00:00:00Z")
+        self.assertNotEqual(values["synced_at"], "2030-01-01T00:00:00Z")
+        backups = list((self.root / "snaps").glob("table_backup_*.json"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].stat().st_mode & 0o777, 0o600)
+        saved = json.loads(backups[0].read_text(encoding="utf-8"))["rows"]
+        self.assertEqual([r["id"] for r in saved], ["fixed-a", "im-b"])
+        self.assertEqual(saved[0]["name"], "架空ローンA")
+
+    def test_hold_balance_keeps_the_balance_column(self) -> None:
+        import jarvis_imazan_source as im
+
+        fake = mock.MagicMock()
+        with mock.patch.object(s, "sb_client", return_value=fake), mock.patch.object(im, "read_table_rows", return_value=_table_rows()):
+            code, out, _ = self.run_main("--snapshot", str(self.snap), "--apply", "--confirm-sha", self.sha[:12],
+                                         "--as-of", "2030-10-01", "--hold-balance", "fixed-a")
+        self.assertEqual(code, 0, out)
+        values = fake.table.return_value.update.call_args_list[0].args[0]
+        self.assertNotIn("balance_jpy", values)
+        self.assertEqual(values["payload"]["sync"]["balance"]["source"], "kurashift_kept")
+        self.assertIn("残高を書かない", out)
+
+    def test_bad_as_of_is_error(self) -> None:
+        code, _, err = self.run_main("--snapshot", str(self.snap), "--as-of", "2030/10/01")
+        self.assertEqual(code, 2)
+        self.assertIn("--as-of", err)
+
+    def test_restore_preview_then_apply(self) -> None:
+        backup = s.backup_rows(_table_rows()[:2], self.root / "snaps", stamp="20300106T000000Z")
+        fake = mock.MagicMock()
+        with mock.patch.object(s, "sb_client", return_value=fake):
+            code, out, _ = self.run_main("--restore", str(backup))
+            self.assertEqual(code, 0)
+            self.assertIn("下見・書かない", out)
+            fake.table.assert_not_called()
+            code, out, _ = self.run_main("--restore", str(backup), "--apply")
         self.assertEqual(code, 0)
-        self.assertIn('"preview": 1', out.getvalue())
-        self.assertIn("対応表に無い", out.getvalue())
-        fake.table.assert_not_called()
+        upd = fake.table.return_value.update
+        self.assertEqual(upd.call_count, 2)
+        self.assertEqual(upd.call_args_list[0].args[0]["name"], "架空ローンA")
+        self.assertNotIn("id", upd.call_args_list[0].args[0])
+
+    def test_missing_id_map_stops(self) -> None:
+        with mock.patch.dict(os.environ, {"IMAZAN_ID_MAP_PATH": ""}):
+            code, _, err = self.run_main("--snapshot", str(self.snap), "--table-json", str(self.table))
+        self.assertEqual(code, 2)
+        self.assertIn("IMAZAN_ID_MAP_PATH", err)
+
+    def test_shape_changed_snapshot_stops(self) -> None:
+        broken = self.write_json("broken.json", {"version": 1, "items": []})
+        code, _, _ = self.run_main("--snapshot", str(broken), "--table-json", str(self.table))
+        self.assertEqual(code, 3)
 
 
 if __name__ == "__main__":

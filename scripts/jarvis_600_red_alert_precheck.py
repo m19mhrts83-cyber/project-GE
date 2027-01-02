@@ -65,6 +65,12 @@ GRACE = timedelta(hours=6)          # 失敗がこれ以上前で後に成功が
 EXPIRE_DAYS = 14                    # 見えなくなって（直った証拠も無く）この日数たった控えは閉じる
 MAX_OFFERS = 8                      # 知らせた確認が取れないまま再提示する上限（30分×8＝約4時間）
 BASE_STREAK = 3
+# 「松野さんの操作が要るか」の分け方（2027-01-02・アイテム889・通知は判断・答え・対応だけ）:
+#   要る   ＝ログイン切れ・追加認証で、自動で戻す仕組みが無い取得元。または自動で戻せるはずの取得元が猶予を過ぎても直らない
+#   要らない＝自動で再ログインできる取得元（AUTO_RELOGIN_SOURCES）が、次の定例の再試行を待っている間（猶予の内）
+# 要らない間は 🔴 にも #report にも出さない（heartbeat の yellow_ignored と台帳に残る）。猶予を過ぎても直らなければ 🔴。
+AUTO_RELOGIN_HOLD = timedelta(hours=6)  # 朝の catch-up → 9:10 の週次まで届く長さ。assess_series の GRACE と同じ
+AUTO_RELOGIN_SOURCES = frozenset({"bloomo"})  # scripts/jarvis_mf_bloomo_balance.py の auto_relogin（プロファイルに Google ログインが残っていれば人手なしで戻る）
 
 LOGIN_RE = re.compile(
     r"ログイン|再認証|追加認証|認証|パスワード|password|login|log-in|auth|otp|2fa|captcha|credential|セッション切れ|session.?expired",
@@ -106,6 +112,7 @@ class Event:
     headline: str
     where: list[str]
     kind: str = "condition"  # condition=直るまで続く / occurrence=1回の出来事（日数で閉じる）
+    hold_sec: int = 0  # >0 の間は知らせない（自動で直る待ち）。見え始めてからこの秒数たっても直らなければ知らせる
 
 
 @dataclass
@@ -558,9 +565,13 @@ def detect_618_sources(ctx: Ctx) -> Detection:
             continue
         text = f"{row.get('reason') or ''} {row.get('note') or ''}"
         if LOGIN_RE.search(text) and not MAINT_RE.search(text):
+            # 操作が要るか: 自動で再ログインできる取得元は、次の定例の再試行を待つ間は知らせない（猶予は AUTO_RELOGIN_HOLD）。
+            # 猶予を過ぎても直らなければ、人の操作が要る 🔴 として出す。自動で戻せない取得元（OTP など）はすぐ出す。
+            auto = sid in AUTO_RELOGIN_SOURCES
             out.events.append(Event("618", f"618:login:{sid}", 4,
                                     f"資産記録({sid}): ログイン切れ・追加認証が必要です(人の操作が必要)",
-                                    ["state: portfolio_weekly.json の sources に理由あり"]))
+                                    ["state: portfolio_weekly.json の sources に理由あり"],
+                                    hold_sec=int(AUTO_RELOGIN_HOLD.total_seconds()) if auto else 0))
         else:
             ignored += 1
     if ignored:
@@ -708,6 +719,7 @@ def apply_detection(ledger: dict, det: Detection, now: datetime) -> list[str]:
             key, ep = found
             ep["last_seen"] = iso(now)
             ep["headline"], ep["rule"], ep["where"] = ev.headline, ev.rule, ev.where
+            ep["hold_sec"] = ev.hold_sec
         else:
             day = now.astimezone(JST).strftime("%Y-%m-%d")
             key = event_key(ev.employee, ev.event_id, day)
@@ -720,7 +732,7 @@ def apply_detection(ledger: dict, det: Detection, now: datetime) -> list[str]:
                 "employee": ev.employee, "event_id": ev.event_id, "rule": ev.rule, "kind": ev.kind,
                 "headline": ev.headline, "where": ev.where, "day": day, "state": "open",
                 "first_seen": iso(now), "last_seen": iso(now), "offered_count": 0, "last_offered_at": None,
-                "notified_at": None, "post_ref": None,
+                "notified_at": None, "post_ref": None, "hold_sec": ev.hold_sec,
             }
         active_keys.append(key)
     for key, ep in ledger["episodes"].items():
@@ -738,10 +750,21 @@ def apply_detection(ledger: dict, det: Detection, now: datetime) -> list[str]:
     return active_keys
 
 
-def pending_emissions(ledger: dict, active_keys: list[str]) -> list[str]:
+def is_held(ep: dict, now: datetime | None) -> bool:
+    """自動で直る待ちの猶予の内か（見え始めから hold_sec たつまで）。now が無い時は待たせない。"""
+    hold = int(ep.get("hold_sec") or 0)
+    first = parse_iso(ep.get("first_seen"))
+    if not hold or now is None or first is None:
+        return False
+    return now - first < timedelta(seconds=hold)
+
+
+def pending_emissions(ledger: dict, active_keys: list[str], now: datetime | None = None) -> list[str]:
     out = []
     for key in active_keys:
         ep = ledger["episodes"][key]
+        if is_held(ep, now):
+            continue
         if ep.get("notified_at") is None and int(ep.get("offered_count") or 0) < MAX_OFFERS:
             out.append(key)
     return out
@@ -859,9 +882,13 @@ def cmd_check(ctx: Ctx, *, dry_run: bool = False) -> int:
             ledger = load_ledger(ctx)
             active = apply_detection(ledger, det, ctx.now)
             quiet = in_quiet_hours(ctx.now)
-            emit = [] if quiet else pending_emissions(ledger, active)
+            emit = [] if quiet else pending_emissions(ledger, active, ctx.now)
             stuck = [] if quiet else stuck_offers(ledger, active)
-            open_unnotified = sum(1 for k in active if ledger["episodes"][k].get("notified_at") is None)
+            held = [k for k in active if is_held(ledger["episodes"][k], ctx.now)]
+            if held:  # 自動で直る待ち: 知らせない。件数だけ heartbeat に残す
+                det.yellow_ignored["auto_recovery_wait"] = len(held)
+            open_unnotified = sum(1 for k in active if ledger["episodes"][k].get("notified_at") is None
+                                  and k not in held)
             if dry_run:
                 print(json.dumps({"dry_run": True, "would_emit": emit, "quiet": quiet, "source_errors": det.errors,
                                   "yellow_ignored": det.yellow_ignored}, ensure_ascii=False))

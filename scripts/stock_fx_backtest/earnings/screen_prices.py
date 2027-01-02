@@ -200,10 +200,11 @@ def value_all(screen,prices,month):
 def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('action',choices=('run','fetch','value'),nargs='?',default='run')
     ap.add_argument('--root',default=str(Path.home()/'.jarvis_state/earnings_db'));ap.add_argument('--universe',required=True)
-    ap.add_argument('--secrets-file',default=str(Path.home()/'git-repos/.env.jarvis_private'))
+    ap.add_argument('--secrets-file',default=str(Path.home()/'git-repos/.env.jarvis_private'));ap.add_argument('--reports',default=str(Path.home()/'.jarvis_reports/earnings_db/screen'))
     args=ap.parse_args();root=Path(args.root).expanduser()
     from .screen import Screen,quiet,today
-    prices=Prices(root);summary=dict(at=now(),fetch=None,value=None)
+    from .screen_trial import step
+    prices=Prices(root);summary=dict(at=now(),fetch=None,value=None,trial=None)
     try:
         with (prices.root/'prices.lock').open('a') as lock:
             try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -221,7 +222,7 @@ def main():
                     else:
                         screen=Screen(root,Universe.load(args.universe))
                         try:
-                            summary['value']=value_all(screen,prices,today().isoformat()[:7])
+                            summary['value']=value_all(screen,prices,today().isoformat()[:7]);summary['trial']=step(screen,prices,args.reports)
                             if not screen.exclusion_ok():raise EDINETError('screen_exclusion_leak')
                         finally:screen.close()
             summary.update(newest=prices.newest(),remaining=len(prices.wanted(today(),LIMITS['lookback_days'])))

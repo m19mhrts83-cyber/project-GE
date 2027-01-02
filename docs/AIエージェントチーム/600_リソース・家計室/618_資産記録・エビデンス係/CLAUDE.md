@@ -119,6 +119,17 @@ KURASHIFTは「資産」上部の「最新の資産証拠を見る」から `/po
 - 2026-12-11 松野さんの決定で、投稿許可を4週間延長（上限 2026-12-12 → 2027-01-09。投稿は異常の日だけのまま、期限後の自動延長なし）。
 - 投稿の承認期限は repository variable `ASSET618_REPORT_UNTIL`（上限 2027-01-09）。期限後は異常でも投稿せず、workflow の失敗だけが残る。
 
+## 松野さんの操作が要らない復旧待ちは #report に出さない（2027-01-02 アイテム889）
+
+松野さんの決定: 通知は「判断・答え・対応」だけ。正常や済みの報告は #report に出さず、実行ログ・ダッシュボードに残す。
+
+- 出ていた物: 12/28 07:02 の「618 bloomo の取得がログイン切れ…今日もまず9:10の回を待ちます。松野さんの操作は今は不要です」。元は 600室の🔴見張り `scripts/jarvis_600_red_alert_precheck.py` の `detect_618_sources`（規則4＝ログイン切れ）を、ラコが `red-alert-notify` の手順で #report へ出していた。
+- 分け方（**操作が要るか**）:
+  - 要る（今までどおり🔴）＝自動で戻す仕組みが無い取得元のログイン切れ・追加認証（OTP など）。自動で戻せるはずの取得元でも、猶予 `AUTO_RELOGIN_HOLD`（6時間）を過ぎて直らない時。
+  - 要らない（出さない）＝自動で再ログインできる取得元（`AUTO_RELOGIN_SOURCES`＝今は bloomo のみ。`jarvis_mf_bloomo_balance.py` の `auto_relogin`）が、猶予の内で次の定例の再試行を待っている間。
+- 出さない間も消さない: 台帳 `.jarvis_state/red_alert_ledger.json` に開いた控えとして残り、heartbeat の `yellow_ignored.auto_recovery_wait` に件数が出る（夜のまとめ・KPI が読む）。猶予内に直れば控えは「直った」で閉じ、通知は一度も出ない。
+- 取得元を足す時は、自動で再ログインできる仕組みがあることを確かめてから `AUTO_RELOGIN_SOURCES` へ。
+
 ## 画像が登録されない原因と手順（2026-12-23 アイテム598）
 
 - **原因1（主因）**: 週次の数値収集（launchd 09:10）は画像を撮らない。画像は「依頼 → 撮影 → 確認 → 登録」の別経路で、依頼が一度も無く、登録は0件・撮影フォルダも未作成だった。12/21 の partial（19件）は数値収集の内訳で、成功12・skipped7（ソニー6＋立花）。画像の失敗ではない。
@@ -132,12 +143,40 @@ KURASHIFTは「資産」上部の「最新の資産証拠を見る」から `/po
 2. `jarvis_asset_618_evidence.py --template <…/_capture_receipts.json>` で review manifest のひな形を出し、画像を見て名義・契約・正常画面・元日付を確かめてから validation／source_as_of／reviewed_by を埋める（ひな形のままでは登録されない）。
 3. 同スクリプトを `--manifest … --owner-id <登録済みID>` でプレビュー → `--apply`。KURASHIFT `/portfolio/evidence`（本人ログイン）で確認。
 
+## 値の基準日・種類と、失敗した物だけの取り直し（2027-01-02 アイテム844）
+
+**手入力の値**（プルデンシャル・ソニー。プルデンシャルの自動取得は止めたまま）
+
+- 入れる所は KURASHIFT の設定「保険の値の手入力」。1件につき、金額 `_JPY`・基準日 `_AS_OF`・種類 `_KIND`（解約返戻金／積立金／時価）・貸付の控除 `_LOAN_BASIS`（控除前／控除後／貸付なし）。貸付残高は金額と基準日だけ。
+- `portfolio_snapshots` の列は足さない。`as_of`＝値の基準日、`source`＝`manual_value`、`note` の先頭＝`kind=…;loan=…;via=…`。作るのは `scripts/jarvis_asset_618_values.py`、読むのは `apps/trade-desk/lib/portfolioSnapshots.ts`（形を変える時は両方）。
+- **基準日が無い値は保存しない**（結果は skipped と理由）。今日の日付で代わりに埋めない。
+- 昔の `weekly_manual` の行は、日付が「保存した週」で、値の基準日ではない。消さずに残し、画面は「基準日不明・古い可能性」と出す。同じ口座に `manual_value` の行が入れば、そちらを使う。
+- 「古い」の目安: 手入力は基準日から90日、自動取得は14日。
+- アクサのサイトの値は、多くが積立金。解約返戻金とは書かない。控除後の値からは、貸付をもう一度引かない。
+- ソニーの手入力は、サイトから取れない間だけ使う。自動取得の結果（skipped など）は成功に変えない。
+
+**証券の内訳**（`securities_holdings.payload`）
+
+- SBI: 各行に `asset_class`（fund／stock／unknown）、合計は `breakdown.fund_jpy`・`stock_jpy`・`unknown_jpy`。銘柄名ではなく、評価額÷（数量×単価）で分ける。
+- あかつき: `breakdown.bond_jpy`・`deposit_jpy` と `deposits`。預り金は債券の評価額に足さない。読めない時は 0 ではなく空。
+
+**失敗した時**
+
+- 1つの保存が失敗しても、ほかの取得と保存は続ける（DB の容量・上限のエラーだけは全体を止める）。
+- 同じ週の次の日の 09:10 の回で、失敗した物だけを取り直す。決まりは `scripts/jarvis_asset_618_retry.py`。
+- **認証の失敗（ログイン・パスワード・確認コードなど）は自動で取り直さない**。人が直してから `--only <対象>`。
+- ID とパスワードで直接入る取得元（保険・あかつき）は、通信や表示待ちの失敗と分かる時だけ、週1回まで。ほかは週2回まで。時間外・メンテナンスは同じ日の後の回でもよい。
+- Zaim へ書く処理は、二重登録を避けるため、失敗しても自動では繰り返さない。
+
+個人・法人を「合算」と「別々」で見せる案（未実装）: [個人法人_合算と別々_案_20270102.md](./個人法人_合算と別々_案_20270102.md)
+
 ## 人に渡す時に変える所
 
 値はここに書かない（本物は `.env.jarvis_private` か GHA Secret。変数の名前の見本は `config/personal.example.env`、書き方の手本は `docs/人に渡せる作り_書き方の手本_20261212.md`）。
 
 - 証券・保険・銀行のログイン … 相手の `.env.jarvis_private`。使う会社の分だけ（変数名は `scripts/jarvis_portfolio_weekly.py` と `scripts/jarvis_purchase_asset_evidence.py`。`BLOOMO_LOGIN_ID` など見本ファイルに未掲載の物がある）
 - 見る会社の一覧 … 作った人の契約が前提。相手の契約に無い会社は外す
+- 手入力の保険の値 … `PRUDENTIAL_*`・`SONYLIFE_*` の `_JPY`／`_AS_OF`／`_KIND`／`_LOAN_BASIS`。口座との対応は `scripts/jarvis_asset_618_values.py` の `MANUAL_PREFIX`
 - 画像の保存先 … 非公開のバケット。相手の環境に作る
 - 毎朝の報告の期限と了承 … 変数 `ASSET618_REPORT_UNTIL`。相手の了承を取り直す
 - 止める … 変数 `JARVIS_PORTFOLIO_WEEKLY_DISABLE`

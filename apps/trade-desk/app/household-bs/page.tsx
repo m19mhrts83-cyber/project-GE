@@ -1,4 +1,4 @@
-import { withoutPaperSnapshots } from "@/lib/paperSnapshots";
+import { loadPortfolioSnapshots } from "@/lib/portfolioSnapshots";
 import Shell from "@/components/Shell";
 import HouseholdBsAdvicePanel from "@/components/HouseholdBsAdvicePanel";
 import HouseholdBsPanel from "@/components/HouseholdBsPanel";
@@ -39,7 +39,7 @@ async function composeLive(
 ): Promise<HouseholdBsView> {
   const yNum = Number(year);
   const [
-    { data: portfolioSnaps },
+    portfolioSnaps,
     { data: securitiesSnaps },
     liqLatest,
     { data: mqRaw },
@@ -49,11 +49,7 @@ async function composeLive(
     { data: propertyUnits },
     { data: taxMetrics },
   ] = await Promise.all([
-    supabase
-      .from("portfolio_snapshots")
-      .select("account_id, as_of, value_jpy, source")
-      .order("as_of", { ascending: false })
-      .limit(120),
+    loadPortfolioSnapshots(supabase, 120),
     supabase
       .from("securities_holdings")
       .select("account_id, as_of, value_jpy, source")
@@ -117,7 +113,7 @@ async function composeLive(
   return composeHouseholdBs({
     year,
     grain: "year",
-    portfolioSnaps: withoutPaperSnapshots(portfolioSnaps),
+    portfolioSnaps,
     securitiesSnaps: securitiesSnaps ?? [],
     liquiditySnaps: liq.liquiditySnaps,
     liquidityLabels: liqLabels,

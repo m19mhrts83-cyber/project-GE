@@ -9,6 +9,8 @@ import DealReviewActions from "@/components/DealReviewActions";
 import GrokInvestigateCopy from "@/components/GrokInvestigateCopy";
 import HoshitoriRow from "@/components/HoshitoriRow";
 import type { StarRow } from "@/lib/hoshitoriSummary";
+import PropertyNoTags from "@/components/PropertyNoTags";
+import type { TagView } from "@/lib/propertyNumberTags";
 import OpsFormDraftPanel, {
   type OpsFormDraftData,
   type OpsFormFillData,
@@ -93,10 +95,12 @@ function showProgressPanel(d: DealRow): boolean {
 export default function DealDetailDrawer({
   dealId,
   hoshitori,
+  numbers,
   onClose,
 }: {
   dealId: string;
   hoshitori?: StarRow | null;
+  numbers?: TagView | null;
   onClose: () => void;
 }) {
   const [loading, setLoading] = useState(true);
@@ -285,6 +289,10 @@ export default function DealDetailDrawer({
                 {deal?.title || "…"}
               </h2>
             </div>
+            {/* 物件の番号・元の番号・状態を1か所で（ミッション013）。番号保留と見送りは別の札 */}
+            {numbers ? (
+              <PropertyNoTags view={numbers} status={deal ? DEAL_STATUS_LABEL[deal.status] || deal.status : null} />
+            ) : null}
             {hoshitori === undefined ? (
               <p className="hs-error" role="alert">
                 星取の読み込みに失敗しました（0件ではありません）。時間を置いて開き直しても出る時は、Miss Lemon に知らせてください。

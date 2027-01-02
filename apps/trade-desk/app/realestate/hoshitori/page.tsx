@@ -9,6 +9,9 @@ import { formatJstDateTime } from "@/lib/format";
 import { MARK_CHAR, STEPS, buildBoard, type Board, type Card, type Cell, type StepKey } from "@/lib/hoshitori";
 import { loadHoshitori } from "@/lib/hoshitoriLoad";
 import { isWaitingOwner } from "@/lib/hoshitoriSummary";
+import PropertyNoTags from "@/components/PropertyNoTags";
+import { loadPropertyNumbers } from "@/lib/propertyNumberLoad";
+import { countLabel, rowNumbers, tagMatches, tagView, type TagMap, type TagView } from "@/lib/propertyNumberTags";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "星取表｜KURASHIFT" };
@@ -21,17 +24,28 @@ const stepLabel = (k: StepKey) => STEPS.find((s) => s.key === k)!.label;
 const price = (n: number | null) => (n == null ? "価格未確認" : `${n.toLocaleString("ja-JP")}万`);
 const md = (iso: string | null) => (iso ? iso.slice(5, 10).replace("-", "/") : "—");
 
-async function load(): Promise<{ board: Board | null; error: string | null; email: string | null }> {
+async function load(): Promise<{ board: Board | null; error: string | null; email: string | null; tags: TagMap }> {
   const sb = await createClient();
   const {
     data: { user },
   } = await sb.auth.getUser();
   const email = user?.email ?? null;
+  // 番号の表はサーバーの鍵で読むだけ。ログインした人の画面の裏でだけ読む
+  const numbers = user ? await loadPropertyNumbers() : null;
+  const tags = numbers?.tags ?? null;
   try {
-    return { board: buildBoard(await loadHoshitori(sb)), error: null, email };
+    return { board: buildBoard(await loadHoshitori(sb)), error: null, email, tags };
   } catch (e) {
-    return { board: null, error: e instanceof Error ? e.message : String(e), email };
+    return { board: null, error: e instanceof Error ? e.message : String(e), email, tags };
   }
+}
+
+type Shown = { n: number; card: Card; view: TagView };
+const viewOf = (tags: TagMap, card: Card) => tagView(tags, [card.id, ...card.memberIds.filter((id) => id !== card.id)]);
+/** 探す語で絞り、見えている順に1から # を振る */
+function pick(cards: Card[], tags: TagMap, q: string): Shown[] {
+  const got = cards.map((card) => ({ card, view: viewOf(tags, card) })).filter((x) => tagMatches(q, x.card.title, x.card.memberIds, x.view));
+  return rowNumbers(got).map(({ n, row }) => ({ n, ...row }));
 }
 
 function MarkBadge({ cell }: { cell: Cell }) {
@@ -93,11 +107,13 @@ function Steps({ card }: { card: Card }) {
   );
 }
 
-function PropertyCard({ card }: { card: Card }) {
+function PropertyCard({ card, n, view }: { card: Card; n: number; view: TagView }) {
   return (
     <details className={`card hs-card${card.consultStop ? " hs-stop" : ""}`} id={`p-${card.id}`}>
       <summary>
         <div className="hs-title">
+          <span className="rowno-badge" aria-label={`行の番号 ${n}`}>#{n}</span>
+          <PropertyNoTags view={view} status={card.passed ? "見送り" : null} />
           <strong>{card.title}</strong>
           <span className="hs-small">
             {price(card.priceMan)}・{card.area.label}
@@ -140,12 +156,13 @@ function PropertyCard({ card }: { card: Card }) {
   );
 }
 
-function Matrix({ cards }: { cards: Card[] }) {
+function Matrix({ rows }: { rows: Shown[] }) {
   return (
     <div className="hs-matrix">
       <table>
         <thead>
           <tr>
+            <th className="rowno">#</th>
             <th>物件</th>
             {SHOWN.map((s) => (
               <th key={s.key} title={s.label}>
@@ -157,9 +174,11 @@ function Matrix({ cards }: { cards: Card[] }) {
           </tr>
         </thead>
         <tbody>
-          {cards.map((card) => (
+          {rows.map(({ n, card, view }) => (
             <tr key={card.id} className={card.consultStop ? "hs-stop" : undefined}>
+              <td className="rowno">{n}</td>
               <th scope="row">
+                <PropertyNoTags view={view} />
                 <a href={`#p-${card.id}`}>{card.title}</a>
                 <span className="hs-small">
                   {price(card.priceMan)}・{card.area.label}
@@ -187,8 +206,10 @@ function Matrix({ cards }: { cards: Card[] }) {
   );
 }
 
-export default async function HoshitoriPage() {
-  const { board, error, email } = await load();
+export default async function HoshitoriPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
+  const sp = (await searchParams) || {};
+  const q = typeof sp.q === "string" ? sp.q.slice(0, 40).trim() : "";
+  const { board, error, email, tags } = await load();
   if (!board) {
     return (
       <Shell active="/realestate" email={email}>
@@ -199,6 +220,9 @@ export default async function HoshitoriPage() {
     );
   }
   const stopped = board.active.filter((c) => c.consultStop).length;
+  const active = pick(board.active, tags, q);
+  const passed = pick(board.passed, tags, q);
+  const excluded = rowNumbers(board.excluded);
   return (
     <Shell active="/realestate" email={email}>
       <RealEstateLaneNav active="b-hoshitori" />
@@ -238,31 +262,62 @@ export default async function HoshitoriPage() {
           </section>
         ) : null}
 
-        {board.active.length ? (
+        <form method="get" className="pn-search" role="search">
+          <label className="meta">
+            番号で探す（物件の番号 KD-0076・元の番号 No.336・行の頭8桁・「保留」・題名の一部）
+            <br />
+            <input name="q" defaultValue={q} inputMode="search" aria-label="番号で探す" />
+          </label>
+          <button type="submit" className="btn">
+            探す
+          </button>
+          {q ? (
+            <a href="/realestate/hoshitori" className="meta">
+              解除
+            </a>
+          ) : null}
+        </form>
+        {tags ? null : <p className="hs-error">番号の表を読めませんでした（番号が無いのではありません）。</p>}
+
+        <h2 className="pn-count">
+          進行中 {countLabel(active.length, board.active.length, !!q)}
+        </h2>
+        {active.length ? (
           <>
-            <Matrix cards={board.active} />
-            {board.active.map((c) => (
-              <PropertyCard key={c.id} card={c} />
+            <Matrix rows={active} />
+            {active.map(({ n, card, view }) => (
+              <PropertyCard key={card.id} card={card} n={n} view={view} />
             ))}
+            <p className="pn-count">
+              最後の # {active.at(-1)?.n ?? 0}｜進行中 {countLabel(active.length, board.active.length, !!q)}
+            </p>
           </>
         ) : (
-          <p className="empty">進行中の物件は0件です。</p>
+          <p className="empty">{q ? "進行中には当たりませんでした。" : "進行中の物件は0件です。"}</p>
         )}
 
         {board.passed.length ? (
-          <details className="hs-more">
-            <summary>見送り {board.passed.length}件</summary>
-            {board.passed.map((c) => (
-              <PropertyCard key={c.id} card={c} />
+          <details className="hs-more" open={!!q}>
+            <summary>
+              見送り {countLabel(passed.length, board.passed.length, !!q)}
+            </summary>
+            {passed.map(({ n, card, view }) => (
+              <PropertyCard key={card.id} card={card} n={n} view={view} />
             ))}
+            <p className="pn-count">
+              最後の # {passed.at(-1)?.n ?? 0}｜見送り {countLabel(passed.length, board.passed.length, !!q)}
+            </p>
           </details>
         ) : null}
         {board.excluded.length ? (
           <details className="hs-more">
-            <summary>配信メール由来で外した行 {board.excluded.length}件</summary>
-            <ul className="hs-stops">
-              {board.excluded.map((x) => (
+            <summary>
+              配信メール由来で外した行 {countLabel(excluded.length, board.excluded.length, false)}
+            </summary>
+            <ul className="hs-stops" style={{ listStyle: "none", paddingLeft: 0 }}>
+              {excluded.map(({ n, row: x }) => (
                 <li key={x.id}>
+                  <span className="rowno-badge">#{n}</span>
                   {x.title}
                   <span className="hs-small">物件ID {x.id.slice(0, 8)}</span>
                 </li>

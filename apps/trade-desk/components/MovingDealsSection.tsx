@@ -2,15 +2,22 @@ import Link from "next/link";
 import { loadHoshitori } from "@/lib/hoshitoriLoad";
 import { NO_DUE, movingRows, seatThreads, type MovingRow, type SeatRow } from "@/lib/reDealMoving";
 import { createClient } from "@/lib/supabase/server";
+import PropertyNoTags from "@/components/PropertyNoTags";
+import { loadPropertyNumbers } from "@/lib/propertyNumberLoad";
+import { tagView, type TagMap } from "@/lib/propertyNumberTags";
 
-async function load(): Promise<{ rows: MovingRow[]; seatError: boolean } | null> {
+async function load(): Promise<{ rows: MovingRow[]; seatError: boolean; tags: TagMap } | null> {
   try {
     const sb = await createClient();
-    const [input, seats] = await Promise.all([
+    const {
+      data: { user },
+    } = await sb.auth.getUser();
+    const [input, seats, numbers] = await Promise.all([
       loadHoshitori(sb),
       sb.from("sync_meta").select("key, value").like("key", "purchase_thread:%").limit(1000),
+      user ? loadPropertyNumbers() : Promise.resolve(null),
     ]);
-    return { rows: movingRows(input, seatThreads((seats.data || []) as SeatRow[])), seatError: !!seats.error };
+    return { rows: movingRows(input, seatThreads((seats.data || []) as SeatRow[])), seatError: !!seats.error, tags: numbers?.tags ?? null };
   } catch {
     return null;
   }
@@ -27,7 +34,7 @@ export default async function MovingDealsSection() {
       </div>
     );
   }
-  const { rows, seatError } = got;
+  const { rows, seatError, tags } = got;
   const waiting = rows.filter((r) => r.waiting).length;
   return (
     <div className="card mv-card" id="moving-deals">
@@ -45,6 +52,7 @@ export default async function MovingDealsSection() {
           <table>
             <thead>
               <tr>
+                <th className="rowno">#</th>
                 <th>物件</th>
                 <th>段階</th>
                 <th>担当</th>
@@ -55,9 +63,11 @@ export default async function MovingDealsSection() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {rows.map((r, i) => (
                 <tr key={r.id}>
+                  <td className="rowno">{i + 1}</td>
                   <td className="mv-title">
+                    <PropertyNoTags view={tagView(tags, [r.id])} />
                     <Link href={`/realestate/deals?deal=${encodeURIComponent(r.id)}`}>{r.title}</Link>
                   </td>
                   <td>{r.stage}</td>

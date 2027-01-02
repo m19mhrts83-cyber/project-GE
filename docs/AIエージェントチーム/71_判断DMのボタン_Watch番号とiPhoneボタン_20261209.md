@@ -72,3 +72,14 @@ orca automations create --bot 001 --name "判断ボタンの受け取り" --trig
 - 閉じない: 紐付け無し・2 つ以上・`pending` 以外・読めない時・dry-run・見送りやただのコメント。行はそのまま残る。消去はしない。
 - 記録はデスクの「5 回答済み」と同じ: `triage_items.status=done`＋`payload.loopware_action.action=answered`、判断ログは `action=answered`（判断済み側）。外へは何も送らない（Gmail 既読・Slack・Todoist なし）。
 - 本体: `scripts/watch_ask_triage.py`、テスト: `scripts/tests/test_watch_ask_triage.py`。
+
+## 同じ案件の質問は朝と夜にまとめる（2027-01-02・アイテム889・松野さん決定）
+
+通知は「判断・答え・対応」だけ。同じ案件の質問が1日に何回も出る時は、朝と夜にまとめる。
+
+- 「同じ案件」＝同じボット・同じアイテム（待ち行列の置き換え `supersede`／`collect` と同じ物差し）。
+- その日の**最初の問い**は今までどおり30分の回で出す。**その日もう出した案件の2回目以降**だけ、待ち行列に置いて朝・夜の回（`watch_ask_lib.DIGEST_SLOT_HOURS`＝7時台・21時台）に出す。置いた問いは取り下げない・外さない。
+- すぐ出す例外: ①期限のある物・急ぎ＝`--now`（待ち行列を通らない）②やり取りの最中＝前の問いに答えてから2時間以内の続き（`CONVERSATION_SEC`）③松野さんへの答え＝この道（問い）ではない。
+- precheck（AI を起こすかの判定）も同じ条件で数えるので、置いている間は大佐の回を起こさない。
+- 朝・夜の時刻は `DIGEST_SLOT_HOURS` だけで変える。launchd・定時の時刻は変えていない。
+

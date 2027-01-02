@@ -96,7 +96,9 @@ class StaleRequestTest(unittest.TestCase):
                 mock.patch.object(report, "post_slack",
                                   side_effect=lambda ch, text, **k: posted.append(text) or {"ok": True}):
             os.environ.pop("JARVIS_GROK_SLACK_REPORT_DISABLE", None)
-            rc, d = self.run_main(report, ["--apply", "--archive-done", "--json"])
+            # 古い依頼の確認なので #report の出し分け（アイテム885）は旧の出し方にして投稿を数える
+            with mock.patch.dict(os.environ, {report.QUIET_ENV: "0"}):
+                rc, d = self.run_main(report, ["--apply", "--archive-done", "--json"])
         self.assertEqual((rc, d["count"], d["stale"], len(posted)), (0, 1, ["old.md"], 1))
         self.assertEqual(d["items"][0]["file"], "new.md")
         self.assertTrue(old.exists())

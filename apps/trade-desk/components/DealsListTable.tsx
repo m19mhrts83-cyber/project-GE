@@ -16,6 +16,8 @@ import {
   type ScoreBand,
 } from "@/lib/reDealScoreUi";
 import type { InquiryChannel } from "@/lib/reInquiryChannel";
+import PropertyNoTags from "@/components/PropertyNoTags";
+import { countLabel, tagMatches, type TagView } from "@/lib/propertyNumberTags";
 
 export type DealsListRow = {
   id: string;
@@ -40,6 +42,8 @@ export type DealsListRow = {
   /** @deprecated inProgress || buyPush */
   pursuing: boolean;
   highlighted: boolean;
+  /** 物件の番号の札（サーバーで作る。ミッション013） */
+  numbers?: TagView;
   badges: string[];
   openHref: string;
   review: {
@@ -121,6 +125,7 @@ function ScoreCell({
 function TitleCell({ row, showBadges }: { row: DealsListRow; showBadges: boolean }) {
   return (
     <td className="deals-title-cell">
+      {row.numbers ? <PropertyNoTags view={row.numbers} /> : null}
       <span className="deals-title-text" title={row.title}>
         {row.title}
       </span>
@@ -196,10 +201,11 @@ export default function DealsListTable({
     )
   );
 
-  const filtered = useMemo(
-    () => filterDealsByTitle(rows, query),
-    [rows, query]
-  );
+  // 件名に加えて、物件の番号（KD-0076）・元の番号（No.336）・行の頭8桁・「保留」でも当てる
+  const filtered = useMemo(() => {
+    const byTitle = new Set(filterDealsByTitle(rows, query).map((r) => r.id));
+    return rows.filter((r) => byTitle.has(r.id) || (r.numbers ? tagMatches(query, r.title, [r.id], r.numbers) : false));
+  }, [rows, query]);
   const paged = useMemo(
     () => paginateDeals(filtered, page, DEALS_PAGE_SIZE),
     [filtered, page]
@@ -230,19 +236,19 @@ export default function DealsListTable({
         <>
           <div className="deals-list-toolbar">
             <label className="deals-list-search">
-              <span className="meta">件名で検索</span>
+              <span className="meta">件名・番号で検索</span>
               <input
                 type="search"
                 value={query}
                 onChange={(e) => onQueryChange(e.target.value)}
-                placeholder="物件名・件名の一部"
-                aria-label="件名で検索"
+                placeholder="件名の一部・KD-0076・No.336"
+                aria-label="件名・番号で検索"
               />
             </label>
             <p className="meta" style={{ margin: 0 }}>
               {filtered.length === 0
                 ? "該当なし"
-                : `${filtered.length} 件中 ${paged.from}–${paged.to} 件`}
+                : `${query.trim() ? countLabel(filtered.length, rows.length, true) : countLabel(filtered.length, rows.length, false)} · # ${paged.from}–${paged.to} を表示`}
             </p>
           </div>
           {filtered.length === 0 ? (
@@ -254,9 +260,10 @@ export default function DealsListTable({
                   <thead>
                     {variant === "slim" ? (
                       <tr>
+                        <th className="rowno">#</th>
+                        <th>物件</th>
                         <th>評価スコア</th>
                         <th>状態</th>
-                        <th>物件</th>
                         <th>エリア</th>
                         <th>価格</th>
                         <th>Grok評価</th>
@@ -267,9 +274,10 @@ export default function DealsListTable({
                       </tr>
                     ) : (
                       <tr>
+                        <th className="rowno">#</th>
+                        <th>タイトル</th>
                         <th>状態</th>
                         <th>評価スコア</th>
-                        <th>タイトル</th>
                         <th>エリア</th>
                         <th>価格</th>
                         <th>問合せ</th>
@@ -279,7 +287,7 @@ export default function DealsListTable({
                     )}
                   </thead>
                   <tbody>
-                    {paged.slice.map((d) => {
+                    {paged.slice.map((d, i) => {
                       const rowClass = [
                         d.pursuing ? "deals-row-pursue" : "",
                         d.highlighted ? "deals-row-highlight" : "",
@@ -292,11 +300,14 @@ export default function DealsListTable({
                           id={`deal-${d.id}`}
                           className={rowClass || undefined}
                         >
+                          {/* 行の番号（#）。絞り込みの中で1から、2ページ目は前のページの続きから。
+                              # の次に物件（番号の札）を置き、iPhone の幅でも最初から見えるようにする */}
+                          <td className="rowno">{paged.from + i}</td>
                           {variant === "slim" ? (
                             <>
+                              <TitleCell row={d} showBadges />
                               <ScoreCell row={d} showPursue />
                               <td>{d.statusLabel}</td>
-                              <TitleCell row={d} showBadges />
                               <td className="meta">{d.area}</td>
                               <td className="meta">{d.priceLabel}</td>
                               <td className="meta deals-clip" title={d.grokLine}>
@@ -332,6 +343,7 @@ export default function DealsListTable({
                             </>
                           ) : (
                             <>
+                              <TitleCell row={d} showBadges={false} />
                               <td>
                                 {d.statusLabel}
                                 {d.buyPush ? (
@@ -352,7 +364,6 @@ export default function DealsListTable({
                                 ) : null}
                               </td>
                               <ScoreCell row={d} />
-                              <TitleCell row={d} showBadges={false} />
                               <td className="meta">{d.area}</td>
                               <td className="meta">{d.priceLabel}</td>
                               <td>

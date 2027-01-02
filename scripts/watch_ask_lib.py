@@ -18,6 +18,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -202,7 +203,7 @@ class Ledger:
                 out[aid] = {**rec, "state": "open"}
             elif aid in out and rec.get("event") == "digested":
                 # まとめ DM に載せた（2026-12-19）。ref は まとめ DM のもの
-                out[aid] = {**out[aid], "queued": False, "digest_id": rec.get("digest_id"), "letter": rec.get("letter"), "ref": rec.get("ref") or ""}
+                out[aid] = {**out[aid], "queued": False, "digest_id": rec.get("digest_id"), "letter": rec.get("letter"), "ref": rec.get("ref") or "", "digested_at": rec.get("at")}
             elif aid in out and rec.get("event") in ("answered", "withdrawn"):
                 out[aid] = {**out[aid], "state": rec["event"], "last": rec}
             elif aid in out and rec.get("event") == "item_choice":
@@ -250,6 +251,14 @@ DIGEST_MAX = 5
 DIGEST_QUIET_FROM = 23  # 23:00〜7:00 は送らない
 DIGEST_QUIET_UNTIL = 7
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+# 同じ案件の質問は朝と夜にまとめる（2027-01-02・アイテム889・松野さん「判断・答え・対応だけ通知」）。
+# 「同じ案件」＝同じボット・同じアイテム（collect／supersede と同じ物差し）。その日まだ何も出していなければ
+# 今までどおり30分の回で出す。その日にもう1回出した案件の2回目以降だけ、朝・夜の回まで待ち行列に置く。
+# すぐ出す例外: ①期限のある物・急ぎ＝--now（待ち行列を通らない）②やり取りの最中＝前の問いに答えてから
+# CONVERSATION_SEC 以内の続き ③松野さんへの答え＝そもそも問い（この道）ではない。
+DIGEST_SLOT_HOURS = (7, 21)  # 朝・夜の回（時）。この時間帯は待たせた問いも出す。時刻を変える時はここだけ
+CONVERSATION_SEC = 2 * 3600
 
 
 class Queue:
@@ -373,6 +382,54 @@ def render_digest_for(ledger: Ledger, ask: dict[str, Any], state: str, *, choice
 def in_quiet_hours(now: float | None = None) -> bool:
     h = time.localtime(time.time() if now is None else now).tm_hour
     return h >= DIGEST_QUIET_FROM or h < DIGEST_QUIET_UNTIL
+
+
+def _epoch(iso: Any) -> float | None:
+    """台帳の時刻（%Y-%m-%dT%H:%M:%S%z）→ 秒。読めなければ None。"""
+    try:
+        return datetime.strptime(str(iso), "%Y-%m-%dT%H:%M:%S%z").timestamp()
+    except ValueError:
+        return None
+
+
+def _shown_at(ask: dict[str, Any]) -> float | None:
+    """松野さんに出た時刻。まとめに載せた時刻、または --now などで直接送った時刻。待ち行列の中は None。"""
+    if ask.get("digest_id"):
+        return _epoch(ask.get("digested_at"))
+    if ask.get("queued"):
+        return None
+    return _epoch(ask.get("posted_at"))
+
+
+def in_slot_hour(now: float | None = None) -> bool:
+    return time.localtime(time.time() if now is None else now).tm_hour in DIGEST_SLOT_HOURS
+
+
+def is_held(ask: dict[str, Any], asks: dict[str, dict[str, Any]], now: float | None = None) -> bool:
+    """この待ち行列の問いを、次の朝・夜の回まで置くか。
+
+    置く＝同じボット・アイテムの前の問いが今日（現地の日付）すでに松野さんへ出ていて、朝・夜の回でなく、
+    しかも前の問いに答えて CONVERSATION_SEC 以内の続き（やり取りの最中）でもない時。
+    置かない（すぐ出す）＝その日の最初の問い／朝・夜の回／やり取りの最中／試し（test）。
+    """
+    if str(ask.get("item")) == "test":
+        return False
+    t = time.time() if now is None else now
+    if in_slot_hour(t):
+        return False
+    today = time.strftime("%Y-%m-%d", time.localtime(t))
+    prior_today = False
+    for a in asks.values():
+        if a.get("ask_id") == ask.get("ask_id") or a.get("bot") != ask.get("bot") or a.get("item") != ask.get("item"):
+            continue
+        shown = _shown_at(a)
+        if shown is None or time.strftime("%Y-%m-%d", time.localtime(shown)) != today:
+            continue
+        prior_today = True
+        answered = _epoch((a.get("last") or {}).get("at")) if a.get("state") == "answered" else None
+        if answered is not None and 0 <= t - answered <= CONVERSATION_SEC:
+            return False  # やり取りの最中: 答えた直後の続きはすぐ出す
+    return prior_today
 
 
 Runner = Any  # subprocess.run と同じ形（テストで差し替える）

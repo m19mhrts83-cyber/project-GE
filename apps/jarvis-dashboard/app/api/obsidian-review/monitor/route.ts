@@ -4,6 +4,7 @@ import { bearerMatches } from "@/lib/obsidianReviewAgent";
 import { stuckPendingAlert } from "@/lib/obsidianReviewInbox";
 import { driveStuckRows } from "@/lib/obsidianReviewStatus";
 import { sendSlackAsCaptain } from "@/lib/slackCaptain";
+import { pollTransition } from "@/lib/obsidianPollTransition";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -24,7 +25,7 @@ function jst(value: string | null): string {
   }).format(new Date(value));
 }
 
-/** Called by the private time-driven monitor. Posts only on state transitions. */
+/** Called by the private time-driven monitor. Poll up/down is only recorded (Mac 見張りが知らせる); stuck reviews still post. */
 export async function POST(request: NextRequest) {
   if (!bearerMatches(request, "OBSIDIAN_REVIEW_MONITOR_KEY", [
     "OBSIDIAN_REVIEW_SUBMIT_KEY", "OBSIDIAN_REVIEW_POLL_KEY", "OBSIDIAN_REVIEW_READ_KEY", "OBSIDIAN_VAULT_POLL_KEY",
@@ -67,10 +68,11 @@ export async function POST(request: NextRequest) {
   const threshold = lastPoll === null ? STARTUP_GRACE_MS : STALE_MS;
   const observedState = now - baseline > threshold ? "offline" : "online";
 
-  if (observedState === previous) {
+  const transition = pollTransition(previous, observedState);
+  if (transition.action === "none") {
     return NextResponse.json({ ok: true, state: observedState, changed: false, last_poll_at: state.last_poll_at });
   }
-  if (previous === "unknown" && observedState === "online") {
+  if (transition.action === "init") {
     const { error: initError } = await supabase
       .from("obsidian_review_agent_status")
       .update({ notified_state: "online", state_changed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
@@ -80,20 +82,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, state: observedState, changed: false, last_poll_at: state.last_poll_at });
   }
 
-  const webhook = (process.env.SLACK_WEBHOOK_AI_TEAM_OPS || "").trim();
-  if (!webhook) {
-    console.error("obsidian_review_monitor_slack_not_configured");
-    return NextResponse.json({ ok: false, error: "ops_notification_not_configured" }, { status: 503 });
-  }
-  const message = observedState === "offline"
-    ? `【障害】814 Obsidian日次連携\nMacのVaultポーラーから5分以上応答がありません。最後の応答: ${jst(state.last_poll_at)}（JST）。Mac／ネットワーク／LaunchAgentを確認してください。`
-    : `【復旧】814 Obsidian日次連携\nMacのVaultポーラーが応答を再開しました。最終応答: ${jst(state.last_poll_at)}（JST）。`;
-  // 814（800 室は隊長がいないので 000 シャア大佐の名前になる）
-  if (!(await sendSlackAsCaptain(webhook, message, "814"))) {
-    console.error("obsidian_review_monitor_slack_post_failed");
-    return NextResponse.json({ ok: false, error: "notification_failed" }, { status: 503 });
-  }
-
+  // 「応答がない／戻った」は Mac 見張り（/api/mac-watch）が同じ last_poll_at で知らせるので、ここでは Slack に出さない（アイテム881）。
+  // 状態だけ記録する（Obsidian 固有の異常の知らせは reportStuckPending / reportStuckDrive が担う）。
   const changedAt = new Date().toISOString();
   const { error: updateError } = await supabase
     .from("obsidian_review_agent_status")

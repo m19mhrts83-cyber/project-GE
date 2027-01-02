@@ -24,6 +24,10 @@ class AxaLoginRejectedTest(unittest.TestCase):
         page = _Page("ログインID(メールアドレス）またはパスワードが正しくありません。(code:LG-020)")
         self.assertTrue(axa.login_rejected(page))
 
+    def test_always_visible_2fa_notice_does_not_hide_rejection(self) -> None:
+        body = "【お知らせ】ログイン時の2段階認証について\nログインID(メールアドレス）またはパスワードが正しくありません。"
+        self.assertTrue(axa.login_rejected(_Page(body)))
+
     def test_mfa_screen_is_not_rejection(self) -> None:
         self.assertFalse(axa.login_rejected(_Page("認証コードの送信先選択 またはパスワードが正しくありません")))
 

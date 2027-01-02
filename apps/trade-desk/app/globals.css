@@ -2208,6 +2208,24 @@ code {
   z-index: 4;
 }
 
+/* 狭い幅（iPhone など）では右端の「操作」「詳細」を貼り付けない。貼り付けると左の #・物件の列が隠れるので、
+   最初は左から見せ、操作は横に送って出す（アイテム861） */
+@media (max-width: 720px) {
+  .deals-list-table .deals-col-open,
+  .deals-list-table .deals-col-actions {
+    position: static;
+    box-shadow: none;
+  }
+  .deals-list-table .deals-col-open {
+    width: auto;
+    max-width: none;
+  }
+  .deals-list-table .deals-title-cell {
+    min-width: 11rem;
+    max-width: 14rem;
+  }
+}
+
 .deals-list-table .deals-title-cell {
   max-width: 16rem;
 }
@@ -2485,6 +2503,25 @@ main:has(.hs-page) { max-width: 1400px; }
 .hs-page .stat { flex: 1 1 8rem; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-size: 0.8rem; color: var(--muted); }
 .hs-page .stat strong { display: block; font-size: 1.4rem; color: inherit; }
 .hs-page .empty { color: var(--muted); }
+
+/* 物件の番号の札（ミッション013・アイテム861）。番号＝実線・番号保留＝点線・判断＝塗り。表の行の番号（#）とは別 */
+.pn-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; font-size: 0.8rem; font-weight: 400; line-height: 1.5; }
+.pn-tag { display: inline-block; padding: 0 6px; border-radius: 4px; border: 1px solid var(--line); background: var(--card); color: var(--ink); white-space: nowrap; }
+.pn-tag b { font-weight: 700; }
+.pn-no { border-color: var(--accent); color: var(--accent-deep); }
+.pn-origin { color: var(--ink); }
+.pn-hold { border: 1px dashed var(--med); background: var(--warn-soft); color: var(--med); font-weight: 700; white-space: normal; }
+.pn-id { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.pn-none { color: var(--muted); }
+.pn-unread { border-color: var(--high); color: var(--high); font-weight: 700; }
+.pn-decision { background: var(--card-soft); border-color: var(--muted); color: var(--ink); font-weight: 700; }
+.pn-status { color: var(--ink); }
+.rowno { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; width: 2.5rem; }
+.rowno-badge { display: inline-block; min-width: 2.2rem; color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.pn-count { font-size: 0.86rem; color: var(--muted); }
+.pn-count.pn-bad { color: var(--high); font-weight: 700; }
+.pn-search { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 8px 0 12px; }
+.pn-search input { min-width: 14rem; min-height: 40px; }
 
 /* /realestate/deals の「動いている物件」（アイテム740） */
 .mv-card { margin-bottom: 20px; }

@@ -49,8 +49,10 @@ DB: Supabase **`jarvis-dashboard`**（`JARVIS_SUPABASE_*`）
 - ③-B: `/realestate/buy-plan`（長期年表・Focus）＋ `/realestate/deals`（千三つ実行）
 - ③-C: `/realestate/properties` — 号室・RR合計 vs 月返済・合算金利・DSCR
 - ③-D: `/realestate/finance-pack` — 物件／運転／フリー／教育 × 個人／法人、マイナ共通、コピーのみ（送信なし）
-- loan-tracker: OneDrive `240_融資/loan_tracker_export/loans.json` → `jarvis_kurashift_loan_tracker_sync.py --apply` で投影（**二重入力しない**）
-  - 2027-01-01（アイテム862）: イマザンの元データを Drive のファイルIDで読む `jarvis_imazan_source.py`（読むだけ・写し＋sha256・形が違えば止める・本番表との違いの一覧）と、`--source imazan`（下見だけ）を足した。**既定の同期元は loans.json のまま**。切替は別承認
+- loan-tracker: **正本はイマザン（Drive の元データ）。loans.json は旧版**（2027-01-02 切替・アイテム862）。`jarvis_kurashift_loan_tracker_sync.py`（既定 `--source imazan`）で下見 → `--apply --confirm-sha <下見の sha256>` で、対応表で結んだ行のイマザン持ちの列だけを書く（**二重入力しない**）
+  - 書く前の行は `table_backup_<時刻>.json`（写しの置き場・600）に残り、`--restore <backup> --apply` で戻せる。根拠・試算の印・使途・予算枠・区分は KURASHIFT の持ち物で書かない。対応表に無い行・asset_side（保険の契約者貸付）は触らない
+  - 残高（2027-01-02〜）は、イマザンの画面と同じ計算の「今日（日本時間）までの残高」を書く。印は `payload.sync.balance`（source=imazan_calc・何日時点・実績の最終日）。計算できない借入と止める一覧（対応表の `balance_hold`／`--hold-balance`）は書かない
+  - 旧版の OneDrive `240_融資/loan_tracker_export/loans.json` は `--source json` を明示した時だけ使う
 - B-RATE-4b: 残高加重合算金利（キャラメル目安 ≈2.55%）
 - 買い進め Excel: ingest／STEP3 export
 - 履歴: lifeplan `.numbers` + Zaim → `kurashift_lifeplan_*` / `kurashift_finance_*`
@@ -65,7 +67,7 @@ DB: Supabase **`jarvis-dashboard`**（`JARVIS_SUPABASE_*`）
 | `re_mail_match` | `jarvis_kurashift_property_mail_match.py --apply` | 低（送信なし） |
 | `re_deal_advice` | `jarvis_kurashift_deal_advice.py --apply` | 低 |
 | `ops_consult_ingest` | `jarvis_kurashift_ops_consult_ingest.py` | 低 |
-| `re_sync_loan_tracker` | `jarvis_kurashift_loan_tracker_sync.py` | **JSON 経路で接続済**（`LOAN_TRACKER_JSON_PATH` / `240_融資/loan_tracker_export/loans.json`）。estate でトラッカー画面投入後は export で上書き |
+| `re_sync_loan_tracker` | `jarvis_kurashift_loan_tracker_sync.py` | **イマザン経路（既定・2027-01-02〜）**。ジョブは引数なし＝下見だけ（書くのは人の了承のうえ `--apply --confirm-sha`）。旧版の loans.json は `--source json` |
 
 ワーカー起動:
 

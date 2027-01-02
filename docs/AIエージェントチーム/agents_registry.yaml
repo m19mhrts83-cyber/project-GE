@@ -660,7 +660,7 @@ agents:
     path: 700_コーチング支援室/714_議事録整理係
     flowforge_id: flow_q41qaFFwQ_pX4m6qg04oLb3H
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_q41qaFFwQ_pX4m6qg04oLb3H
-    status: 製作中
+    status: 運用
     report: report
     mixup_kind: none
     trigger: 人依頼
@@ -668,7 +668,7 @@ agents:
     tool_fit: B
     tool_notes: Genspark/JPR→Notion残し候補の提案（14日・5件・見送りは二度と出さない）。了承の時に内容別の置き場の案。了承後のみ作成。家族会議除外
     schedule: パートナー確認ついで／朝オープン（控えだけ・知らせない）／明示依頼（整理は頼まれた時だけ）
-    note: 2027-01-01 松野さんの答え Q1〜Q5（アイテム520）で 設計中→製作中。試運転 scripts/jarvis_minutes_714_trial.py（dry-run・書き込み/送信なし）。flow.json が正。2026-10-17 新設。正本 jarvis_meeting_minutes_curate.py。config/notion_phone_meeting.yaml
+    note: 2027-01-02 運用へ（アイテム520・松野さん「整理済み1件で通してから運用へ上げる」）。整理は頼まれた時だけ・本番の書き込みは1件ずつ本人の了承・定時は足さない。2027-01-01 松野さんの答え Q1〜Q5（アイテム520）で 設計中→製作中。試運転 scripts/jarvis_minutes_714_trial.py（dry-run・書き込み/送信なし）。flow.json が正。2026-10-17 新設。正本 jarvis_meeting_minutes_curate.py。config/notion_phone_meeting.yaml
   '715':
     name: 家族会議週次係
     path: 700_コーチング支援室/715_家族会議週次係
@@ -753,9 +753,9 @@ agents:
     path: 800_俯瞰UI・投影更新室/816_Slack俯瞰連携係
     flowforge_id: flow_YzSnhByHLBiMDfPvLPcY7NRM
     flowforge_url: https://flowforge-259747770348.asia-northeast1.run.app/flows/flow_YzSnhByHLBiMDfPvLPcY7NRM
-    status: 候補
+    status: 停止（各ボットの報告の型へ統合 2027-01-02）
     report: ops
-    note: Slack報告整形。将来Slackアプリの窓口
+    note: 【停止】2027-01-02 松野さん決定。役は各ボットが62_の報告の型（番号＋短い役割語）で出すSlack報告へ統合。Slack報告整形。将来Slackアプリの窓口
     trigger: 814/815後
     tool_assigned: jarvis
     tool_fit: A+B

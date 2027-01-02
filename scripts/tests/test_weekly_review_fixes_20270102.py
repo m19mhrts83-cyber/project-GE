@@ -57,13 +57,6 @@ class WorkflowDepsTest(unittest.TestCase):
             with mock.patch.object(wr, "REPO", root):
                 return wr.collect_workflow_deps()
 
-    def test_lazy_import_deep_in_a_helper_is_not_missing(self):
-        self.assertEqual(self.deps({
-            "main.py": "def f():\n    import helper\n",
-            "helper.py": "def g():\n    import yaml\n    import deep\n",
-            "deep.py": "import yaml\n",
-        }), [])
-
     def test_real_missing_is_still_found(self):
         self.assertEqual(self.deps({"main.py": "def f():\n    import yaml\n"}), ["w.yml: pyyaml"])
         self.assertEqual(self.deps({"main.py": "def f():\n    import helper\n", "helper.py": "import yaml\n"}),

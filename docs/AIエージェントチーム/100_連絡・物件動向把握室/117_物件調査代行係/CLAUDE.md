@@ -81,6 +81,7 @@ python3 scripts/jarvis_property_research_117.py status
 - 紹介フォーム由来（`origin=intro_form`）: 紹介文・会員情報は候補に持たせず（題名・所在・価格だけ）、検索語や外部への依頼にも使わない。公開の掲載が見つからなければ「不明」
 - 0件・担当外・失敗の日も、apply の回なら台帳 `property_research_117_runs` と共通の表に1行残る
 - 担当の決め方: 基本の担当が「止まっている」と判定できた時だけ 117 が代理。分からない時は奪わない。117 自身が動けない日は代行しない（本番なら `#ai-hub` に1行）
+- 調べる前に、掲載の URL か番地が無い候補は物件でないとして外し、理由を1行残す。調べた物の報告は1件ずつ「調べた範囲／調べていない範囲／結論」で書く（2027-01-02 松野さん決定・Grok の S1 の型）
 - 点検（工程06）は AI を呼ばない。品質係の記録は `scripts/lib/quality_gate.py`（outlet `property_research_check`・観察だけ）
 - 書き込みの段（2026-12-06 松野さん決定: 台帳は Supabase・KURASHIFT へは 114 と同じ経路で直接）:
   - `--mode dry-run`（finish に付ける）: 何も書かず、KURASHIFT への upsert と台帳の1行を `DRY_RUN:` 行に出す。回は閉じないので、同じ回をそのまま `--mode apply` で仕上げられる。環境変数があれば照合（insert か update か）のために deals を読むだけ読む

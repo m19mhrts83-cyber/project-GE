@@ -175,6 +175,131 @@ class SendTest(Base):
         self.assertEqual(dg.precheck(self.ledger, self.queue, DAY, out.append), 0)
         self.assertEqual(dg.precheck(self.ledger, self.queue, NIGHT, out.append), 1)
 
+    def test_precheck_waits_when_letters_exhausted_and_wakes_after_reply(self):
+        """返事で文字が空いた次の回に exit 0 になる（アイテム882・架空の待ち行列）。"""
+        out = []
+        for i in range(26):  # A〜Z を使い切る（5 問ずつ 6 通）
+            self.add(str(1000 + i))
+        for _ in range(6):
+            self.send()
+        self.assertEqual(len(dg.open_digested(self.ledger)), 26)
+        self.add("2000")  # 27 件目が待ち行列に残る
+        self.assertEqual(dg.precheck(self.ledger, self.queue, DAY, out.append), 1)  # 文字が無い→起こさない
+        self.assertTrue(any("空きが無い" in o for o in out))
+        dg.reply("A1", self.ledger, FakePicks(), Runner(), out=lambda s: None)  # 1 問答える→A が空く
+        self.assertEqual(dg.precheck(self.ledger, self.queue, DAY, out.append), 0)
+        self.assertEqual(dg.precheck(self.ledger, self.queue, NIGHT, out.append), 1)
+
+    def test_precheck_ignores_superseded_and_does_not_write(self):
+        self.add("5", "古い")
+        self.add("5", "新しい")  # 同じアイテムは新しい方だけ数える
+        before = self.queue.path.read_text(encoding="utf-8") if hasattr(self.queue, "path") else None
+        out = []
+        self.assertEqual(dg.precheck(self.ledger, self.queue, DAY, out.append), 0)
+        self.assertIn("まとめ待ち 1 件", out[0])
+        if before is not None:
+            self.assertEqual(self.queue.path.read_text(encoding="utf-8"), before)
+
+
+def at(h, m=0, day=19):
+    return time.mktime((2026, 12, day, h, m, 0, 0, 0, -1))
+
+
+def iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(t))
+
+
+class HoldTest(Base):
+    """同じ案件の2回目以降は朝・夜の回まで待つ（アイテム889）。架空のアイテム番号だけ。"""
+
+    def shown(self, item, when, answered_at=None, bot="001", name="大佐"):
+        """前の問いを、when にまとめ DM へ出した状態で台帳に作る（答えた時刻 answered_at があれば答え済み）。"""
+        aid = self.add(item, "前の問い", bot=bot, name=name)
+        self.queue.dequeue(aid, "sent")
+        self.ledger.append({"ask_id": aid, "event": "digested", "digest_id": "dg-x", "letter": "A", "ref": "", "at": iso(when)})
+        if answered_at is not None:
+            self.ledger.append({"ask_id": aid, "event": "answered", "at": iso(answered_at), "via": "reply", "choice": 1, "label": "見つかった"})
+        return aid
+
+    def test_first_ask_of_the_day_goes_out(self):
+        self.add("337")
+        r = Runner()
+        self.send(now=at(12), runner=r)
+        self.assertEqual(len(r.texts), 1)
+
+    def test_second_ask_same_item_same_day_waits(self):
+        self.shown("337", at(9))
+        new = self.add("337", "2回目の問い")
+        r = Runner()
+        _, out = self.send(now=at(12), runner=r)
+        self.assertEqual(r.calls, [])
+        self.assertIn("朝・夜", out)
+        self.assertEqual([q["ask_id"] for q in self.queue.pending()], [new])  # 外さない
+        self.assertEqual(self.ledger.asks()[new]["state"], "open")  # 取り下げない
+        self.assertEqual(dg.precheck(self.ledger, self.queue, at(12), lambda s: None), 1)  # AI を起こさない
+
+    def test_held_ask_goes_out_in_morning_and_evening_slots(self):
+        self.shown("337", at(9))
+        self.add("337", "2回目の問い")
+        self.assertEqual(dg.precheck(self.ledger, self.queue, at(21, 0), lambda s: None), 0)
+        r = Runner()
+        self.send(now=at(21, 30), runner=r)
+        self.assertIn("2回目の問い", r.texts[0])
+        self.assertEqual(self.queue.pending(), [])
+
+    def test_prior_ask_on_another_day_does_not_hold(self):
+        self.shown("337", at(21, 0, day=18))
+        self.add("337", "今日の1回目")
+        r = Runner()
+        self.send(now=at(12), runner=r)
+        self.assertEqual(len(r.texts), 1)
+
+    def test_conversation_in_progress_goes_out_at_once(self):
+        self.shown("337", at(9), answered_at=at(11, 40))
+        self.add("337", "答えた直後の続き")
+        r = Runner()
+        self.send(now=at(12), runner=r)
+        self.assertEqual(len(r.texts), 1)
+
+    def test_answered_long_ago_is_not_conversation(self):
+        self.shown("337", at(8), answered_at=at(9))
+        self.add("337", "数時間あとの問い")
+        r = Runner()
+        self.send(now=at(12), runner=r)
+        self.assertEqual(r.calls, [])
+
+    def test_other_item_and_test_item_are_not_held(self):
+        self.shown("337", at(9))
+        self.shown("test", at(9))
+        self.add("498", bot="500", name="ペド")
+        self.add("test", "試しの問い")
+        r = Runner()
+        self.send(now=at(12), runner=r)
+        self.assertEqual(len(r.texts), 1)
+        self.assertIn("ペド498", r.texts[0])
+        self.assertIn("試し", r.texts[0])
+
+    def test_held_does_not_block_others_in_same_digest(self):
+        self.shown("337", at(9))
+        held = self.add("337", "2回目")
+        self.add("498", "別の案件", bot="500", name="ペド")
+        r = Runner()
+        self.send(now=at(12), runner=r)
+        self.assertIn("別の案件", r.texts[0])
+        self.assertNotIn("2回目", r.texts[0])
+        self.assertIn("1件", r.texts[0])
+        self.assertEqual([q["ask_id"] for q in self.queue.pending()], [held])
+
+    def test_direct_now_post_counts_as_shown_but_itself_is_not_held(self):
+        """--now で直接送った問いは待ち行列を通らない（期限のある物・急ぎ）。その日の「1回出した」には数える。"""
+        aid = self.add("337", "急ぎ")
+        self.queue.dequeue(aid, "direct")
+        self.ledger.append({"ask_id": aid, "event": "digested", "digest_id": "dg-y", "letter": "A", "ref": "", "at": iso(at(9))})
+        self.add("337", "そのあとの問い")
+        r = Runner()
+        self.send(now=at(12), runner=r)
+        self.assertEqual(r.calls, [])
+
 
 class ParseTest(unittest.TestCase):
     ASKS = {"A": {"options": ["見つかった", "まだ"]}, "B": {"options": ["送る", "待つ", "保留"]}}

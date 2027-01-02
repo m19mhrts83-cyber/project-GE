@@ -199,6 +199,7 @@ cd ~/git-repos && set -a && source .env.jarvis_private && set +a
 cd apps/trade-desk && npm run paper:scorecard   # ~/.jarvis_reports/paper_scorecard/YYYYMMDD.md と .json
 ```
 
+- 仮の売買（`trade_risk_state.id='paper'`）の資金は 100万円（2027-01-03 決定・アイテム470。`live` は変更なし）。最初の買い枠は `capital × per_name_pct(0.20) × scale_fracs[0](0.25)` = 5万円。1株も買えない・現金不足・枠満杯で見送った銘柄は、`jarvis_trade_signal.py` の `- 見送り:` ログに銘柄・株価・枠・理由を1行残す。日次記録 `trade_daily_pnl.payload.capital_jpy` にその日の元手を残し、成績表は元手の増減を除いて損益率・最大下げ幅を計算する（変更前後のSQLは `apps/jarvis-dashboard/supabase/migrations/20270115_paper_capital_1m.sql`）。
 - 自動発注の設定（`never_auto_live`・`live_api: false`）は変えない。FX の紙は未対応。
 
 ## 関連
@@ -213,7 +214,7 @@ cd apps/trade-desk && npm run paper:scorecard   # ~/.jarvis_reports/paper_scorec
   - 実績: `kurashift_finance_sources` / `kurashift_finance_transactions` / `kurashift_finance_category_year`
   - 運用: 実績は年次確定後は据え置きで継ぎ足し／計画は翌年以降を毎年見直し（時点比較の正）
   - αβγδ の区分（2027-01-01）: Zaim の明細の印が正。`kurashift_finance_category_year.abg` に入れ、画面はそれを優先する。印が無い時だけ費目名から推測（`scripts/jarvis_kurashift_abg.py` と `apps/trade-desk/lib/abgClassify.ts` は同じ規則）
-  - AIコンサルの収入（2027-01-01）: Zaim の 19.5 は不動産ではなく家計の収入の1行。画面の行の名前は `apps/trade-desk/lib/aiConsultIncome.ts` の `AI_CONSULT_INCOME_LABEL` だけで決める。支出の 21F は δ のまま
+  - AIコンサルの収入（2027-01-01）: Zaim の「事業収入(AIコンサル)」は不動産ではなく家計の収入の1行。番号は付け直しで変わる（2027-01-02 に 19.5 → 21、保険金が 19.6 → 19.5）ので、番号ではなく名前で見分ける。MQ の AI の売上も同じ（割当表の「19.5」の行は名前で当てる）。画面の行の名前は `apps/trade-desk/lib/aiConsultIncome.ts` の `AI_CONSULT_INCOME_LABEL` だけで決める。支出の 21F は δ のまま
   - 計画の年（2027-01-01）: 月別の値はその版の計画年だけ。過去の年は年計を12等分した値（`versions.metadata.annual_only_years` に年を残す）
 - **買い進め OS（2026-08-13）**: Excel 変遷＋千三つファネル＋CF50万 KPI
   - 取込: `scripts/jarvis_kurashift_buy_plan_ingest.py` / `jarvis_kurashift_ops_consult_ingest.py`

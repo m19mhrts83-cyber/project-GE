@@ -34,6 +34,12 @@ SLACK_CHANNEL_PURCHASE が空・deal_id が無い・出せない時は #consult 
 
 channel: consult のとき本文末尾に「次:」が無いと、橋渡し3行を補完する
 （正本: docs/AIエージェントチーム/36_Slack_consult手渡し_次の担当_20261018.md）
+
+#report の出し分け（2027-01-02〜・アイテム885）: 松野さんへの通知は「判断・答え・対応」だけ。
+channel: report のうち、🔴／🟡・要ボスあり（「要ボス: なし」「要ボス：#consult 参照」以外）・問いの形（？・〜ますか・
+でしょうか・どちら・A/B・案1〜案2・選択肢）を含まない定型報告は #report に出さない。
+出さなかった物は 90_archive へ移し、実行ログ .jarvis_state/grok_slack_report_quiet_log.jsonl に1行残す。
+#consult／#ops／#ai-hub／物件スレッドは今までどおり。戻し: JARVIS_GROK_SLACK_REPORT_QUIET=0（.env.jarvis_private）。
 """
 from __future__ import annotations
 
@@ -52,6 +58,9 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from jarvis_bucho_bridge_lib import INBOX_STATE_PATH, folder, is_stale_request, list_queue_files  # noqa: E402
+
+QUIET_ENV = "JARVIS_GROK_SLACK_REPORT_QUIET"  # 0 で旧の出し方（#report へ毎回）に戻す
+QUIET_LOG_NAME = "grok_slack_report_quiet_log.jsonl"  # INBOX_STATE_PATH と同じ .jarvis_state に置く
 
 REPO = Path(__file__).resolve().parents[1]
 PY = Path.home() / "selenium_env" / "venv" / "bin" / "python"
@@ -302,6 +311,83 @@ def build_text(meta: dict[str, str], body: str, name: str) -> str:
     )
 
 
+# --- #report の出し分け（アイテム885） -------------------------------------------
+_RED_RE = re.compile(r"🔴|🟡|🚨|:red_circle:|:large_yellow_circle:")
+_BOSS_RE = re.compile(r"要ボス([^\n]*)")
+# 「要ボス: なし」「要ボス：なし（…）」「*要ボス*: なし」「要ボスなし」だけを「無し」と読む
+_BOSS_NONE_RE = re.compile(r"^[\s*_]*(?:[:：][\s*_]*)?(?:なし|無し|ナシ)")
+# 「要ボス：#consult 参照」だけの行（中身は #consult 側に出ている）も「無し」と読む。
+# 同じ行に別の用件が続く時（「#consult 参照、ほかに〇〇」）は「あり」のまま（括弧の補足だけは可）
+_BOSS_POINTER_RE = re.compile(
+    r"^[\s*_]*[:：]?[\s*_]*(?:<#[A-Z0-9]+\|)?[#＃]?consult>?[\s*_]*(?:を|の)?[\s*_]*参照"
+    r"[\s*_。．.]*(?:[（(][^）)\n]*[）)])?[\s*_。．.]*$",
+    re.I,
+)
+# 問いの形。報告の本文は ①② や 1. 2. を箇条に使うので、それだけでは問いに数えない（317 より狭い）
+# 半角 ? は ?diag=1 のような引数を除く。「どちらも」は問いではない
+_QUESTION_RE = re.compile(
+    r"？|\?(?![\w=])|(?:ます|ません|です)か(?!ら)|でしょうか|どちら(?!も)|選択肢"
+    r"|(?<![A-Za-z])[AＡ]\s*(?:[/／]|か|or)\s*[BＢ](?![A-Za-z])"
+    r"|案\s*[1１AＡ].*案\s*[2２BＢ]",
+    re.S,
+)
+_URL_RE = re.compile(r"https?://[!-~]+")
+_CODE_RE = re.compile(r"`[^`\n]*`")
+
+
+def quiet_on() -> bool:
+    """新ルールが効いているか。JARVIS_GROK_SLACK_REPORT_QUIET=0 で旧の出し方に戻す。"""
+    return (os.environ.get(QUIET_ENV) or "").strip().lower() not in ("0", "false", "no", "off")
+
+
+def has_boss_ask(text: str) -> bool:
+    """要ボスの欄に中身があるか。「要ボス」見出しだけ・「要ボス判断」も「あり」と読む（取りこぼし防止）。
+
+    「要ボス: なし」と「要ボス：#consult 参照」だけの行は無しと読む（判断は #consult 側で出る）。
+    """
+    return any(
+        not (_BOSS_NONE_RE.match(m.group(1)) or _BOSS_POINTER_RE.match(m.group(1)))
+        for m in _BOSS_RE.finditer(text or "")
+    )
+
+
+def report_keep_reason(meta: dict[str, str], body: str) -> str:
+    """#report に出す理由（空なら正常の定型報告＝出さない）。判断・答え・対応が要る物は落とさない。"""
+    if not quiet_on():
+        return "rollback_env"
+    text = "\n".join([meta.get("title", ""), meta.get("kind", ""), body or ""])
+    if _RED_RE.search(text):
+        return "red"
+    if has_boss_ask(text):
+        return "boss"
+    if _QUESTION_RE.search(_URL_RE.sub(" ", _CODE_RE.sub(" ", text))):  # URL・`コード` の ? は問いに数えない
+        return "question"
+    return ""
+
+
+def log_quiet(meta: dict[str, str], body: str, name: str, *, dry_run: bool) -> dict[str, Any]:
+    """出さなかった正常の定型報告を実行ログへ1行。本文は 90_archive に残るので題だけ書く。"""
+    row = {
+        "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "file": name,
+        "bot": meta.get("bot") or meta.get("source") or "",
+        "title": meta.get("title") or first_heading(body) or name,
+        "kind": meta.get("kind") or "",
+        "why": "quiet_normal_no_boss",
+    }
+    res: dict[str, Any] = {"ok": True, "quiet": True, "channel": "report", "reason": "quiet_normal_no_boss"}
+    if dry_run:
+        return {**res, "dry_run": True}
+    path = INBOX_STATE_PATH.parent / QUIET_LOG_NAME
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError as e:  # 記録できない時は出さずに黙って捨てない。inbox に残して次回に回す
+        return {"ok": False, "quiet": True, "error": f"quiet_log_write_failed: {e}"[:200]}
+    return {**res, "log": str(path)}
+
+
 def iter_targets() -> list[tuple[Path, dict[str, str], str]]:
     inbox = folder("inbox_from_grok")
     out: list[tuple[Path, dict[str, str], str]] = []
@@ -463,6 +549,13 @@ def apply_reports(
                 reason = "newer_in_inbox"
             if reason:
                 posted = {"ok": True, "skipped": True, "reason": reason}
+            elif channel == "report" and not report_keep_reason(meta, body):
+                # 正常の定型報告（要ボスなし）は #report に出さず実行ログへ。版は「届けた」と同じに扱う
+                posted = log_quiet(meta, body, path.name, dry_run=dry_run)
+                if posted.get("ok") and key:
+                    if not dry_run:
+                        save_report_version(key, rev, path.name)
+                    delivered[key] = {"rev": rev}
             else:
                 posted = deliver(meta, body, path.name, dry_run=dry_run)
                 if posted.get("ok") and key:
@@ -517,6 +610,7 @@ def main() -> int:
     summary = {
         "ok": all((r.get("post") or {}).get("ok") for r in results) if results else True,
         "count": len(results),
+        "quiet": sum(1 for r in results if (r.get("post") or {}).get("quiet") and (r.get("post") or {}).get("ok")),
         "dry_run": bool(args.dry_run),
         "stale": stale,
         "items": results,
@@ -528,6 +622,8 @@ def main() -> int:
         print(f"📎 Grok→Slack定型報告 ({mode}) count={summary['count']}")
         for r in results:
             st = "OK" if (r.get("post") or {}).get("ok") else "FAIL"
+            if (r.get("post") or {}).get("quiet"):
+                st += "・出さず記録"
             print(f"  - [{st}] #{r.get('channel')} {r.get('file')} — {r.get('title')}")
             if not (r.get("post") or {}).get("ok"):
                 err = (r.get("post") or {}).get("stderr") or (r.get("post") or {}).get("error")

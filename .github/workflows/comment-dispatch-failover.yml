@@ -54,6 +54,7 @@ jobs:
           # Cloud L2 は手動 phase_b のときだけ鍵を渡す
           CURSOR_API_KEY: ${{ inputs.phase_b == 'true' && contains(vars.METERED_AI_ALLOW, 'cursor_cloud') && secrets.CURSOR_API_KEY || '' }} # 従量課金は METERED_AI_ALLOW（2026-11-20）
           JARVIS_COMMENT_DISPATCH_STALE_MIN: "10"
+          JARVIS_COMMENT_DISPATCH_REPORT_ALL: ${{ vars.JARVIS_COMMENT_DISPATCH_REPORT_ALL }} # 1 で受付・メモも出す
           FORCE: ${{ inputs.force || 'false' }}
           PHASE_B: ${{ inputs.phase_b || 'false' }}
         run: |
