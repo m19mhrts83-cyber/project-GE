@@ -2208,6 +2208,24 @@ code {
   z-index: 4;
 }
 
+/* 狭い幅（iPhone など）では右端の「操作」「詳細」を貼り付けない。貼り付けると左の #・物件の列が隠れるので、
+   最初は左から見せ、操作は横に送って出す（アイテム861） */
+@media (max-width: 720px) {
+  .deals-list-table .deals-col-open,
+  .deals-list-table .deals-col-actions {
+    position: static;
+    box-shadow: none;
+  }
+  .deals-list-table .deals-col-open {
+    width: auto;
+    max-width: none;
+  }
+  .deals-list-table .deals-title-cell {
+    min-width: 11rem;
+    max-width: 14rem;
+  }
+}
+
 .deals-list-table .deals-title-cell {
   max-width: 16rem;
 }
