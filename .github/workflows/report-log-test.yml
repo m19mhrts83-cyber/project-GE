@@ -1,0 +1,40 @@
+# アイテム854/855 報告ログの試作（scripts/jarvis_report_log.py）のテストだけ。読むだけ・送信なし・定時なし。
+name: report log test
+
+on:
+  pull_request:
+    paths:
+      - scripts/jarvis_report_log.py
+      - scripts/tests/test_jarvis_report_log.py
+      - .github/workflows/report-log-test.yml
+      - apps/jarvis-dashboard/supabase/migrations/20270101125808_report_log_table.sql
+      - apps/jarvis-dashboard/supabase/migrations/20270101131036_report_log_sequence.sql
+      - apps/jarvis-dashboard/tests/reportLogSql.test.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 -m unittest scripts/tests/test_jarvis_report_log.py
+
+  table-draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/jarvis-dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: node --experimental-strip-types --test tests/reportLogSql.test.mjs
