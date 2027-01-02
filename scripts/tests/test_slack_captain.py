@@ -200,7 +200,7 @@ class SharedScriptTests(Base):
 
     def test_captain_route_does_not_touch_webhook(self):
         fake = self.slack()
-        rc, out, _ = self.run_main("--channel", "report", "--agent", "614", "--text", "t")
+        rc, out, _ = self.run_main("--channel", "report", "--agent", "614", "--text", "t", "--notification-kind", "approval")
         self.assertEqual(rc, 0)
         self.assertEqual(fake.names(), ["auth.test", "chat.postMessage"])
         self.assertEqual(fake.calls[-1][1]["username"], "ラコ隊長")
@@ -209,7 +209,7 @@ class SharedScriptTests(Base):
     def test_thread_and_receipt_use_captain_route(self):
         fake = self.slack()
         receipt = Path(self.tmp.name) / "receipt.json"
-        rc, _, _ = self.run_main("--channel", "ops", "--text", "戻りました", "--thread-ts", "100.200",
+        rc, _, _ = self.run_main("--channel", "ops", "--text", "本番が停止", "--thread-ts", "100.200",
                                  "--receipt-file", str(receipt))
         self.assertEqual(rc, 0)
         self.assertEqual(fake.calls[-1][1]["thread_ts"], "100.200")
@@ -219,7 +219,7 @@ class SharedScriptTests(Base):
         fake = self.slack(scopes="chat:write")
         receipt = Path(self.tmp.name) / "receipt.json"
         for ts in ("100.200", "100.300", "100.200"):
-            self.run_main("--channel", "ops", "--text", "戻りました", "--thread-ts", ts,
+            self.run_main("--channel", "ops", "--text", "本番が停止", "--thread-ts", ts,
                           "--receipt-file", str(receipt))
         hooks = [body for url, body in fake.calls if url == HOOK_OPS]
         self.assertEqual([body["thread_ts"] for body in hooks], ["100.200", "100.300"])
@@ -227,7 +227,7 @@ class SharedScriptTests(Base):
 
     def test_before_permission_uses_webhook_as_today(self):
         fake = self.slack(scopes="chat:write")
-        rc, _, err = self.run_main("--channel", "report", "--agent", "614", "--text", "t")
+        rc, _, err = self.run_main("--channel", "report", "--agent", "614", "--text", "t", "--notification-kind", "approval")
         self.assertEqual(rc, 0)
         self.assertEqual(fake.calls[-1][0], HOOK)
         self.assertEqual(sorted(fake.calls[-1][1]), ["text", "username"])
@@ -242,7 +242,7 @@ class SharedScriptTests(Base):
 
     def test_unknown_is_not_resent(self):
         fake = self.slack(post=TimeoutError(), history={"ok": False})
-        rc, _, _ = self.run_main("--channel", "report", "--text", "t")
+        rc, _, _ = self.run_main("--channel", "report", "--text", "t", "--notification-kind", "approval")
         self.assertEqual(rc, wh.EXIT_UNKNOWN)
         self.assertNotIn(HOOK, [u for u, _ in fake.calls])
 

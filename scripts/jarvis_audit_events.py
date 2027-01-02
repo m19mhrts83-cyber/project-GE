@@ -98,6 +98,9 @@ def ts(v: str) -> datetime:
 
 
 def judge(rows: list[dict]) -> dict:
+    # 885: notification records are delivery metadata, not work/approval audit events.
+    rows = [r for r in rows if not (r.get('record') == 'event'
+            and r.get('source') == 'report_log' and r.get('action') == 'notification')]
     sources = {r["source"]: bool(r.get("ok")) for r in rows if r["record"] == "source"}
     routes = {r["route"]: r.get("mode") for r in rows if r["record"] == "route"}
     perms = {r["permission_id"]: r for r in rows if r["record"] == "permission"}

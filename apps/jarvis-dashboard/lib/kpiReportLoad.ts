@@ -19,7 +19,7 @@ export async function loadReportRows(db: SupabaseClient): Promise<ReportRow[]> {
   if (f) return (await readFile(f, "utf8")).split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l) as ReportRow);
   const all: ReportLogRecord[] = [];
   for (let from = 0; ; from += PAGE) {
-    const { data, error } = await db.from("report_log").select(COLS).order("id").range(from, from + PAGE - 1);
+    const { data, error } = await db.from("report_log").select(COLS).neq("kind", "notification").order("id").range(from, from + PAGE - 1);
     if (error) throw new Error(`report_log: ${error.code || "unknown"}`);
     all.push(...((data ?? []) as ReportLogRecord[]));
     if ((data ?? []).length < PAGE) return toReportRows(all);
