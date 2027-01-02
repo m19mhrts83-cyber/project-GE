@@ -120,8 +120,9 @@ class OffTest(unittest.TestCase):
 
 class RelayTest(unittest.TestCase):
     def send(self, meta, **kw):
-        with mock.patch.object(relay, "post_slack", side_effect=lambda ch, text, dry_run: {"ok": True, "channel": ch}):
-            return relay.deliver(meta, "見本の経過", "a.md", dry_run=False, **kw)
+        with mock.patch.object(relay, "post_slack", side_effect=lambda ch, text, dry_run, **opts: {"ok": True, "channel": ch}), \
+             mock.patch('jarvis_quiet_report.record', return_value=True):
+            return relay.deliver({'notification_kind': 'approval', **meta}, "見本の経過", "a.md", dry_run=False, **kw)
 
     def test_off_or_without_deal_goes_to_consult(self):
         with OFF:
@@ -146,10 +147,16 @@ class RelayTest(unittest.TestCase):
         with ON, mock.patch.object(dio, 'client') as client, \
              mock.patch('jarvis_notification_policy.preference', return_value=None), \
              mock.patch('jarvis_notification_policy.log_event', return_value=True):
-            result = self.send({'channel': 'purchase', 'deal_id': 'a'})
+            result = self.send({'channel': 'purchase', 'deal_id': 'a', 'notification_kind': 'normal'})
             self.assertTrue(result['ok'])
             self.assertTrue(result['suppressed'])
             client.assert_not_called()
+
+    def test_normal_missing_property_does_not_become_consult_approval(self):
+        with OFF, mock.patch('jarvis_notification_policy.preference', return_value=None), \
+             mock.patch('jarvis_notification_policy.log_event', return_value=True):
+            result = self.send({'channel': 'purchase', 'notification_kind': 'normal'})
+            self.assertTrue(result['suppressed'])
 
 
 class Duplicate(Exception):

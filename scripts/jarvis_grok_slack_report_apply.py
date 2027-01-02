@@ -327,7 +327,7 @@ def archive_path(path: Path) -> Path:
     return dest
 
 
-def post_slack(channel: str, text: str, *, dry_run: bool) -> dict[str, Any]:
+def post_slack(channel: str, text: str, *, dry_run: bool, notification_kind: str | None = None) -> dict[str, Any]:
     if dry_run:
         return {"ok": True, "dry_run": True, "channel": channel, "chars": len(text)}
     if not POST.is_file():
@@ -344,6 +344,8 @@ def post_slack(channel: str, text: str, *, dry_run: bool) -> dict[str, Any]:
         "--agent",
         "hawk",
     ]
+    if notification_kind:
+        cmd.extend(['--notification-kind', notification_kind])
     try:
         r = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True, timeout=60)
     except Exception as e:
@@ -362,17 +364,19 @@ def deliver(meta: dict[str, str], body: str, name: str, *, dry_run: bool) -> dic
     """行き先へ1件。物件購入だけは物件のスレッドへ出し、出せなければ #consult に倒す。"""
     channel = normalize_channel(meta.get("channel") or "report")
     on = bool((os.environ.get("SLACK_CHANNEL_PURCHASE") or "").strip())
+    opts = {'notification_kind': meta['notification_kind']} if meta.get('notification_kind') else {}
     if channel != "purchase" and not (channel == "deal" and on):
-        return post_slack(channel, build_text(meta, body, name), dry_run=dry_run)
+        return post_slack(channel, build_text(meta, body, name), dry_run=dry_run, **opts)
+    # Decide before a routing fallback to consult can turn routine progress into an approval.
+    from jarvis_notification_policy import gate
+    policy = gate(build_text(meta, body, name), 'purchase', 'hawk', meta.get('notification_kind'), dry_run=dry_run)
+    if not policy['send']:
+        return {'ok': policy['recorded'], 'suppressed': True, 'channel': 'purchase', 'policy': policy}
     why = "purchase_off" if not on else "" if meta.get("deal_id") else "no_deal_id"
     if not why and dry_run:
         return {"ok": True, "dry_run": True, "channel": "purchase"}
     if not why:
         try:
-            from jarvis_notification_policy import gate
-            policy = gate(build_text(meta, body, name), 'purchase', 'hawk', meta.get('notification_kind'))
-            if not policy['send']:
-                return {'ok': policy['recorded'], 'suppressed': True, 'channel': 'purchase', 'policy': policy}
             import jarvis_purchase_route as purchase
             from jarvis_mail_action_dio import client
 
@@ -381,7 +385,7 @@ def deliver(meta: dict[str, str], body: str, name: str, *, dry_run: bool) -> dic
             return {"ok": True, "channel": "purchase", "ts": ts}
         except (SystemExit, Exception) as e:  # noqa: BLE001 — 出せない物を黙って落とさない
             why = type(e).__name__
-    res = post_slack("consult", build_text({**meta, "channel": "consult"}, body, name), dry_run=dry_run)
+    res = post_slack("consult", build_text({**meta, "channel": "consult"}, body, name), dry_run=dry_run, **opts)
     return {**res, "purchase_fallback": why}
 
 
