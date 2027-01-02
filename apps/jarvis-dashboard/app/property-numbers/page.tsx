@@ -8,6 +8,8 @@ import { KURASHIFT_URL } from "@/lib/nav";
 import {
   HOLD_LABEL,
   STATUS_LABEL,
+  countLabel,
+  rowNumbers,
   groupHolds,
   groupNumbers,
   matches,
@@ -31,13 +33,18 @@ export default async function PropertyNumbersPage({ searchParams }: { searchPara
   let links: LinkRow[] = [];
   let holds: HoldRow[] = [];
   let deals: DealRow[] = [];
+  // 元の表の件数（サーバーで数えた数）。画面に出した行からは数えない
+  let numTotal: number | null = null;
+  let holdTotal: number | null = null;
   let readError = "";
   if (sb) {
     const [n, l, h] = await Promise.all([
-      sb.from("v_re_property_numbers").select("property_no,property_id,property_type,open_links").limit(5000),
+      sb.from("v_re_property_numbers").select("property_no,property_id,property_type,open_links", { count: "exact" }).limit(5000),
       sb.from("re_property_deal_links").select("deal_id,property_id,link_kind").is("closed_at", null).eq("is_test", false).limit(20000),
-      sb.from("re_property_holds").select("deal_id,reason,resend_hold").limit(5000),
+      sb.from("re_property_holds").select("deal_id,reason,resend_hold", { count: "exact" }).limit(5000),
     ]);
+    numTotal = n.error ? null : n.count ?? null;
+    holdTotal = h.error ? null : h.count ?? null;
     readError = (n.error || l.error || h.error)?.message || "";
     nums = (n.data || []) as NumberRow[];
     links = (l.data || []) as LinkRow[];
@@ -51,8 +58,9 @@ export default async function PropertyNumbersPage({ searchParams }: { searchPara
   } else {
     readError = "サーバーの鍵が無いので番号の表を読めませんでした";
   }
-  const groups = groupNumbers(nums, links, deals).filter((g) => matches(g.deals.map((d) => d.title).join(" "), g.no, q));
-  const held = groupHolds(holds, deals).filter((h) => matches(h.title, "", q));
+  const groups = rowNumbers(groupNumbers(nums, links, deals).filter((g) => matches(g.deals.map((d) => d.title).join(" "), g.no, q)));
+  const held = rowNumbers(groupHolds(holds, deals).filter((h) => matches(h.title, "", q) || q.trim() === "保留" || (!!q.trim() && h.id.startsWith(q.trim().toLowerCase()))));
+  const filtered = !!q.trim();
 
   return (
     <Shell active="/property-numbers">
@@ -73,19 +81,21 @@ export default async function PropertyNumbersPage({ searchParams }: { searchPara
 
       <section className="card">
         <p className="meta" style={{ margin: "0 0 8px" }}>
-          番号 {groups.length} 件（全 {nums.length} 件）・つながっている行 {groups.reduce((s, g) => s + g.deals.length, 0)} 行
+          番号 {countLabel(groups.length, numTotal, filtered)}・つながっている行 {groups.reduce((s, { row: g }) => s + g.deals.length, 0)} 行（左端の # は表の行の番号で、物件の番号とは別）
         </p>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
           <thead>
             <tr>
+              <th style={{ textAlign: "right", width: "2.5rem" }}>#</th>
               <th style={{ textAlign: "left" }}>番号</th>
               <th style={{ textAlign: "left" }}>種別</th>
               <th style={{ textAlign: "left" }}>つながっている行（取引の一覧で開く）</th>
             </tr>
           </thead>
           <tbody>
-            {groups.map((g) => (
+            {groups.map(({ n, row: g }) => (
               <tr key={g.no} id={g.no} style={{ borderTop: "1px solid var(--line, #ddd)", verticalAlign: "top" }}>
+                <td className="meta" style={{ textAlign: "right" }}>{n}</td>
                 <td><strong>{g.no}</strong></td>
                 <td>{g.type}</td>
                 <td>
@@ -102,29 +112,36 @@ export default async function PropertyNumbersPage({ searchParams }: { searchPara
             ))}
           </tbody>
         </table>
+        <p className="meta" style={{ margin: "8px 0 0" }}>最後の # {groups.at(-1)?.n ?? 0}｜番号 {countLabel(groups.length, numTotal, filtered)}</p>
       </section>
 
       <section className="card">
-        <h2 style={{ marginTop: 0 }}>番号を付けずに残した行（保留） {held.length} 行</h2>
+        <h2 style={{ marginTop: 0 }}>番号を付けずに残した行（保留） {countLabel(held.length, holdTotal, filtered)}</h2>
         <p className="meta">物件の行や出来事はそのままです。星取表・取引の一覧・返事の照合にはこれまでどおり出ます。</p>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
           <thead>
             <tr>
+              <th style={{ textAlign: "right", width: "2.5rem" }}>#</th>
               <th style={{ textAlign: "left" }}>理由</th>
               <th style={{ textAlign: "left" }}>行（取引の一覧で開く）</th>
               <th style={{ textAlign: "left" }}>状態</th>
             </tr>
           </thead>
           <tbody>
-            {held.map((h) => (
+            {held.map(({ n, row: h }) => (
               <tr key={h.id} style={{ borderTop: "1px solid var(--line, #ddd)" }}>
+                <td className="meta" style={{ textAlign: "right" }}>{n}</td>
                 <td>{HOLD_LABEL[h.reason] || h.reason}{h.resend_hold ? "・再送の保留" : ""}</td>
-                <td><a href={dealHref(h.id)} target="_blank" rel="noreferrer">{h.title || h.id.slice(0, 8)}</a></td>
+                <td>
+                  <a href={dealHref(h.id)} target="_blank" rel="noreferrer">{h.title || h.id.slice(0, 8)}</a>
+                  <span className="meta">｜行 {h.id.slice(0, 8)}</span>
+                </td>
                 <td>{status(h)}</td>
               </tr>
             ))}
           </tbody>
         </table>
+        <p className="meta" style={{ margin: "8px 0 0" }}>最後の # {held.at(-1)?.n ?? 0}｜保留 {countLabel(held.length, holdTotal, filtered)}</p>
       </section>
     </Shell>
   );

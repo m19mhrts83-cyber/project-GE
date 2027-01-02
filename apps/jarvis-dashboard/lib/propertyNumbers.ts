@@ -57,3 +57,18 @@ export function matches(text: string | null, no: string, q: string): boolean {
   if (m && no) return no.toLowerCase().slice(0, 2) === m[1] && seqOf(no) === Number(m[2]);
   return (text || "").toLowerCase().replace(/\s+/g, "").includes(s) || no.toLowerCase().includes(s);
 }
+
+/** 表の行の番号（#）。表ごとに、見えている順に1から（絞り込んだ時はその中で1から）。物件の番号とは別の物。 */
+export function rowNumbers<T>(rows: T[], start = 1): { n: number; row: T }[] {
+  return rows.map((row, i) => ({ n: start + i, row }));
+}
+
+/**
+ * 見出しの件数。total は元の表の件数（サーバーで数えた数）で、画面に出した行からは数えない。
+ * 絞り込んだ時は「69 件中 3 件」。絞り込んでいないのに最後の番号と合わない時は、隠さずに「合いません」と出す。
+ */
+export function countLabel(shown: number, total: number | null, filtered: boolean): string {
+  if (total == null) return `${shown} 件（全体の件数を読めませんでした）`;
+  if (filtered) return `${total} 件中 ${shown} 件`;
+  return shown === total ? `全 ${total} 件` : `全 ${total} 件（出せたのは ${shown} 件・合いません）`;
+}
