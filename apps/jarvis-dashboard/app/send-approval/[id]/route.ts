@@ -48,15 +48,15 @@ function badLink(id: string, token: string): NextResponse | null {
 export async function GET(request: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const token = (request.nextUrl.searchParams.get("s") || "").trim();
-  const bad = badLink(id, token);
-  if (bad) return bad;
-
   const { data: who, error: whoErr } = await (await createClient()).rpc("send_approval_viewer");
   if (whoErr) return html(messagePage("いまは開けません", "ログインの確認ができませんでした。少し待って開き直してください"), 503);
   const viewer = who as Viewer;
-  if (viewer !== "owner" && viewer !== "bot") {
+  // 承認の画面は松野さん本人だけ（ボット用ログインには中身を出さない。アイテム855）
+  if (viewer !== "owner") {
     return html(messagePage("開けません", "このアカウントでは見られません"), 403);
   }
+  const bad = badLink(id, token);
+  if (bad) return bad;
   const db = createServiceClient();
   if (!db) return html(messagePage("設定がありません", "保存先（Supabase）の設定が未設定です"), 503);
   const { data, error } = await db.from("send_approvals").select(ROW_COLS).eq("id", id).maybeSingle();

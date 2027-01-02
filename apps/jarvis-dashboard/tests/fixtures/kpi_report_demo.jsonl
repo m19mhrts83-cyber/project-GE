@@ -1,0 +1,8 @@
+{"work": "item-901/a", "agent": "工兵A", "model": "model-x", "work_type": "調査", "est_minutes": 30, "actual_minutes": 8}
+{"work": "item-902/a", "agent": "工兵A", "model": "model-x", "work_type": "調査", "est_minutes": 15, "actual_minutes": 9}
+{"work": "item-903/a", "agent": "工兵A", "model": "model-x", "work_type": "調査", "est_minutes": 15, "actual_minutes": null}
+{"work": "item-904/a", "agent": "工兵A", "model": "model-x", "work_type": "コード", "est_minutes": 30, "actual_minutes": 2}
+{"work": "item-905/a", "agent": "工兵A", "model": "model-x", "work_type": "コード", "est_minutes": 20, "actual_minutes": 18}
+{"work": "item-906/a", "agent": "担当B", "model": "model-y", "work_type": "資料の直し", "est_minutes": 10, "actual_minutes": 14}
+{"work": "item-907/a", "agent": "担当B", "model": "model-y", "work_type": "資料の直し", "est_minutes": null, "actual_minutes": 6}
+{"work": "item-908/a", "agent": "担当B", "model": null, "work_type": "資料の直し", "est_minutes": 5, "actual_minutes": null}
