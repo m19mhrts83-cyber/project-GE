@@ -44,7 +44,7 @@ as $$
   select regexp_replace(normalize(coalesce(p, ''), NFKC), '(?<![一-龠々ァ-ヶー])(松野さん|番頭さん|管理会社)', '＿', 'g')
 $$;
 
--- 読む元。20270108 との違いは、本人限定のミッションの行を除くことだけ
+-- 読む元。20270108 との違いは、本人限定のミッションの行を除くことと、後の行が ID で指した前の版（pointed_by）
 create or replace view jugemu_private.v_decision_source as
   select 'live'::text as data, o.id, o.decided_at, o.surface, o.action, o.target_type,
          -- 対象の欄には名前が手で書かれた行がある。機械の番号・リンクの形でなければ、名前を出さず同じ物どうしと分かる印にする
@@ -60,10 +60,13 @@ create or replace view jugemu_private.v_decision_source as
            || case when o.id::text in (select r.payload ->> 'revokes' from public.owner_decisions r
                                         where r.action = 'revoke' and r.payload ->> 'revokes' is not null) then '{"revoked":true}'::jsonb
                    else '{}'::jsonb end as payload,
-         l.status as ledger_status, l.valid_until as ledger_valid_until
+         l.status as ledger_status, l.valid_until as ledger_valid_until, ptr.by_id as pointed_by
     from public.owner_decisions o
     left join lateral (select a.status, a.valid_until from public.ask_ledger a
                         where a.owner_decision_id = o.id and not a.is_test order by a.id desc limit 1) l on true
+    -- 後の行が「前の版はこれ」と指した ID（CLI の --prev-id と、出どころの「直した行=」）
+    left join (select coalesce(r.payload ->> 'prev_id', substring(r.payload ->> 'origin' from '直した行=([0-9]+)')) as old_id, max(r.id) as by_id
+                 from public.owner_decisions r where r.action not in ('comment', 'revoke') group by 1) ptr on ptr.old_id = o.id::text and ptr.by_id <> o.id
    where o.surface in ('orca_item', 'orca_chat', 'slack', 'slack_feedback', 'slack_watch', 'slack_dm', 'commute_voice', 'rule_review', 'slide_rule', 'uiux_rule')
      -- 本人限定のミッションの判断は、番号で名指ししても出さない（題と状態だけを対応表から返す）
      and not exists (select 1 from jugemu_private.v_mission m
@@ -72,7 +75,7 @@ create or replace view jugemu_private.v_decision_source as
                          or o.payload ->> 'thread_ts' = m.thread
                          or position(replace(m.thread, '.', '') in coalesce(o.payload ->> 'link', '')) > 0));
 
--- 1行ごとの状態。20270107 との違いは、開始日（not_started）・操作の答え（operation）・結論の行の読み方・is_conclusion／confirmed／is_current の列
+-- 1行ごとの状態。20270107 との違いは、開始日（not_started）・操作の答え（operation）・結論の行の読み方・is_conclusion／confirmed／is_current／later_id の列
 create or replace view jugemu_private.v_decision_state as
   with b as (
     select s.*, coalesce(s.payload ->> 'outcome', '') as outcome,
@@ -122,17 +125,17 @@ create or replace view jugemu_private.v_decision_state as
            max(c.decided_at) filter (where c.action = 'comment') over (partition by c.target_type, c.target_id) as last_comment_at
       from c window k as (partition by c.case_key order by c.own_state in ('proposal_only', 'not_a_decision'), c.decided_at desc, c.id desc)
   ), d as (
-    select w.*, case when not no_last and (last_at, last_id) > (decided_at, id) then last_id end as newer_id,
+    select w.*, case when not no_last and (last_at, last_id) > (decided_at, id) then last_id else pointed_by end as newer_id,
            target_id <> '-' and coalesce(last_comment_at > decided_at, false) as commented_later
       from w
   ), e as (
     -- 論点ごとの今の版＝判断でない行・操作の答え・置き換え済みを除いた、一番新しい行。
     -- それが取り消し・保留・未回答なら、今の版は無い（古い版を戻さない）。開始前・期限切れは今の版のまま、使えるかは state で分かる
-    select d.*, own_state in ('decided', 'not_started', 'expired', 'expiry_unreadable')
-             and newer_id is null and id = first_value(id) over (
+    select d.*, first_value(id) over latest as latest_id, own_state in ('decided', 'not_started', 'expired', 'expiry_unreadable')
+             and newer_id is null and id = first_value(id) over latest as is_current
+      from d window latest as (
                partition by case when target_type in ('mission', 'item') and target_id <> '-' then target_type || '|' || target_id else case_key end
-               order by own_state in ('proposal_only', 'not_a_decision', 'operation') or newer_id is not null, decided_at desc, id desc) as is_current
-      from d
+               order by own_state in ('proposal_only', 'not_a_decision', 'operation') or newer_id is not null, decided_at desc, id desc)
   )
   select data, id as decision_id, decided_at, surface, target_type, target_id, subject, jugemu_private.norm(subject) as subject_norm,
          case when newer_id is not null then 'superseded' when own_state = 'decided' and commented_later then 'commented_later' else own_state end as state,
@@ -151,7 +154,7 @@ create or replace view jugemu_private.v_decision_state as
          until_raw is not null or ledger_valid_until is not null as expiry_recorded,
          payload ->> 'run_id' as run_id,
          case when payload ->> 'link' ~ '^https://[a-z0-9-]+\.slack\.com/archives/' then payload ->> 'link' end as ref_url,
-         is_conclusion, confirmed, is_current
+         is_conclusion, confirmed, is_current, case when not is_current and latest_id <> id then latest_id end as later_id
     from e;
 
 revoke all on jugemu_private.v_mission, jugemu_private.v_mission_issue, jugemu_private.v_decision_marks from public, anon, authenticated, service_role, jugemu_reader;
@@ -224,10 +227,11 @@ begin
   ), ranked as (
     select h.*, case when h.state <> 'decided' then h.state
                      when h.private_text then 'text_withheld'
-                     -- 今の版でない答えは、履歴として読めても使わない。対象や ID で名指ししても同じ
-                     when not h.is_current then 'not_current'
-                     when h.scope = 'standing' or h.same_case then null
-                     when h.scope = 'once' then 'once_only' else 'scope_unknown' end as why0
+                     -- 論点の鍵がある行は、今の版だけを使う
+                     when not h.is_current and h.is_conclusion then 'not_current'
+                     when h.scope <> 'standing' and not h.same_case then case when h.scope = 'once' then 'once_only' else 'scope_unknown' end
+                     -- 論点の鍵が無い行で、同じアイテムに後から別の問いの答えがある。同じ件の言い直しか別の件かを決められないので、本人に確かめてから使う
+                     when not h.is_current then 'confirm_first' end as why0
       from hit h
   ), top as materialized (
     -- ミッションの番号で引いた時は、論点を全部返す
@@ -244,7 +248,9 @@ begin
   )
   select (select max(data) from st), (select count(*) from hit), (select case when count(*) = 1 then max(decision_id) end from hit where is_current), jsonb_agg(jsonb_build_object(
       'decision_id', decision_id, 'current', is_current, 'decided_at', decided_at, 'surface', surface, 'target_type', target_type, 'target_id', target_id,
-      'reusable', why_not is null, 'not_reusable_reason', why_not, 'state', state, 'scope', scope,
+      'reusable', why_not is null, 'not_reusable_reason', why_not,
+      'usability', case when why_not is null then 'usable' when why_not = 'confirm_first' then 'confirm_first' else 'do_not_use' end,
+      'later_decision_id', case when why_not = 'confirm_first' then later_id end, 'state', state, 'scope', scope,
       -- 本文は既決の行だけ
       'subject', case when not hide then subject end,
       'decision', case when state = 'decided' and not hide then decision end,
@@ -260,7 +266,7 @@ begin
   got := coalesce(got, '[]'::jsonb);
   return head || jsonb_build_object('ok', true, 'data', src, 'total', n, 'rows', got,
     'mission', mission, 'current_decision_id', current_id,
-    'result', case when n = 0 and (mission ->> 'has_open_points')::boolean then 'mission_open' when n = 0 and (mission ->> 'state_only')::boolean then 'mission_state_only' when n = 0 then 'no_match' when n > 1 then 'multiple' when (got -> 0 ->> 'reusable')::boolean then 'reusable' else 'not_reusable' end,
+    'result', case when n = 0 and (mission ->> 'has_open_points')::boolean then 'mission_open' when n = 0 and (mission ->> 'state_only')::boolean then 'mission_state_only' when n = 0 then 'no_match' when n > 1 then 'multiple' when (got -> 0 ->> 'reusable')::boolean then 'reusable' when got -> 0 ->> 'usability' = 'confirm_first' then 'confirm_first' else 'not_reusable' end,
     'reusable', n = 1 and (got -> 0 ->> 'reusable')::boolean);
 end;
 $$;

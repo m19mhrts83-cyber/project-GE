@@ -16,7 +16,8 @@
      - --comment に「前回の判断」1行（理由は本人が述べた時だけ。AI で補作しない）
      - 選択肢は多くても4つ（iPhone で1画面）。おすすめは1つ、ほかは自由記述で受ける。
        --options が無ければ、過去に選ばれた答え（多い順）とボタン外の答えから最大4つを出す
-  3. 読めなかった時は status=read_error（0件＝no_match と区別する）。基準なしとして扱わない。
+  3. 同じアイテムに後から別の問いの答えがある判断は「確かめてから使う」。2 の案には使わず、確かめる1行だけを出す。
+  4. 読めなかった時は status=read_error（0件＝no_match と区別する）。基準なしとして扱わない。
 
 終了コード: 0 = 読めた（0件を含む）・2 = 判断ログを読めなかった。
 """
@@ -129,6 +130,7 @@ class Unit:
     scope: str | None       # standing / once / None
     reason: str | None      # 本人が述べた理由（note）。アイテムの自由記述は答えと同じなので持たない
     target: str | None
+    confirm_first: bool = False  # 同じアイテムに、後から別の問いの答えがある。自動では使わない
     score: float = 0.0
     topic: float = 0.0      # 問い・事項との重なり（選択肢の分析に使うのはここが高い物だけ）
     why: list[str] = field(default_factory=list)
@@ -136,7 +138,7 @@ class Unit:
     def as_dict(self) -> dict[str, Any]:
         d = {k: getattr(self, k) for k in (
             "row_id", "decided_at", "surface", "employee", "subject", "question", "options",
-            "recommended", "answer", "kind", "scope", "reason", "target")}
+            "recommended", "answer", "kind", "scope", "reason", "target", "confirm_first")}
         d["score"] = round(self.score, 3)
         return d
 
@@ -211,6 +213,25 @@ def is_dead(row: dict[str, Any], now: datetime) -> bool:
     return False
 
 
+def confirm_first_ids(rows: list[dict[str, Any]]) -> set[int]:
+    """同じアイテムに、後から別の問いの答え（か取り消し）がある行の ID。寿限無の照会の confirm_first と同じ考え方（アイテム865）。
+
+    「マージしてよい」のような操作の答え・コメント・提案は、後の答えに数えない。"""
+    from jarvis_owner_decision_log import answer_kind
+    by_item: dict[str, list[tuple[datetime, int, tuple[str, str]]]] = defaultdict(list)
+    for r in rows:
+        if r.get("target_type", "item" if r.get("surface") == "orca_item" else None) != "item" or str(r.get("target_id") or "-") == "-":
+            continue
+        pl = r.get("payload") or {}
+        at = parse_time(str(r.get("decided_at") or ""))
+        if at is None or r.get("action") in ("comment", "proposal", "propose", "suggest") or pl.get("answer_kind") or answer_kind(r.get("final_text")):
+            continue
+        # おすすめの印だけの違いは、同じ問いと見る
+        question = tuple(" ".join(" ".join(_REC_RE.sub("", ln) for ln in str(r.get(k) or "").splitlines()).split()) for k in ("subject", "ai_proposal"))
+        by_item[str(r["target_id"])].append((at, int(r.get("id") or 0), question))  # type: ignore[arg-type]
+    return {i for g in by_item.values() for at, i, q in g if any((a2, i2) > (at, i) and q2 != q for a2, i2, q2 in g)}
+
+
 def units_of(row: dict[str, Any]) -> list[Unit]:
     pl = row.get("payload") or {}
     base = dict(
@@ -274,7 +295,10 @@ def find_similar(rows: list[dict[str, Any]], subject: str, keywords: list[str], 
     now = now or datetime.now(JST)
     sg = grams(subject)
     gone = revoked_ids(rows)
+    unsure = confirm_first_ids(rows)
     live = [u for r in rows if int(r.get("id") or 0) not in gone and not is_dead(r, now) for u in units_of(r)]
+    for u in live:
+        u.confirm_first = u.row_id in unsure
     idf = idf_of([grams(_unit_text(u)) | grams(u.answer) for u in live])
     found: list[Unit] = []
     for u in live:
@@ -290,7 +314,8 @@ def find_similar(rows: list[dict[str, Any]], subject: str, keywords: list[str], 
             best[key] = u
             continue
         keep, drop = (u, cur) if (bool(u.options), u.score) > (bool(cur.options), cur.score) else (cur, u)
-        keep.scope = keep.scope or drop.scope
+        if keep.confirm_first == drop.confirm_first:
+            keep.scope = keep.scope or drop.scope
         keep.reason = keep.reason or drop.reason
         best[key] = keep
     found = list(best.values())
@@ -346,7 +371,13 @@ def build_hints(units: list[Unit], *, options: list[str] | None = None,
                 strong_score: float = STRONG_SCORE) -> dict[str, Any]:
     out: dict[str, Any] = {"standing": None, "recommended": None, "add_options": [],
                            "demote_options": [], "ordered_options": None, "dropped_options": [],
-                           "recommended_label": None, "comment": None, "advice": []}
+                           "recommended_label": None, "comment": None, "confirm_first": None, "advice": []}
+    unsure = [u for u in units if u.confirm_first]
+    units = [u for u in units if not u.confirm_first]
+    if unsure and unsure[0].score >= strong_score:
+        u = unsure[0]
+        out["confirm_first"] = u.as_dict()
+        out["advice"].append(f"前にこう決めている（{_md(u.decided_at)}『{_clip(u.answer, 50)}』）。同じ件で後から別の答えもあるので、今も有効か確かめる。自動では使わない。")
     if not units:
         return out
     # 「聞かずに進める」「おすすめ」「外す」は、同じ種類と言えるほど重なる物だけで決める
@@ -434,7 +465,7 @@ def fetch_rows(days: int, all_surfaces: bool) -> list[dict[str, Any]]:
     if sb is None:
         raise RuntimeError("supabase の接続設定が無い")
     since = (datetime.now(JST) - timedelta(days=days)).isoformat()
-    cols = "id,decided_at,surface,action,employee,subject,ai_proposal,final_text,note,target_id,payload"
+    cols = "id,decided_at,surface,action,employee,subject,ai_proposal,final_text,note,target_type,target_id,payload"
     rows: list[dict[str, Any]] = []
     start = 0
     while True:
@@ -470,7 +501,7 @@ def run(args: argparse.Namespace, fetch: Fetcher | None = None) -> tuple[dict[st
 def render_text(units: list[Unit], hints: dict[str, Any], n_rows: int) -> str:
     if not units:
         return f"似た過去の判断は0件（判断ログ {n_rows} 行を読んだ）。ふつうに選択肢を出して聞く。"
-    lines = [comment_line(u) for u in units[:3]]
+    lines = [comment_line(u) + ("［確かめてから使う］" if u.confirm_first else "") for u in units[:3]]
     lines += [f"案: {a}" for a in hints.get("advice") or []]
     if hints.get("ordered_options"):
         rec = hints.get("recommended_label")

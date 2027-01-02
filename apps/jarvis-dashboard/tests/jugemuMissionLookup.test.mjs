@@ -153,24 +153,39 @@ test("アイテムで複数当たった時は、操作の答えを除いた一�
   assert.equal((await look({ target_type: "item", target_id: "31" })).current_decision_id, null); // 一番新しい答えが保留なら、古い版を「今」と言わない
 });
 
-test("今の版でない古い答えは、問いの文が違っても・名指ししても「使ってよい」にならない。今の版を取り消した後も戻らない", async () => {
+test("使い方は3つ: 別の問いの古い答えは「確かめてから使う」。今の版を取り消した後も「使ってよい」に戻らない", async () => {
   const q31 = { target_type: "item", target_id: "31" };
-  const view = async (q) => (await look(q)).rows.map((x) => [x.decision_id, x.current, x.reusable, x.not_reusable_reason]);
+  const row31 = (over) => ({ surface: "orca_item", action: "answer", target_type: "item", target_id: "31", subject: "架空アイテム31", ...over });
+  const view = async (q) => (await look(q)).rows.map((x) => [x.decision_id, x.usability, x.reusable, x.later_decision_id]);
   await db.query("delete from public.owner_decisions where id = 42"); // 前のテストの保留の行
-  assert.deepEqual(await view(q31), [[32, true, true, null], [31, false, false, "not_current"], [30, false, false, "not_current"]]);
+  assert.deepEqual(await view(q31), [[32, "usable", true, null], [31, "confirm_first", false, 32], [30, "confirm_first", false, 32]]);
   const old = await look({ ...q31, decision_id: 30 });
-  assert.deepEqual([old.result, old.reusable, old.rows[0].reusable, old.rows[0].not_reusable_reason, old.rows[0].decision], ["not_reusable", false, false, "not_current", "この版で送る"]); // 履歴としては読める
-  assert.deepEqual([(await look({ ...q31, decision_id: 32 })).result, (await look({ ...q31, decision_id: 32 })).reusable], ["reusable", true]);
-  // 「次回も」の答えでも、題目や ID だけで引いても同じ
-  await put(36, { surface: "orca_item", action: "answer", target_type: "item", target_id: "31", subject: "架空アイテム31", ai_proposal: "色は?", final_text: "赤", decided_at: "2026-11-30T00:00:00Z", payload: { scope: "standing" } });
-  for (const q of [{ decision_id: 36 }, { ...q31, decision_id: 36 }, { topic: "架空アイテム31", decision_id: 36 }]) assert.deepEqual(await view(q), [[36, false, false, "not_current"]]);
+  assert.deepEqual([old.result, old.reusable, old.rows[0].not_reusable_reason, old.rows[0].decision], ["confirm_first", false, "confirm_first", "この版で送る"]); // 本文は読める
+  assert.deepEqual([(await look({ ...q31, decision_id: 32 })).result, (await look({ decision_id: 30 })).rows[0].usability], ["reusable", "do_not_use"]); // 範囲の記録が無い答えは、ID だけでは使わない
+  // 「次回も」の答えは、どう引いても「確かめてから使う」
+  await put(36, row31({ ai_proposal: "色は?", final_text: "赤", decided_at: "2026-11-30T00:00:00Z", payload: { scope: "standing" } }));
+  for (const q of [{ decision_id: 36 }, { ...q31, decision_id: 36 }, { topic: "架空アイテム31", decision_id: 36 }]) assert.deepEqual(await view(q), [[36, "confirm_first", false, 32]]);
   // 32 を取り消す
-  await put(35, { surface: "orca_item", action: "revoke", target_type: "item", target_id: "31", subject: "架空アイテム31", ai_proposal: "直した版を送りますか", final_text: "やめる", decided_at: "2026-12-08T00:00:00Z", payload: { revokes: 32 } });
+  await put(35, row31({ action: "revoke", ai_proposal: "直した版を送りますか", final_text: "やめる", decided_at: "2026-12-08T00:00:00Z", payload: { revokes: 32 } }));
   for (const q of [q31, { topic: "架空アイテム31" }, ...[30, 31, 32, 36].flatMap((d) => [{ decision_id: d }, { ...q31, decision_id: d }])]) {
     const r = await look(q);
-    assert.deepEqual([r.reusable, r.current_decision_id, r.rows.filter((x) => x.reusable || x.current)], [false, null, []], JSON.stringify(q));
+    assert.deepEqual([r.reusable, r.current_decision_id, r.rows.filter((x) => x.reusable || x.usability === "usable" || x.current)], [false, null, []], JSON.stringify(q));
   }
-  assert.deepEqual(await view({ ...q31, decision_id: 30 }), [[30, false, false, "not_current"]]);
+  assert.deepEqual([await view({ ...q31, decision_id: 30 }), (await view({ ...q31, decision_id: 32 }))[0][1]], [[[30, "confirm_first", false, 35]], "do_not_use"]);
+});
+
+test("同じ問いの前の答えと、後の行が ID で指した前の答えは「使わない」。後が操作の答えだけなら「使ってよい」のまま", async () => {
+  const use = async (id) => { const r = (await look({ target_type: "item", target_id: "71", decision_id: id })).rows[0]; return [r.usability, r.state, r.superseded_by]; };
+  const r71 = (day, over) => ({ surface: "orca_item", action: "answer", target_type: "item", target_id: "71", subject: "架空アイテム71", decided_at: `2026-12-0${day}T00:00:00Z`, ...over, payload: { scope: "standing", ...(over.payload || {}) } });
+  await put(80, r71(1, { ai_proposal: "色は?", final_text: "赤" }));
+  await put(81, r71(2, { ai_proposal: "入れる?", final_text: "当ててマージしてよい", payload: { answer_kind: "operation" } }));
+  assert.deepEqual(await use(80), ["usable", "decided", null]);
+  await put(82, r71(3, { ai_proposal: "色は?", final_text: "青" }));
+  assert.deepEqual([await use(80), await use(82)], [["do_not_use", "superseded", 82], ["usable", "decided", null]]);
+  await put(83, r71(4, { ai_proposal: "色をもう一度決めますか", final_text: "緑", payload: { prev_id: 82 } }));
+  assert.deepEqual([await use(82), await use(83)], [["do_not_use", "superseded", 83], ["usable", "decided", null]]);
+  await put(84, r71(5, { ai_proposal: "色の最後の確認", final_text: "黄", payload: { origin: "決めた人=松野さん／直した行=83／元=x" } }));
+  assert.deepEqual([await use(83), await use(84)], [["do_not_use", "superseded", 84], ["usable", "decided", null]]);
 });
 
 test("今の版は論点ごとに1つ。画面と照会で同じ判断 ID になり、取り消した後に古い版が戻らない", async () => {

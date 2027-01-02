@@ -102,6 +102,23 @@ class HintTest(unittest.TestCase):
         self.assertEqual(hints["ordered_options"], ["3日前から", "前日だけでいい"])
         self.assertLessEqual(len(hints["ordered_options"]), 4)
 
+    def test_older_answer_to_another_question_is_not_reused(self):
+        old = item_row(1, "2026-12-01T00:00:00+00:00", Q, OPTS, "3日前から", scope="standing")
+        later = item_row(2, "2026-12-02T00:00:00+00:00", "色は？", ["赤", "青"], "青")
+        units = h.find_similar([later, old], Q, [], now=NOW)
+        self.assertTrue(next(u for u in units if u.row_id == 1).confirm_first)
+        hints = h.build_hints(units)
+        self.assertIsNone(hints["standing"])
+        self.assertIsNone(hints["recommended"])
+        self.assertNotIn("3日前から", hints["ordered_options"] or [])
+        self.assertEqual(hints["confirm_first"]["row_id"], 1)
+        self.assertIn("今も有効か確かめる", hints["advice"][0])
+        # 後の行が無い・操作の答えだけ・同じ問いなら、今までどおり
+        merge = item_row(3, "2026-12-02T00:00:00+00:00", "入れますか", ["マージしてよい"], "マージしてよい")
+        same = item_row(4, "2026-12-02T00:00:00+00:00", Q, OPTS, "3日前から", scope="standing")
+        for rows in ([old], [merge, old], [same, old]):
+            self.assertIsNotNone(h.build_hints(h.find_similar(rows, Q, [], now=NOW))["standing"])
+
     def test_no_reason_invented(self):
         units = h.find_similar(self.rows()[:2], "締切の線を何日前からにするか", [], now=NOW)
         self.assertNotIn("理由", h.build_hints(units)["comment"])
