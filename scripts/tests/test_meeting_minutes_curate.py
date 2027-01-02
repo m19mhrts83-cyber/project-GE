@@ -223,10 +223,12 @@ class ApplyDryRunTests(unittest.TestCase):
                  patch.object(curate.mt, "enqueue") as enq:
                 out = io.StringIO()
                 with redirect_stdout(out):
-                    rc = curate.cmd_apply(argparse.Namespace(select="1", dry_run=True, no_voice_fix=True))
+                    rc = curate.cmd_apply(argparse.Namespace(
+                        select="", ids=["m1"], dry_run=True, no_voice_fix=True, state_dir=Path(td),
+                        places=Path(td) / "none.json", reader=lambda *a: {"results": []}))
             self.assertEqual(rc, 0)
             create.assert_not_called(); idx.assert_not_called(); enq.assert_not_called()
-            self.assertIn("DRY-RUN would create: [SB] 2026-12-01 Synthetic", out.getvalue())
+            self.assertIn("DRY-RUN would create: t\n", out.getvalue())
 
 
 class ObsidianIndexTests(unittest.TestCase):

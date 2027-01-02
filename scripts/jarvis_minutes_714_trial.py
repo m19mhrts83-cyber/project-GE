@@ -273,7 +273,8 @@ def step(steps: list[dict[str, Any]], node: str, status: str, note: str) -> None
 
 def build_meeting(p: dict[str, Any], prepared_dir: Path, out: Path, *, voice: bool,
                   places: list[dict[str, Any]] | None = None, places_status: str = "missing",
-                  inbox: dict[str, Any] | None = None, dup: dict[str, Any] | None = None) -> dict[str, Any]:
+                  inbox: dict[str, Any] | None = None, dup: dict[str, Any] | None = None,
+                  number: int = 0, run_id: str = "") -> dict[str, Any]:
     """1会議ぶんの n04〜n06。整理済み本文が無ければ「整理待ち」で止める（置き場の案は題と要約だけで付ける）。"""
     inbox = inbox or {"key": "inbox", "title": "_Inbox", "page_id": ""}
     mid = str(p.get("meeting_id") or "")
@@ -290,10 +291,9 @@ def build_meeting(p: dict[str, Any], prepared_dir: Path, out: Path, *, voice: bo
     except (OSError, ValueError, KeyError, TypeError) as e:
         return {"meeting_id": mid, "title": p.get("title"), "status": "failed", "error": type(e).__name__}
     day = str(p.get("created") or "")[:10]
-    body, title, vfix = curate._voice_fix(art["body"], f"[SB] {day} {p.get('title')}", count=False, enabled=voice)
-    title = title[:200]
+    body, recording, vfix = curate._voice_fix(art["body"], str(p.get("title") or ""), count=False, enabled=voice)
     try:
-        children = curate._page_children(body, mid, str(p.get("project_url") or ""))
+        title, children = curate.page_plan(body, mid, str(p.get("project_url") or ""), recording, day)
     except ValueError as e:
         return {"meeting_id": mid, "title": p.get("title"), "status": "failed", "error": str(e)}
     name = hashlib.sha256(mid.encode()).hexdigest()[:12]
@@ -310,7 +310,8 @@ def build_meeting(p: dict[str, Any], prepared_dir: Path, out: Path, *, voice: bo
     write_private(out / f"{name}_approval.md",
                   f"# Notion に残すか（承認待ち・未保存）\n\n{dup_note(dup)}{title}\n\n{body}\n\n"
                   f"本人の やる事の候補 {len(handoff)} 件／保留・他の人 {len(held)} 件\n\n"
-                  "## 置き場（了承の時に選ぶ）\n\n" + "\n".join(lines) + "\n")
+                  "## 置き場（了承の時に選ぶ）\n\n" + "\n".join(lines) + "\n\n"
+                  f"了承後: `apply --run {run_id} --select {number}`（別の置き場は `--place <key>`）\n")
     dump(out / f"{name}_notion.dryrun.json",
          {"written": False, "title": title, "duplicate": dup, "place": place, "children": children})
     dump(out / f"{name}_handoff312.dryrun.json", {
@@ -379,8 +380,9 @@ def run_trial(now: datetime, *, state_path: Path, prepared_dir: Path, owner_conf
             dups = [dup714.find_duplicates(reader, p, index, places_status=places_status, cache=cache)
                     for p in shown]
         result["meetings"] = [build_meeting(p, prepared_dir, out, voice=not sample, places=places,
-                                            places_status=places_status, inbox=inbox, dup=d)
-                              for p, d in zip(shown, dups)]
+                                            places_status=places_status, inbox=inbox, dup=d,
+                                            number=n, run_id=run_id)
+                              for n, (p, d) in enumerate(zip(shown, dups), 1)]
     finally:
         if previous is None:
             os.environ.pop("JARVIS_MEETING_OWNER_CONFIG", None)
