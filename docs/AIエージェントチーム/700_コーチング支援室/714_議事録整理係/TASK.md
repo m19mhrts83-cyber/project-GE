@@ -92,6 +92,6 @@ python3 scripts/jarvis_minutes_714_trial.py skipped
 
 ## 2027-01-02 apply の直し（通し dry-run の指摘5点）
 
-- 書く時: `jarvis_meeting_minutes_curate.py apply --run <試運転の run_id> --select <番号>`（承認待ちの md に出る）。別の置き場は `--place <key>`
+- 書く時: `jarvis_meeting_minutes_curate.py apply --run <試運転の run_id> --select <番号>`（承認待ちの md に出る）。別の置き場は `--place <key>`。案の置き場が消えた・読めない時は書かずに止まる
 - 整理済み本文は本体 checkout の `.jarvis_state/meeting_minutes_prepared/` を読む（`prepare` で置く）
 - 確かめ: `apply --dry-run` は置き場・題・ブロックの形だけ出して何も書かない。データベースの置き場へ作る所は本番未確認

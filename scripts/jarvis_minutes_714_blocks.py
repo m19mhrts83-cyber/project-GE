@@ -11,7 +11,8 @@ import re
 from typing import Any
 
 TEXT_MAX = 1900   # Notion の1つの文字の上限（2000）より少し小さく
-ARRAY_MAX = 100   # 子ブロックの1回ぶんの上限
+ARRAY_MAX = 100   # 子ブロック・rich_text の1回ぶんの上限
+TOTAL_MAX = 1000  # 子も含めた1回の書き込みのブロック数の上限
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 BULLET_RE = re.compile(r"^(\s*)(?:[-*+]\s+|・\s*)(.+)$")
@@ -38,7 +39,7 @@ def _rich(text: str) -> list[dict[str, Any]]:
             if i % 2:
                 item["annotations"] = {"bold": True}
             out.append(item)
-    return out[:ARRAY_MAX]
+    return out
 
 
 def _block(kind: str, **data: Any) -> dict[str, Any]:
@@ -48,7 +49,8 @@ def _block(kind: str, **data: Any) -> dict[str, Any]:
 def _text_blocks(kind: str, text: str) -> list[dict[str, Any]]:
     """長い文は同じ種類のブロックに分ける（切り捨てない）。"""
     if len(text) <= TEXT_MAX:
-        return [_block(kind, rich_text=_rich(text))]
+        rich = _rich(text)  # 太字が多くて 100 を超える時は、切らずにブロックを分ける
+        return [_block(kind, rich_text=rich[o:o + ARRAY_MAX]) for o in range(0, len(rich), ARRAY_MAX)]
     return [_block(kind, rich_text=[{"type": "text", "text": {"content": text[o:o + TEXT_MAX]}}])
             for o in range(0, len(text), TEXT_MAX)]
 
@@ -60,11 +62,18 @@ def _cells(line: str) -> list[str]:
     return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", inner)]
 
 
+def _cell(text: str) -> list[dict[str, Any]]:
+    rich = _rich(text)
+    if len(rich) > ARRAY_MAX:  # 表の升は分けられない
+        raise ValueError("a table cell has too many text runs (over 100); reduce bold before saving")
+    return rich
+
+
 def _tables(lines: list[str]) -> list[dict[str, Any]]:
     has_header = len(lines) > 1 and bool(SEPARATOR_RE.match(lines[1].strip()))
     rows = [_cells(x) for i, x in enumerate(lines) if not (has_header and i == 1)]
     width = max(len(r) for r in rows)
-    built = [_block("table_row", cells=[_rich(c) for c in r + [""] * (width - len(r))]) for r in rows]
+    built = [_block("table_row", cells=[_cell(c) for c in r + [""] * (width - len(r))]) for r in rows]
     head, rest = (built[:1], built[1:]) if has_header else ([], built)
     size = ARRAY_MAX - len(head)
     chunks = [rest[i:i + size] for i in range(0, len(rest), size)] or [[]]
@@ -137,6 +146,11 @@ def to_blocks(body: str) -> list[dict[str, Any]]:
             out.append(_block("toggle", rich_text=_rich(m[2]), children=inner[off:off + ARRAY_MAX]))
         start = i = j
     return out + _convert(lines[start:])
+
+
+def count(blocks: list[dict[str, Any]]) -> int:
+    """子も含めたブロックの数。"""
+    return sum(1 + count(b[b["type"]].get("children") or []) for b in blocks)
 
 
 def shape(blocks: list[dict[str, Any]]) -> str:

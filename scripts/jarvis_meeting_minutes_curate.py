@@ -17,7 +17,7 @@
     入力: AI が整理した本文と ToDo 候補の JSON（非公開）。
     出力: .jarvis_state/meeting_minutes_prepared/<sha256>.json。外部への書き込みなし。
   apply (--run <run_id> --select N|all | --id <会議ID>) [--place key] [--dry-run] [--no-voice-fix]
-    番号は試運転（承認待ち）の番号。見送り分と二重の恐れが強い物は外す。置き場は案（無い・読めない時は _Inbox）。
+    番号は試運転（承認待ち）の番号。見送り分と二重の恐れが強い物は外す。置き場は承認した回の案（消えた・読めない時は書かない）。
     入力: state の proposals と prepare 済みの本文、config の Notion 設定と置き場の一覧。
     出力: Notion ページ作成、Obsidian 索引の追記、312 への受け渡し、
       docs/…/714_議事録整理係/reports/<日付>_applied.md。--dry-run は何も書かない。
@@ -436,6 +436,10 @@ def _page_children(body: str, meeting_id: str, project_url: str,
     children += blocks714.to_blocks(body)
     if len(children) > 100:
         raise ValueError("approved minutes exceed 100 blocks; reduce before saving")
+    total = blocks714.count(children)
+    if total > blocks714.TOTAL_MAX:
+        raise ValueError(f"approved minutes have {total} blocks with children (limit {blocks714.TOTAL_MAX}); "
+                         "reduce before saving")
     return children
 
 
@@ -556,9 +560,9 @@ def _plan_apply(args: argparse.Namespace, state: dict[str, Any], prepared_dir: P
     import jarvis_minutes_714_apply as plan714
 
     state_dir = getattr(args, "state_dir", None) or plan714.trial.DEFAULT_STATE_DIR
-    ids = plan714.select_ids(args.select, getattr(args, "ids", None) or [], getattr(args, "run", None),
-                             state_dir, args.dry_run)
     chosen = getattr(args, "place", None)
+    ids, approved = plan714.select_ids(args.select, getattr(args, "ids", None) or [], getattr(args, "run", None),
+                                       state_dir, args.dry_run, chosen)
     if chosen and len(ids) != 1:
         raise plan714.SelectionError("--place は1件だけ指定した時に使う")
     if not ids:
@@ -591,17 +595,25 @@ def _plan_apply(args: argparse.Namespace, state: dict[str, Any], prepared_dir: P
         body, recording, vfix = _voice_fix(artifact["body"], str(p.get("title") or ""), count=not args.dry_run,
                                            enabled=not getattr(args, "no_voice_fix", False))
         title, children = page_plan(body, mid, str(p.get("project_url") or ""), recording, day)
-        place, why = ctx.place(f"{p.get('title', '')}\n{p.get('summary_preview', '')}\n{body}", chosen)
-        try:
-            parent, title_prop = ctx.parent(place)
-        except plan714.dup714.Unreadable:
-            if chosen:
-                raise plan714.SelectionError(f"置き場 {place['key']} を読めない") from None
-            why, place = f"unreadable:{place['key']}", ctx.inbox
-            parent, title_prop = ctx.parent(place)
+        if chosen:
+            key, why = chosen, "本人の指定"
+        elif approved is not None:
+            key, why = approved.get(mid), "承認した回の案"
+        else:
+            key, why = ctx.proposed_key(f"{p.get('title', '')}\n{p.get('summary_preview', '')}\n{body}"), "dry-run の案"
+        place = ctx.place(key)
+        parent, title_prop = ctx.parent(place)
         plans.append({"p": p, "artifact": artifact, "body": body, "title": title, "children": children,
                       "vfix": vfix, "place": place, "why": why, "parent": parent, "title_prop": title_prop})
     return plans
+
+
+def _rejected_reason(message: str) -> str | None:
+    """作られていないと言える失敗なら理由を返す（送る前の停止・Notion の 4xx）。分からなければ None。"""
+    m = re.match(r"Notion HTTP (\d+)", message)
+    if m and not 400 <= int(m[1]) < 500:
+        return None
+    return message[:300]
 
 
 def cmd_apply(args: argparse.Namespace) -> int:
@@ -630,6 +642,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
     created: list[dict[str, Any]] = []
     attempts = state.setdefault("notion_attempts", {})
 
+    failed = 0
     for plan in plans:
         p, artifact, title, vfix = plan["p"], plan["artifact"], plan["title"], plan["vfix"]
         mid = p["meeting_id"]
@@ -639,20 +652,30 @@ def cmd_apply(args: argparse.Namespace) -> int:
             print(f"   blocks:\n{blocks714.shape(plan['children'])}")
             print(f"   voice_fix: {_voice_fix_line(vfix)}")
             continue
-        if mid in attempts:
+        if mid in attempts and attempts[mid].get("status") != "failed":
             raise RuntimeError("prior Notion attempt unresolved; reconcile page_id before retry (no automatic re-create)")
         attempts[mid] = {"at":_now_iso(),"status":"saving"}
         _save_state(state)
-        page = _create_notion_page(
-            title=title,
-            body=plan["body"],
-            meeting_id=mid,
-            project_url=str(p.get("project_url") or ""),
-            cfg=cfg,
-            children=plan["children"],
-            parent=plan["parent"],
-            title_prop=plan["title_prop"],
-        )
+        try:
+            page = _create_notion_page(
+                title=title,
+                body=plan["body"],
+                meeting_id=mid,
+                project_url=str(p.get("project_url") or ""),
+                cfg=cfg,
+                children=plan["children"],
+                parent=plan["parent"],
+                title_prop=plan["title_prop"],
+            )
+        except SystemExit as e:
+            reason = _rejected_reason(str(e))
+            if reason is None:
+                raise  # 結果が分からない（5xx など）。saving のまま残して人が照合する
+            attempts[mid] = {"at": _now_iso(), "status": "failed", "reason": reason}
+            _save_state(state)
+            print(f"714 Notion に書けなかった: {mid[:8]} {reason}", file=sys.stderr)
+            failed += 1
+            continue
         url = page.get("url") or ""
         saved[mid] = {
             "notion_url": url,
@@ -669,7 +692,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
         mt.enqueue(artifact,saved[mid])
         idx = _append_obsidian_index(f"{title} — {url} (id={mid})")
         created.append({"title": title, "url": url, "index": str(idx) if idx else ""})
-        print(f"✅ Notion: {title}\n   {url}\n   voice_fix: {_voice_fix_line(vfix)}")
+        print(f"✅ Notion: {title}\n   {url}\n   place: {plan['place']['key']}（{plan['why']}）\n   voice_fix: {_voice_fix_line(vfix)}")
         # Dispatch is now mandatory after a saved prepared meeting. A failure leaves the outbox.
         try:
             mt.dispatch(limit=3)
@@ -704,7 +727,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
                     )
                 except Exception:
                     pass
-    return 0
+    return 1 if failed else 0
 
 
 def _main() -> int:

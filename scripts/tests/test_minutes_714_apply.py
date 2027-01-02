@@ -61,6 +61,18 @@ class BlockTests(unittest.TestCase):
         self.assertEqual((bold["text"]["content"], bold["annotations"]), ("見本", {"bold": True}))
         self.assertNotIn("| ", json.dumps(out, ensure_ascii=False))
 
+    def test_many_bold_runs_are_split_not_cut(self):
+        out = blocks.to_blocks("**a**b" * 80)
+        runs = [r for b in out for r in b["paragraph"]["rich_text"]]
+        self.assertEqual(("".join(r["text"]["content"] for r in runs), len(out)), ("ab" * 80, 2))
+        with self.assertRaises(ValueError):
+            blocks.to_blocks("| " + "**a**b" * 80 + " |")
+
+    def test_over_1000_blocks_stops(self):
+        body = "\n\n段落\n\n".join("\n".join(["| a |"] * 99) for _ in range(11))
+        with self.assertRaisesRegex(ValueError, "limit 1000"):
+            curate.page_plan(body, "m1", "", "題", "2030-01-10")
+
     def test_uneven_and_long_tables_keep_all_rows(self):
         lines = ["| a | b |", "|---|---|"] + [f"| {i} |" for i in range(150)]
         tables = blocks.to_blocks("\n".join(lines))
@@ -96,8 +108,9 @@ class ApplyTests(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def write_run(self, run_id, mids):
-        run = {"run_id": run_id, "meetings": [{"meeting_id": m, "status": "waiting_approval"} for m in mids]}
+    def write_run(self, run_id, mids, status="waiting_approval", key="loan"):
+        run = {"run_id": run_id, "meetings": [
+            {"meeting_id": m, "status": status, "place": {"key": key}} for m in mids]}
         d = self.root / "runs" / run_id
         d.mkdir(parents=True)
         (d / "result.json").write_text(json.dumps(run))
@@ -120,6 +133,8 @@ class ApplyTests(unittest.TestCase):
     def apply(self, **kw):
         args = {"select": "", "ids": [], "run": None, "dry_run": False, "no_voice_fix": True,
                 "state_dir": self.root, "places": self.places, "reader": self.reader, **kw}
+        if args["ids"] and not args["run"] and not args["dry_run"] and "run" not in kw:
+            args["run"] = "r1"
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(out):
             rc = curate.cmd_apply(argparse.Namespace(**args))
@@ -132,12 +147,67 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(kw["title"], "架空の打ち合わせ 2030-01-10")
         self.assertEqual(self.state["saved"]["mid-b"]["place"], "loan")
 
-    def test_inbox_only_when_proposal_missing_or_unreadable(self):
+    def test_stops_when_approved_place_is_unreadable_or_gone(self):
         self.fail = {"page-loan"}
-        self.apply(ids=["mid-a"])
+        rc, out = self.apply(ids=["mid-a"])
+        self.assertEqual((rc, self.created), (2, []))
+        self.assertIn("読めないので書かない", out)
+        self.assertEqual(self.apply(ids=["mid-b"], place="loan")[0], 2)
+        self.fail = set()
+        self.write_run("r3", ["mid-a"], key="gone")
+        rc, out = self.apply(select="1", run="r3")
+        self.assertEqual((rc, self.created), (2, []))
+        self.assertIn("一覧に無い", out)
+
+    def test_uses_approved_place_even_if_terms_changed_and_prints_it(self):
+        self.write_run("r3", ["mid-a"], key="inbox")  # 今の語なら loan に当たる
+        rc, out = self.apply(select="1", run="r3")
         self.assertEqual(self.created[0]["parent"]["page_id"], curate._load_yaml()["inbox_page_id"])
-        rc, _ = self.apply(ids=["mid-b"], place="loan")  # 本人が選んだ先は勝手に変えない
-        self.assertEqual((rc, len(self.created)), (2, 1))
+        self.assertIn("place: inbox（承認した回の案）", out)
+
+    def test_broken_list_writes_nothing_unless_inbox_is_chosen(self):
+        self.places.write_text("{")
+        self.write_run("r3", ["mid-a"], key=None)
+        self.assertEqual(self.apply(select="1", run="r3")[0], 2)
+        self.assertEqual(self.created, [])
+        self.assertEqual(self.apply(ids=["mid-a"], run=None, place="inbox")[0], 0)
+
+    def test_number_must_be_waiting_approval(self):
+        for i, status in enumerate(("waiting_curate", "failed")):
+            self.write_run(f"s{i}", ["mid-a"], status=status)
+            for kw in ({"select": "1"}, {"ids": ["mid-a"]}):
+                rc, out = self.apply(run=f"s{i}", **kw)
+                self.assertEqual((rc, self.created), (2, []))
+                self.assertIn(status, out)
+
+    def test_empty_inbox_id_stops_before_any_write(self):
+        self.write_run("r3", ["mid-a", "mid-b"])
+        run = json.loads((self.root / "runs/r3/result.json").read_text())
+        run["meetings"][1]["place"] = {"key": "inbox"}
+        (self.root / "runs/r3/result.json").write_text(json.dumps(run))
+        with patch.object(curate, "_load_yaml", lambda: {}):
+            rc, out = self.apply(select="all", run="r3")
+        self.assertEqual((rc, self.created), (2, []))
+        self.assertIn("id が空", out)
+
+    def test_rejected_write_is_recorded_failed_and_can_be_retried(self):
+        def reject(**kw):
+            raise SystemExit("Notion HTTP 400: validation_error")
+
+        with patch.object(curate, "_create_notion_page", reject):
+            self.assertEqual(self.apply(ids=["mid-a"])[0], 1)
+        rec = self.state["notion_attempts"]["mid-a"]
+        self.assertEqual(rec["status"], "failed")
+        self.assertIn("400", rec["reason"])
+        self.assertEqual(self.apply(ids=["mid-a"])[0], 0)
+
+    def test_unknown_result_stays_saving(self):
+        def boom(**kw):
+            raise SystemExit("Notion HTTP 502: bad gateway")
+
+        with patch.object(curate, "_create_notion_page", boom), self.assertRaises(SystemExit):
+            self.apply(ids=["mid-a"])
+        self.assertEqual(self.state["notion_attempts"]["mid-a"]["status"], "saving")
 
     def test_database_place_uses_its_title_property(self):
         self.apply(ids=["mid-a"], place="db")

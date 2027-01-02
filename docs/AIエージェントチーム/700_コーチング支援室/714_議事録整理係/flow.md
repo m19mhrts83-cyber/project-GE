@@ -51,7 +51,7 @@ flowchart TD
 | 3 | 家族会議・既処理を除外 | CLI | AI | state／YAML |
 | 4 | チャットに提案ブロック | チャット | AI | `📎 議事録整理（714）` |
 | 5 | **了承待ち**（無言作成禁止） | 人 | **人が確かめる** | 番号 or 「起票して」系 |
-| 6 | 了承後 Notion の置き場へ作成（案が無い・読めない時は _Inbox） | API | AI | `apply --run <run_id> --select N`／`notion_phone_meeting.yaml` |
+| 6 | 了承後 Notion の置き場へ作成（承認した回の案。消えた・読めない時は書かずに止める） | API | AI | `apply --run <run_id> --select N`／`notion_phone_meeting.yaml` |
 | 7 | Obsidian 索引1行（任意） | ファイル | AI | Literature／索引パス |
 | 8 | state／`reports/` 更新 | ファイル | AI | `.jarvis_state/meeting_minutes_curate.json` |
 

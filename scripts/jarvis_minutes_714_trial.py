@@ -274,7 +274,7 @@ def step(steps: list[dict[str, Any]], node: str, status: str, note: str) -> None
 def build_meeting(p: dict[str, Any], prepared_dir: Path, out: Path, *, voice: bool,
                   places: list[dict[str, Any]] | None = None, places_status: str = "missing",
                   inbox: dict[str, Any] | None = None, dup: dict[str, Any] | None = None,
-                  number: int = 0, run_id: str = "") -> dict[str, Any]:
+                  number: int = 0, run_id: str = "", unreadable: set[str] | None = None) -> dict[str, Any]:
     """1会議ぶんの n04〜n06。整理済み本文が無ければ「整理待ち」で止める（置き場の案は題と要約だけで付ける）。"""
     inbox = inbox or {"key": "inbox", "title": "_Inbox", "page_id": ""}
     mid = str(p.get("meeting_id") or "")
@@ -306,7 +306,9 @@ def build_meeting(p: dict[str, Any], prepared_dir: Path, out: Path, *, voice: bo
         lines = [f"案: {place['proposal']['title']}（{place['reason']}）", "選べる置き場:"]
         lines += [f"  {i}. {c['title']}" for i, c in enumerate(place["choices"], 1)]
     else:
-        lines = ["案なし: 置き場の一覧を読めない（未確認。_Inbox とは決めない）"]
+        lines = ["案なし: 置き場の一覧を読めない（未確認。_Inbox とは決めない）。apply は --place を指定するまで書かない"]
+    if place["proposal"] and place["proposal"]["key"] in (unreadable or set()):
+        lines.append("⚠️ 案の置き場を今は読めない。apply は書かずに止まる（接続を直すか --place で選ぶ）")
     write_private(out / f"{name}_approval.md",
                   f"# Notion に残すか（承認待ち・未保存）\n\n{dup_note(dup)}{title}\n\n{body}\n\n"
                   f"本人の やる事の候補 {len(handoff)} 件／保留・他の人 {len(held)} 件\n\n"
@@ -381,7 +383,8 @@ def run_trial(now: datetime, *, state_path: Path, prepared_dir: Path, owner_conf
                     for p in shown]
         result["meetings"] = [build_meeting(p, prepared_dir, out, voice=not sample, places=places,
                                             places_status=places_status, inbox=inbox, dup=d,
-                                            number=n, run_id=run_id)
+                                            number=n, run_id=run_id,
+                                            unreadable={u["key"] for u in result.get("places_read", {}).get("unreadable", [])})
                               for n, (p, d) in enumerate(zip(shown, dups), 1)]
     finally:
         if previous is None:

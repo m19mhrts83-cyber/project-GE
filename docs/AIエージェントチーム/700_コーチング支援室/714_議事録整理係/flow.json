@@ -213,7 +213,7 @@
       "executor": "scripts/jarvis_meeting_minutes_curate.py apply／recover",
       "trigger": "n05 の了承後。未送分は朝の recover",
       "input": "整理済みの本文・了承した試運転の番号（または会議ID）・置き場の一覧・見送りの控え・config/notion_phone_meeting.yaml",
-      "process": "了承後だけNotion保存。見送り分と二重の恐れが強い物は外し、案の置き場（無い・読めない時は _Inbox）へ、本文の見出しを題にして表・箇条・トグルのブロックで作る。保存成功を会議ごと即時記録してから312へ。失敗は渡さない。保存後の配送失敗はoutboxに保持し朝更新で回収。登録済み/見送り済み候補を再提案しない。",
+      "process": "了承後だけNotion保存。見送り分と二重の恐れが強い物は外し、承認した回の案の置き場（当たらない時の案は _Inbox。一覧から消えた・読めない時は書かずに止める）へ、本文の見出しを題にして表・箇条・トグルのブロックで作る。保存成功を会議ごと即時記録してから312へ。失敗は渡さない。保存後の配送失敗はoutboxに保持し朝更新で回収。登録済み/見送り済み候補を再提案しない。",
       "output": "Notion の子ページ・Obsidian の索引1行・控えの saved・312 の送り待ち（.jarvis_state/meeting_todo_outbox.json）・reports/",
       "screen": "Notion（作成の応答まで。画面で見えるかの読み戻しは無い）",
       "report": "失敗は #ops",
